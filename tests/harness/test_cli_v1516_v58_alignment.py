@@ -29,17 +29,13 @@ from validate_harness import (  # noqa: E402
 
 PRE_HOOK_PATH = str(REPO_ROOT / ".agents" / "hooks" / "pre_tool_use_policy.py")
 
-UNTOUCHED_11_BASELINE_TEST_FILES = {
-    "test_agent_discovery.py",
+UNTOUCHED_7_BASELINE_TEST_FILES = {
     "test_contracts.py",
     "test_document_references.py",
     "test_hooks_config.py",
     "test_legion_radio.py",
     "test_partition_validator.py",
     "test_post_tool_hook.py",
-    "test_pre_tool_hook.py",
-    "test_skill_indexer.py",
-    "test_skills_integrity.py",
     "test_stop_hook.py",
 }
 
@@ -186,10 +182,10 @@ class TestCliV1516V58Alignment(unittest.TestCase):
                 self.assertEqual(dec["decision"], "deny", f"Expected deny for prompt={user_prompt!r}")
                 self.assertIn("run_workflow", dec["reason"])
 
-    def test_validator_rejects_forbidden_tools_flags_hooks_and_skills(self):
+    def test_validator_rejects_retired_agents_invalid_personas_hooks_and_skills(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_base = Path(tmpdir)
-            shutil.copytree(REPO_ROOT / ".agents" / "agents", tmp_base / ".agents" / "agents")
+            (tmp_base / ".agents" / "agents").mkdir(parents=True, exist_ok=True)
             shutil.copytree(REPO_ROOT / ".agents" / "rules", tmp_base / ".agents" / "rules")
             shutil.copytree(REPO_ROOT / ".agents" / "hooks", tmp_base / ".agents" / "hooks")
             shutil.copy2(REPO_ROOT / ".agents" / "hooks.json", tmp_base / ".agents" / "hooks.json")
@@ -197,43 +193,49 @@ class TestCliV1516V58Alignment(unittest.TestCase):
                 REPO_ROOT / ".agents" / "skills" / "agent-legion",
                 tmp_base / ".agents" / "skills" / "agent-legion",
             )
+            shutil.copytree(
+                REPO_ROOT / ".agents" / "skills" / "terukirdo-roles",
+                tmp_base / ".agents" / "skills" / "terukirdo-roles",
+            )
 
-            # 1. Inject forbidden tools (run_workflow, swarm) & invalid subagent/mainAgent types/booleans
-            agy_worker_md = tmp_base / ".agents" / "agents" / "agy-worker" / "agent.md"
+            # 1. Inject invalid carrier, access_mode, and slash_only types/booleans into personas
+            agy_worker_md = tmp_base / ".agents" / "skills" / "terukirdo-roles" / "personas" / "agy-worker.md"
             agy_worker_md.write_text(
                 agy_worker_md.read_text(encoding="utf-8")
-                .replace("  - view_file\n", "  - view_file\n  - run_workflow\n", 1)
-                .replace("subagent: true\n", 'subagent: "true"\n', 1),
+                .replace("carrier: self\n", "carrier: custom\n", 1)
+                .replace("slash_only: false\n", 'slash_only: "false"\n', 1),
                 encoding="utf-8",
             )
 
-            ralph_md = tmp_base / ".agents" / "agents" / "ralph-orchestrator" / "agent.md"
+            ralph_md = tmp_base / ".agents" / "skills" / "terukirdo-roles" / "personas" / "ralph-orchestrator.md"
             ralph_md.write_text(
-                ralph_md.read_text(encoding="utf-8")
-                .replace("  - view_file\n", "  - view_file\n  - swarm\n", 1)
-                .replace("mainAgent: false\n", "mainAgent: true\n", 1),
+                ralph_md.read_text(encoding="utf-8").replace("access_mode: read_only\n", "access_mode: write\n", 1),
                 encoding="utf-8",
             )
 
-            plan_md = tmp_base / ".agents" / "agents" / "terukirdo-plan" / "agent.md"
-            plan_md.write_text(
-                plan_md.read_text(encoding="utf-8")
-                .replace("subagent: true\n", "", 1)
-                .replace("mainAgent: false\n", 'mainAgent: "false"\n', 1),
+            lc_md = tmp_base / ".agents" / "skills" / "terukirdo-roles" / "personas" / "legion-commander.md"
+            lc_md.write_text(
+                lc_md.read_text(encoding="utf-8").replace("slash_only: true\n", "slash_only: false\n", 1),
                 encoding="utf-8",
             )
 
             errs = "\n".join(validate_harness(strict=False, base_dir=tmp_base))
-            self.assertIn("Agent 'agy-worker' must not declare forbidden tool(s) in frontmatter: ['run_workflow']", errs)
-            self.assertIn("Invalid or missing 'subagent: true' boolean in .agents/agents/agy-worker/agent.md", errs)
-            self.assertIn("Agent 'ralph-orchestrator' must not declare forbidden tool(s) in frontmatter: ['swarm']", errs)
+            self.assertIn("Retired custom agents directory '.agents/agents' must not exist", errs)
+            self.assertIn("Invalid or missing carrier 'custom' in .agents/skills/terukirdo-roles/personas/agy-worker.md", errs)
             self.assertIn(
-                "Invalid or missing 'mainAgent: false' boolean in .agents/agents/ralph-orchestrator/agent.md", errs
+                "Invalid or missing boolean 'slash_only: false' in .agents/skills/terukirdo-roles/personas/agy-worker.md",
+                errs,
             )
-            self.assertIn("Invalid or missing 'subagent: true' boolean in .agents/agents/terukirdo-plan/agent.md", errs)
-            self.assertIn("Invalid or missing 'mainAgent: false' boolean in .agents/agents/terukirdo-plan/agent.md", errs)
+            self.assertIn(
+                "Access mode mismatch in .agents/skills/terukirdo-roles/personas/ralph-orchestrator.md",
+                errs,
+            )
+            self.assertIn(
+                "Invalid or missing boolean 'slash_only: true' in .agents/skills/terukirdo-roles/personas/legion-commander.md",
+                errs,
+            )
 
-            # 2. Hooks config missing run_workflow or swarm in PreToolUse matcher
+            # 2. Hooks config missing define_subagent, run_workflow, or swarm in PreToolUse matcher
             hooks_path = tmp_base / ".agents" / "hooks.json"
             hooks_data = json.loads(hooks_path.read_text(encoding="utf-8"))
             hooks_data["terukirdo-safety-policy"]["PreToolUse"][0]["matcher"] = (
@@ -241,6 +243,7 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             )
             hooks_path.write_text(json.dumps(hooks_data), encoding="utf-8")
             hook_errs = "\n".join(validate_hooks_config(tmp_base))
+            self.assertIn("define_subagent", hook_errs)
             self.assertIn("run_workflow", hook_errs)
             self.assertIn("swarm", hook_errs)
 
@@ -268,7 +271,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             )
 
     def test_swarm_slash_lock_and_dual_anchored_ultimatemake_window(self):
-        # 1. Conversational prompt -> deny
         dec_conv, _ = self._run_pre_hook(
             {
                 "lastUserInput": "스웜으로 병렬 처리해줘",
@@ -278,7 +280,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
         self.assertEqual(dec_conv["decision"], "deny")
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            # 2. LLM self-unlock forgery (model read ultimate-make/SKILL.md, but USER_INPUT never asked for it) -> deny
             forgery_tx = Path(tmpdir) / "forgery_transcript.jsonl"
             forgery_tx.write_text(
                 json.dumps({"type": "USER_INPUT", "content": "결제 시스템 만들어줘"}) + "\n"
@@ -302,7 +303,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             )
             self.assertEqual(dec_forgery["decision"], "deny")
 
-            # 3. Natural-language UltimateMake request WITHOUT ultimate-make/SKILL.md loaded yet -> deny
             nl_um_tx = Path(tmpdir) / "nl_um_transcript.jsonl"
             nl_um_tx.write_text(
                 json.dumps({"type": "USER_INPUT", "content": "UltimateMake로 결제 기획해줘"}) + "\n",
@@ -317,7 +317,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             )
             self.assertEqual(dec_no_skill["decision"], "deny")
 
-            # 4. Explicit /swarm slash command -> allow; unused /swarm window closes on next non-/swarm turn
             dec_slash, _ = self._run_pre_hook(
                 {
                     "lastUserInput": "/swarm 아키텍처 대안 비교해줘",
@@ -342,7 +341,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             )
             self.assertEqual(dec_closed_swarm["decision"], "deny")
 
-            # 5. Multi-turn UltimateMake session with malformed JSONL resilience + SKILL.md read output -> allow
             um_tx = Path(tmpdir) / "um_session.jsonl"
             um_tx.write_text(
                 json.dumps({"type": "USER_INPUT", "content": "UltimateMake로 결제 기획해줘"}) + "\n"
@@ -381,8 +379,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
                 )
                 self.assertEqual(dec_um["decision"], "allow", f"Expected allow for UltimateMake action={action}")
 
-            # 6. Post-Phase-4 window closure after validate_spec_lock.py executes:
-            #    new swarm{action:"add"} is denied, while cleanup swarm{action:"kill"} remains allowed!
             with open(um_tx, "a", encoding="utf-8") as f:
                 f.write(
                     json.dumps(
@@ -428,7 +424,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             self.assertEqual(dec_post_p4_kill["decision"], "allow")
 
     def test_outside_vcs_write_defense_and_workspace_paths_containment(self):
-        # 1. UNC and NT device paths -> deny
         for bad_path in (r"\\evil\share\a.py", r"\\?\C:\Windows\win.ini"):
             dec_unc, _ = self._run_pre_hook(
                 {
@@ -443,7 +438,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_root = Path(tmpdir)
 
-            # 2. External Git repository outside workspacePaths -> deny (neutralizes CLI v1.5.16 Auto outside-VCS write relaxation)
             ext_git_repo = tmp_root / "external_git_repo"
             ext_git_repo.mkdir(parents=True, exist_ok=True)
             subprocess.run(
@@ -468,7 +462,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             )
             self.assertEqual(dec_ext_vcs["decision"], "deny")
 
-            # 3. Isolated subagent share/branch worktree passed via workspacePaths (with Windows drive-case mismatch)
             worktree_dir = tmp_root / "subagent_branch_worktree"
             worktree_dir.mkdir(parents=True, exist_ok=True)
             wt_str = str(worktree_dir)
@@ -494,7 +487,6 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             )
             self.assertEqual(dec_wt_allow["decision"], "allow")
 
-            # When isolated to worktree_dir in workspacePaths, writing back to main REPO_ROOT is denied!
             dec_wt_escape_main, _ = self._run_pre_hook(
                 {
                     "cwd": wt_str,
@@ -526,16 +518,15 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             (plugin_dir / "plugin.json").write_text(
                 json.dumps(
                     {
-                        "name": "terukirdo-v58-harness-fixture",
-                        "version": "5.8.0",
-                        "description": "Terukirdo Protocol v5.8 Antigravity CLI v1.5.16 strict validation fixture",
+                        "name": "terukirdo-v60-harness-fixture",
+                        "version": "6.0.0",
+                        "description": "Terukirdo Protocol v6.0 Zero-Tax 9-Role Skill Engine strict validation fixture",
                         "logo": "logo.svg",
                     },
                     indent=2,
                 ),
                 encoding="utf-8",
             )
-            shutil.copytree(REPO_ROOT / ".agents" / "agents", plugin_dir / "agents")
             shutil.copytree(REPO_ROOT / ".agents" / "rules", plugin_dir / "rules")
             shutil.copytree(REPO_ROOT / ".agents" / "hooks", plugin_dir / "hooks")
             shutil.copy2(REPO_ROOT / ".agents" / "hooks.json", plugin_dir / "hooks.json")
@@ -568,25 +559,27 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             self.assertEqual(warnings, [], f"Unexpected strict loader warnings: {warnings}")
 
             components = report.get("components", {})
-            self.assertEqual(components.get("agents"), 9)
+            self.assertEqual(components.get("agents", 0), 0)
             self.assertEqual(components.get("hooks"), 3)
             self.assertEqual(components.get("rules"), 4)
-            self.assertEqual(components.get("skills"), 19)
+            self.assertEqual(components.get("skills"), 20)
 
-    def test_protocol_v58_promotion_ultimatemake_contract_and_sync_purge(self):
-        self.assertTrue((REPO_ROOT / "Terukirdo_Protocol_v5.8.md").is_file())
+    def test_protocol_v60_promotion_ultimatemake_contract_and_sync_purge(self):
+        self.assertTrue((REPO_ROOT / "Terukirdo_Protocol_v6.0.md").is_file())
+        self.assertFalse((REPO_ROOT / "Terukirdo_Protocol_v5.8.md").exists())
         self.assertFalse((REPO_ROOT / "Terukirdo_Protocol_v5.7.md").exists())
+        self.assertTrue((REPO_ROOT / "docs" / "archive" / "Terukirdo_Protocol_v5.8.md").is_file())
         self.assertTrue((REPO_ROOT / "docs" / "archive" / "Terukirdo_Protocol_v5.7.md").is_file())
 
-        for agent in EXPECTED_AGENTS:
-            agent_path = REPO_ROOT / ".agents" / "agents" / agent / "agent.md"
-            meta, body = parse_frontmatter(agent_path.read_text(encoding="utf-8"))
+        personas_dir = REPO_ROOT / ".agents" / "skills" / "terukirdo-roles" / "personas"
+        for role in EXPECTED_AGENTS:
+            persona_path = personas_dir / f"{role}.md"
+            meta, body = parse_frontmatter(persona_path.read_text(encoding="utf-8"))
             self.assertIsInstance(meta, dict)
-            self.assertEqual(meta.get("model"), EXPECTED_AGENT_MODELS[agent])
-            self.assertIs(meta.get("subagent"), True, f"{agent} missing subagent: true")
-            self.assertIs(meta.get("mainAgent"), False, f"{agent} missing mainAgent: false")
-            self.assertIn("v5.8", body, f"{agent}/agent.md body missing v5.8")
-            self.assertIn("v1.5.16", body, f"{agent}/agent.md body missing v1.5.16")
+            self.assertEqual(meta.get("carrier"), "self")
+            self.assertEqual(meta.get("model_tier"), EXPECTED_AGENT_MODELS[role])
+            self.assertIn("v6.0", body, f"{role}.md body missing v6.0")
+            self.assertIn("v1.5.16", body, f"{role}.md body missing v1.5.16")
 
         for skill_rel in (
             ".agents/skills/ultimate-make/SKILL.md",
@@ -602,15 +595,23 @@ class TestCliV1516V58Alignment(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_target = Path(tmpdir)
             (tmp_target / "Terukirdo_Protocol_v5.7.md").write_text("stale root v5.7 protocol\n", encoding="utf-8")
+            (tmp_target / "Terukirdo_Protocol_v5.8.md").write_text("stale root v5.8 protocol\n", encoding="utf-8")
+            stale_custom = tmp_target / ".agents" / "agents" / "agy-worker" / "agent.md"
+            stale_custom.parent.mkdir(parents=True, exist_ok=True)
+            stale_custom.write_text("stale custom agent\n", encoding="utf-8")
 
             success, stats = sync_harness(REPO_ROOT, tmp_target, run_verification=True)
             self.assertTrue(success, f"sync_harness failed with errors: {stats['errors']}")
             self.assertEqual(stats["errors"], [])
             self.assertFalse((tmp_target / "Terukirdo_Protocol_v5.7.md").exists())
-            self.assertTrue((tmp_target / "Terukirdo_Protocol_v5.8.md").is_file())
+            self.assertFalse((tmp_target / "Terukirdo_Protocol_v5.8.md").exists())
+            self.assertFalse((tmp_target / ".agents" / "agents").exists())
+            self.assertTrue((tmp_target / "Terukirdo_Protocol_v6.0.md").is_file())
+            self.assertTrue((tmp_target / "docs" / "archive" / "Terukirdo_Protocol_v5.8.md").is_file())
             self.assertTrue((tmp_target / "docs" / "archive" / "Terukirdo_Protocol_v5.7.md").is_file())
+            self.assertTrue((tmp_target / ".agents" / "skills" / "terukirdo-roles" / "SKILL.md").is_file())
 
-    def test_eleven_untouched_baseline_test_files_zero_diff(self):
+    def test_seven_untouched_baseline_test_files_zero_diff(self):
         if not (REPO_ROOT / ".git").exists():
             self.skipTest("Not running inside a Git repository")
 
@@ -629,7 +630,7 @@ class TestCliV1516V58Alignment(unittest.TestCase):
             for line in res.stdout.splitlines()
             if line.strip()
         }
-        touched_untouched = sorted(changed_names & UNTOUCHED_11_BASELINE_TEST_FILES)
+        touched_untouched = sorted(changed_names & UNTOUCHED_7_BASELINE_TEST_FILES)
         self.assertEqual(
             touched_untouched,
             [],

@@ -18,8 +18,9 @@ This document outlines the safety guardrails, commands classifications, and perm
 ### 1. DENY (Strictly Prohibited)
 The following actions must be blocked by hooks immediately:
 - **`run_workflow` Tool Invocation**: Permanently prohibited and unconditionally **DENIED** by `pre_tool_use_policy.py` across all modes and prompts.
+- **`define_subagent` & Non-Built-in `invoke_subagent` (`4.00x` Custom-Agent Quota Tax Shield — Issue `#1890`)**: Calling `define_subagent` or `invoke_subagent` with any `TypeName` outside `self | research | browser | image-generator` is permanently **DENIED** by `pre_tool_use_policy.py` under `Terukirdo Protocol v6.0`.
 - **Conversational / Unprompted `swarm` Tool Invocation**: Invoking `swarm` without an explicit `/swarm` slash command is strictly **DENIED**, **except** inside an authorized `UltimateMake` session where the user explicitly triggered `/ultimate-make` or `UltimateMake` AND `.agents/skills/ultimate-make/SKILL.md` is loaded (Phase 2+3 planning swarm, which must `kill` all workers prior to Phase 4 `validate_spec_lock.py`).
-- **Conversational / Auto-Triggering of `legion-commander` (`agent-legion`)**: Invoking `legion-commander` via natural language conversation without an explicit `/agent-legion` or `/legion` slash command from the user is strictly **DENIED** by `pre_tool_use_policy.py`.
+- **Conversational / Auto-Triggering of `legion-commander` (`agent-legion`)**: Invoking `legion-commander` (`[TERUKIRDO_ROLE: legion-commander]`, `Role="Legion Commander"`, or legacy `TypeName="legion-commander"`) via natural language conversation without an explicit `/agent-legion` or `/legion` slash command from the user is strictly **DENIED** by `pre_tool_use_policy.py`.
 - `rm -rf /` or `rm -rf <workspace root>`
 - `git reset --hard`
 - `git clean -fd` / `-fdx` / `-f` (without `-n` or `--dry-run`)
@@ -51,9 +52,9 @@ The following actions require explicit user review and confirmation before execu
 - Local build, lint, and test runs
 - Filesystem editing within the authorized workspace scope
 
-## Native Swarm & Workflow Guardrails (CLI v1.5.16 Alignment)
+## Native Swarm & Workflow Guardrails (Terukirdo Protocol v6.0 / CLI v1.5.16+ Alignment)
 
-- **`run_workflow` Unconditional Hard-Deny**: Antigravity CLI's dynamic Python scripting tool `run_workflow` is permanently prohibited across the entire Terukirdo harness. `.agents/hooks/pre_tool_use_policy.py` unconditionally returns `decision: "deny"` for every `run_workflow` call regardless of user prompt, mode, or arguments, and `validate_harness.py` rejects any `agent.md` or `SKILL.md` declaring or invoking `run_workflow`.
+- **`run_workflow` Unconditional Hard-Deny**: Antigravity CLI's dynamic Python scripting tool `run_workflow` is permanently prohibited across the entire Terukirdo harness. `.agents/hooks/pre_tool_use_policy.py` unconditionally returns `decision: "deny"` for every `run_workflow` call regardless of user prompt, mode, or arguments, and `validate_harness.py` rejects any `personas/<role>.md` or `SKILL.md` declaring or invoking `run_workflow`.
 - **`swarm` Slash-Only (`/swarm`) Lock & Dual-Anchored `UltimateMake` Exception**:
   - Conversational or unprompted invocations of `swarm` are strictly **DENIED** by `pre_tool_use_policy.py`.
   - `swarm` is permitted **ONLY** under two deterministic anchors:
@@ -61,13 +62,20 @@ The following actions require explicit user review and confirmation before execu
     2. **Authorized `UltimateMake` Phase 2+3 Session (Anti-Forgery Dual Check)**: Both (a) `lastUserInput` or `transcript.jsonl` `USER_INPUT` contains an explicit `/ultimate-make` or `UltimateMake` (`ultimate-make`, `ultimatemake`, `얼티밋 메이크`, `얼티밋메이크`) request from Master, **and** (b) the current turn invokes `/ultimate-make` or `transcript.jsonl` confirms `.agents/skills/ultimate-make/SKILL.md` was loaded. Self-reading `ultimate-make/SKILL.md` without a matching Master `USER_INPUT` trigger is blocked as forgery. All `UltimateMake` planning swarm workers MUST be terminated via `swarm{action:"kill"}` before Phase 4 `validate_spec_lock.py`.
 - **CLI `v1.5.16` Outside-VCS Write Defense & Worktree Containment**: Although Antigravity CLI `v1.5.16` Auto mode relaxes platform write prompts for external Git/VCS repositories, `pre_tool_use_policy.py` enforces strict lexical + symlink-resolved containment: writes to external Git repositories outside the active workspace are **DENIED**, while isolated subagent `workspace: "share" | "branch"` worktrees passed via `workspacePaths` are deterministically permitted within their assigned worktree boundaries.
 
+## Zero-Tax Built-in Subagent Carrier & Role Lock (CLI v1.5.18+ / Issue #1890)
+
+- **`4.00x` Custom-Agent Quota Tax Shield (`#1890`)**: Starting in Antigravity CLI `v1.5.17+` (`v1.5.18` / `v1.5.19`), custom agents (`.agents/agents/*`, plugin agents, and `define_subagent`) execute with `agentScript=true` at **`4.00x` Gemini quota cost** (`5.74x` real burn due to broken KV prefix cache). Under `Terukirdo Protocol v6.0`, `.agents/agents/` is permanently retired; `define_subagent` and any `invoke_subagent` with `TypeName` outside `self | research | browser | image-generator` are unconditionally **DENIED**.
+- **9-Role Skill Engine & Cross-Model Tier Lock (`.agents/skills/terukirdo-roles/`)**: All 9 operational roles (`legion-commander`, `ralph-orchestrator`, `terukirdo-plan`, `agy-worker`, `legion-worker`, `first-reviewer`, `tech-expert`, `universal-final-controller`, `final-approach-control`) reside in `.agents/skills/terukirdo-roles/personas/<role>.md` and run on `invoke_subagent(TypeName="self", ...)` at `1.00x` standard quota (`86.8%` KV prefix cache hit) with `[TERUKIRDO_ROLE: <role>]` in `Prompt`. `pre_tool_use_policy.py` deterministically enforces exact Cross-Model `Model` tier alignment (`inherit` for `legion-commander`/`ralph-orchestrator`/`agy-worker`/`legion-worker`, `pro` for `terukirdo-plan`/`first-reviewer`/`tech-expert`, `flash` for `universal-final-controller`/`final-approach-control`).
+- **Transcript-Anchored Read-Only Role Lock**: `pre_tool_use_policy.py` inspects the initial prompt in the subagent's `transcript.jsonl` for `[TERUKIRDO_ROLE: <role>]`. When the active conversation belongs to any of the 7 Read-Only roles (`legion-commander`, `ralph-orchestrator`, `terukirdo-plan`, `first-reviewer`, `tech-expert`, `universal-final-controller`, `final-approach-control`), all `FILE_WRITE_TOOLS` and mutating shell/git commands (`git commit`, `git push`, `git merge`, `git rebase`, `git switch`, `git checkout`, `rm`, `remove-item`, `Set-Content`, `Out-File`, `Add-Content`, file redirection) are deterministically **DENIED**, while `agy-worker` and `legion-worker` retain full authorized write/shell access within `workspacePaths`.
+- **Issue `#1886` Single-Command Execution Discipline**: Prefer standalone `run_command` calls or Python scripts over unnecessary compound `&&` / `;` shell chains to avoid background `sir_flash_lite` pre-check `429` quota escalation.
+
 ## Agent Legion Slash-Command-Only Trigger Invariant (`legion-commander`)
 
 - **절대 대화(자연어) 발동 금지**: 자동 검토 사령관(`legion-commander`) 및 `agent-legion` 스킬은 중간 수동 검토 없이 대규모 병렬 구현과 무인 Auto-Rework 루프를 끝까지 가동하므로, 일반 대화("병렬로 구현해줘", "에이전트 군단 가동해줘", "무인으로 끝내줘" 등 자연어 발화)로는 **절대로 발동할 수 없다.**
 - **슬래시 명령 전용 (`/agent-legion` 또는 `/legion`)**: 오직 주인님께서 채팅창에 명시적으로 **`/agent-legion` 또는 `/legion` 슬래시 명령**을 입력하신 경우에만 발동이 허용된다.
 - **물리적 3중 차단**:
   1. `skill_indexer.py`: 쿼리에 `/agent-legion` 또는 `/legion`이 없으면 후보 스킬 검색 결과에서 `agent-legion`을 원천 제외한다.
-  2. `pre_tool_use_policy.py`: `invoke_subagent(TypeName="legion-commander")` 호출 시 프롬프트 및 실제 대화 트랜스크립트(`transcript.jsonl`)의 최신 `USER_INPUT`에 `/agent-legion` 또는 `/legion` 슬래시 명령이 없으면 즉시 `deny`로 차단한다.
+  2. `pre_tool_use_policy.py`: `invoke_subagent(TypeName="self", ...)` (`[TERUKIRDO_ROLE: legion-commander]` 또는 `Role="Legion Commander"`) 및 레거시 `TypeName="legion-commander"` 호출 시 프롬프트, `lastUserInput`, 및 실제 대화 트랜스크립트(`transcript.jsonl`)의 최신 `USER_INPUT`에 `/agent-legion` 또는 `/legion` 슬래시 명령이 없으면 즉시 `deny`로 차단한다.
   3. 자연어로 군단 가동을 요청받았을 경우, 에이전트는 사령관을 소환하지 않고 주인님께 `"/agent-legion <지시사항>"` 슬래시 명령 사용을 정중히 안내해야 한다.
 
 ## Binary Disassembly & Reverse Engineering Guardrail (Hermes CLI & Sanitizer)

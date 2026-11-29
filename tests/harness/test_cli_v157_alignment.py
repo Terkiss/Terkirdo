@@ -172,6 +172,7 @@ class TestCliV157Alignment(unittest.TestCase):
                 json.dumps(bad_hooks), encoding="utf-8"
             )
             hook_errs = "\n".join(validate_hooks_config(tmp_base))
+            self.assertIn("Missing required 'terukirdo-safety-policy'", hook_errs)
             self.assertIn("write_file", hook_errs)
             self.assertIn("edit_file", hook_errs)
             self.assertIn("does not exist relative to .agents/", hook_errs)
@@ -306,8 +307,10 @@ class TestCliV157Alignment(unittest.TestCase):
                     "toolCall": {
                         "name": "invoke_subagent",
                         "args": {
-                            "TypeName": "legion-commander",
-                            "Prompt": "[SLASH_TRIGGER: /agent-legion] Valid trigger",
+                            "TypeName": "self",
+                            "Model": "inherit",
+                            "Role": "Legion Commander",
+                            "Prompt": "[TERUKIRDO_ROLE: legion-commander]\n[SLASH_TRIGGER: /agent-legion] Valid trigger",
                         },
                     },
                 },
@@ -390,7 +393,7 @@ class TestCliV157Alignment(unittest.TestCase):
         )
         target_docs = (
             REPO_ROOT / "AGENTS.md",
-            REPO_ROOT / "Terukirdo_Protocol_v5.8.md",
+            REPO_ROOT / "Terukirdo_Protocol_v6.0.md",
             REPO_ROOT / "README.md",
             REPO_ROOT / "reference" / "ai-performance-cards.md",
         )
@@ -401,49 +404,46 @@ class TestCliV157Alignment(unittest.TestCase):
                 self.assertIn(tok, text, f"Missing '{tok}' in {doc_path.name}")
 
         self.assertGreaterEqual(len(TOOL_ALIAS_CONFLICTS), 3)
-        for agent in EXPECTED_AGENTS:
-            agent_file = REPO_ROOT / ".agents" / "agents" / agent / "agent.md"
-            raw = agent_file.read_bytes()
-            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"BOM in {agent}/agent.md")
+        self.assertFalse((REPO_ROOT / ".agents" / "agents").exists())
+        for role in EXPECTED_AGENTS:
+            persona_file = REPO_ROOT / ".agents" / "skills" / "terukirdo-roles" / "personas" / f"{role}.md"
+            raw = persona_file.read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"BOM in {role}.md")
             meta, _ = parse_frontmatter(raw.decode("utf-8"))
             self.assertIsInstance(meta, dict)
-            tools = set(meta.get("tools", []))
-            self.assertIn("view_file", tools, f"{agent} missing view_file")
-            self.assertNotIn(
-                "read_file",
-                tools,
-                f"{agent} must not co-declare read_file alongside view_file (CLI v1.5.7 executor alias collision)",
-            )
+            self.assertEqual(meta.get("carrier"), "self")
+            self.assertIn(meta.get("model_tier"), VALID_MODELS)
 
-    def test_subagent_tool_alias_collision_rejected_by_validate_harness(self):
+    def test_retired_agents_dir_and_persona_schema_rejected_by_validate_harness(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_base = Path(tmpdir)
-            shutil.copytree(REPO_ROOT / ".agents", tmp_base / ".agents")
+            shutil.copytree(REPO_ROOT / ".agents" / "rules", tmp_base / ".agents" / "rules")
+            shutil.copytree(REPO_ROOT / ".agents" / "hooks", tmp_base / ".agents" / "hooks")
+            shutil.copy2(REPO_ROOT / ".agents" / "hooks.json", tmp_base / ".agents" / "hooks.json")
+            shutil.copytree(
+                REPO_ROOT / ".agents" / "skills" / "agent-legion",
+                tmp_base / ".agents" / "skills" / "agent-legion",
+            )
+            shutil.copytree(
+                REPO_ROOT / ".agents" / "skills" / "terukirdo-roles",
+                tmp_base / ".agents" / "skills" / "terukirdo-roles",
+            )
 
-            # Inject conflicting tool aliases into first-reviewer and agy-worker
-            fr_path = tmp_base / ".agents" / "agents" / "first-reviewer" / "agent.md"
-            fr_text = fr_path.read_text(encoding="utf-8").replace(
-                "  - view_file\n",
-                "  - view_file\n  - read_file\n",
-                1,
+            # Re-introducing retired .agents/agents directory and corrupting persona schema must fail
+            (tmp_base / ".agents" / "agents" / "agy-worker").mkdir(parents=True, exist_ok=True)
+            fr_path = tmp_base / ".agents" / "skills" / "terukirdo-roles" / "personas" / "first-reviewer.md"
+            fr_text = (
+                fr_path.read_text(encoding="utf-8")
+                .replace("carrier: self\n", "carrier: custom\n", 1)
+                .replace("slash_only: false\n", 'slash_only: "false"\n', 1)
             )
             fr_path.write_text(fr_text, encoding="utf-8")
 
-            worker_path = tmp_base / ".agents" / "agents" / "agy-worker" / "agent.md"
-            worker_text = worker_path.read_text(encoding="utf-8").replace(
-                "  - write_file\n  - edit_file\n",
-                "  - write_file\n  - write_to_file\n  - edit_file\n  - replace_file_content\n",
-                1,
-            )
-            worker_path.write_text(worker_text, encoding="utf-8")
-
             errs = validate_harness(strict=False, base_dir=tmp_base)
             joined = "\n".join(errs)
-            self.assertIn("Tool alias collision in .agents/agents/first-reviewer/agent.md", joined)
-            self.assertIn("['read_file', 'view_file']", joined)
-            self.assertIn("Tool alias collision in .agents/agents/agy-worker/agent.md", joined)
-            self.assertIn("['write_file', 'write_to_file']", joined)
-            self.assertIn("['edit_file', 'replace_file_content']", joined)
+            self.assertIn("Retired custom agents directory '.agents/agents' must not exist", joined)
+            self.assertIn("Invalid or missing carrier 'custom'", joined)
+            self.assertIn("Invalid or missing boolean 'slash_only: false'", joined)
 
     def test_agy_plugin_validate_zero_errors_and_warnings(self):
         agy_bin = shutil.which("agy")
@@ -456,14 +456,13 @@ class TestCliV157Alignment(unittest.TestCase):
                 json.dumps(
                     {
                         "name": "terukirdo-harness-fixture",
-                        "version": "5.7.0",
-                        "description": "Terukirdo v5.7 Antigravity CLI v1.5.7 loader validation fixture",
+                        "version": "6.0.0",
+                        "description": "Terukirdo v6.0 Zero-Tax 9-Role Skill Engine validation fixture",
                     },
                     indent=2,
                 ),
                 encoding="utf-8",
             )
-            shutil.copytree(REPO_ROOT / ".agents" / "agents", plugin_dir / "agents")
             shutil.copytree(REPO_ROOT / ".agents" / "rules", plugin_dir / "rules")
             shutil.copytree(REPO_ROOT / ".agents" / "hooks", plugin_dir / "hooks")
             shutil.copy2(REPO_ROOT / ".agents" / "hooks.json", plugin_dir / "hooks.json")
@@ -492,10 +491,10 @@ class TestCliV157Alignment(unittest.TestCase):
             self.assertEqual(warnings, [], f"Unexpected loader warnings: {warnings}")
 
             components = report.get("components", {})
-            self.assertEqual(components.get("agents"), 9)
+            self.assertEqual(components.get("agents", 0), 0)
             self.assertEqual(components.get("hooks"), 3)
             self.assertEqual(components.get("rules"), 4)
-            self.assertEqual(components.get("skills"), 19)
+            self.assertEqual(components.get("skills"), 20)
 
 
 if __name__ == "__main__":

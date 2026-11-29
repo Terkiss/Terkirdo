@@ -115,6 +115,12 @@ EXPECTED_AGENT_MODELS = {
     "final-approach-control": "flash",
 }
 
+BUILTIN_SUBAGENT_TYPES = {"self", "research", "browser", "image-generator"}
+
+WRITE_ROLES = {"agy-worker", "legion-worker"}
+
+READ_ONLY_ROLES = set(EXPECTED_AGENTS) - WRITE_ROLES
+
 FORBIDDEN_SKILL_PATTERNS = (
     "model: opus",
     "model: sonnet",
@@ -379,6 +385,12 @@ def validate_hooks_config(base_dir):
         errors.append(".agents/hooks.json must not wrap root definitions inside a top-level 'hooks' key")
         return errors
 
+    safety_cfg = data.get("terukirdo-safety-policy")
+    if not isinstance(safety_cfg, dict):
+        errors.append("Missing required 'terukirdo-safety-policy' object in .agents/hooks.json")
+    elif safety_cfg.get("enabled") is not True:
+        errors.append("Hook policy 'terukirdo-safety-policy.enabled' in .agents/hooks.json must be true")
+
     for policy_name, policy_cfg in data.items():
         if not isinstance(policy_cfg, dict):
             errors.append(f"Hook policy '{policy_name}' in .agents/hooks.json must be an object")
@@ -418,10 +430,10 @@ def validate_hooks_config(base_dir):
                     for h_idx, handler in enumerate(nested_hooks):
                         _validate_hook_handler(handler, f"{ctx}.hooks[{h_idx}]", agents_root, errors)
                 if key == "PreToolUse" and has_valid_group_matcher:
-                    for req_pre_tool in ("invoke_subagent", "run_workflow", "swarm"):
+                    for req_pre_tool in ("invoke_subagent", "define_subagent", "run_workflow", "swarm"):
                         if req_pre_tool not in union_matcher_tokens:
                             errors.append(
-                                f"{policy_name}.PreToolUse matchers must include CLI v1.5.16 gated tool '{req_pre_tool}'"
+                                f"{policy_name}.PreToolUse matchers must include Terukirdo v6.0 gated tool '{req_pre_tool}'"
                             )
             elif key in FLAT_HOOK_EVENTS:
                 if not isinstance(val, list) or not val:
@@ -530,115 +542,119 @@ def validate_harness(strict=False, base_dir=None):
         base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     else:
         base_dir = os.path.abspath(str(base_dir))
-    agents_dir = os.path.join(base_dir, ".agents", "agents")
+    base_path = Path(base_dir)
     old_agents_dir = os.path.join(base_dir, "agents")
     errors = []
 
-    if not os.path.isdir(agents_dir):
-        errors.append(f"Directory not found: {agents_dir}")
-        return errors
+    if (base_path / ".agents" / "agents").exists():
+        errors.append(
+            "Retired custom agents directory '.agents/agents' must not exist under Terukirdo Protocol v6.0 "
+            "(#1890 4x quota tax); migrate roles to '.agents/skills/terukirdo-roles/personas/'."
+        )
 
-    found_agents = []
-    for agent in EXPECTED_AGENTS:
-        agent_path = os.path.join(agents_dir, agent, "agent.md")
-        if not os.path.isfile(agent_path):
-            errors.append(f"Missing agent file: .agents/agents/{agent}/agent.md")
-            continue
+    roles_skill_dir = base_path / ".agents" / "skills" / "terukirdo-roles"
+    roles_skill_md = roles_skill_dir / "SKILL.md"
+    personas_dir = roles_skill_dir / "personas"
 
-        try:
-            raw_bytes = Path(agent_path).read_bytes()
-            if raw_bytes.startswith(b"\xef\xbb\xbf"):
-                errors.append(f"UTF-8 BOM detected in .agents/agents/{agent}/agent.md")
-                raw_bytes = raw_bytes[3:]
-            content = raw_bytes.decode("utf-8")
-        except Exception as e:
-            errors.append(f"Failed to read {agent_path}: {e}")
-            continue
+    if not roles_skill_md.is_file():
+        errors.append("Missing 9-role skill definition file: .agents/skills/terukirdo-roles/SKILL.md")
 
-        metadata, _ = parse_frontmatter(content)
-        if not isinstance(metadata, dict):
-            errors.append(f"Invalid frontmatter in .agents/agents/{agent}/agent.md: {metadata}")
-            continue
+    if not personas_dir.is_dir():
+        errors.append("Missing 9-role personas directory: .agents/skills/terukirdo-roles/personas")
+    else:
+        for role in EXPECTED_AGENTS:
+            rel_persona = f".agents/skills/terukirdo-roles/personas/{role}.md"
+            persona_path = personas_dir / f"{role}.md"
+            if not persona_path.is_file():
+                errors.append(f"Missing persona file: {rel_persona}")
+                continue
 
-        name = metadata.get("name")
-        if name != agent:
-            errors.append(f"Name mismatch in .agents/agents/{agent}/agent.md: frontmatter name '{name}' != folder name '{agent}'")
+            try:
+                raw_bytes = persona_path.read_bytes()
+                if raw_bytes.startswith(b"\xef\xbb\xbf"):
+                    errors.append(f"UTF-8 BOM detected in {rel_persona}")
+                    raw_bytes = raw_bytes[3:]
+                content = raw_bytes.decode("utf-8")
+            except Exception as e:
+                errors.append(f"Failed to read {rel_persona}: {e}")
+                continue
 
-        description = metadata.get("description")
-        if not description:
-            errors.append(f"Missing description in .agents/agents/{agent}/agent.md frontmatter")
+            metadata, body = parse_frontmatter(content)
+            if not isinstance(metadata, dict):
+                errors.append(f"Invalid frontmatter in {rel_persona}: {metadata}")
+                continue
 
-        model = metadata.get("model")
-        if not model or model not in VALID_MODELS:
-            errors.append(f"Invalid or missing model '{model}' in .agents/agents/{agent}/agent.md: must be one of {sorted(VALID_MODELS)}")
-        else:
-            expected_model = EXPECTED_AGENT_MODELS.get(agent)
-            if expected_model and model != expected_model:
-                errors.append(f"Tri-Engine model mismatch in .agents/agents/{agent}/agent.md: got '{model}', expected '{expected_model}'")
+            role_id = metadata.get("role_id")
+            if role_id != role:
+                errors.append(f"Role ID mismatch in {rel_persona}: frontmatter role_id '{role_id}' != '{role}'")
 
-        subagent_flag = metadata.get("subagent")
-        if subagent_flag is not True:
-            errors.append(
-                f"Invalid or missing 'subagent: true' boolean in .agents/agents/{agent}/agent.md frontmatter (got {subagent_flag!r})"
-            )
+            display_name = metadata.get("display_name")
+            if not isinstance(display_name, str) or not display_name.strip():
+                errors.append(f"Missing or empty 'display_name' in {rel_persona} frontmatter")
 
-        main_agent_flag = metadata.get("mainAgent")
-        if main_agent_flag is not False:
-            errors.append(
-                f"Invalid or missing 'mainAgent: false' boolean in .agents/agents/{agent}/agent.md frontmatter (got {main_agent_flag!r})"
-            )
+            description = metadata.get("description")
+            if not isinstance(description, str) or not description.strip():
+                errors.append(f"Missing or empty 'description' in {rel_persona} frontmatter")
 
-        tools = metadata.get("tools")
-        if not isinstance(tools, list) or not tools:
-            errors.append(f"Missing or empty 'tools' list in .agents/agents/{agent}/agent.md frontmatter")
-        else:
-            tool_set = set(tools)
-            forbidden_agent_tools = tool_set & FORBIDDEN_AGENT_TOOLS
-            if forbidden_agent_tools:
+            carrier = metadata.get("carrier")
+            if carrier != "self":
+                errors.append(f"Invalid or missing carrier '{carrier}' in {rel_persona}: must be 'self'")
+
+            model_tier = metadata.get("model_tier")
+            if not isinstance(model_tier, str) or model_tier not in VALID_MODELS:
                 errors.append(
-                    f"Agent '{agent}' must not declare forbidden tool(s) in frontmatter: {sorted(forbidden_agent_tools)}"
+                    f"Invalid or missing model_tier '{model_tier}' in {rel_persona}: must be one of {sorted(VALID_MODELS)}"
                 )
-            missing_agent_tools = REQUIRED_AGENT_TOOLS - tool_set
-            if missing_agent_tools:
-                errors.append(
-                    f"Agent '{agent}' missing required file-read tool in frontmatter: {sorted(missing_agent_tools)}"
-                )
-            for conflict_pair, conflict_reason in TOOL_ALIAS_CONFLICTS:
-                if conflict_pair.issubset(tool_set):
-                    errors.append(
-                        f"Tool alias collision in .agents/agents/{agent}/agent.md: {sorted(conflict_pair)} ({conflict_reason})"
-                    )
-            if agent in ("agy-worker", "legion-worker"):
-                missing_worker_tools = REQUIRED_WORKER_TOOLS - tool_set
-                if missing_worker_tools:
-                    errors.append(
-                        f"agy-worker missing required write/execution tools in frontmatter: {sorted(missing_worker_tools)}"
-                    )
             else:
-                forbidden_write = tool_set & WRITE_TOOLS
-                if forbidden_write:
+                expected_model = EXPECTED_AGENT_MODELS.get(role)
+                if expected_model and model_tier != expected_model:
                     errors.append(
-                        f"Read-only agent '{agent}' must not declare write tools in frontmatter: {sorted(forbidden_write)}"
+                        f"Cross-Model tier mismatch in {rel_persona}: got '{model_tier}', expected '{expected_model}'"
                     )
-                if agent in ("universal-final-controller", "final-approach-control", "legion-commander"):
-                    missing_verifier = REQUIRED_SHELL_VERIFIER_TOOLS - tool_set
-                    if missing_verifier:
+
+            expected_access = "write" if role in WRITE_ROLES else "read_only"
+            access_mode = metadata.get("access_mode")
+            if access_mode != expected_access:
+                errors.append(
+                    f"Access mode mismatch in {rel_persona}: got '{access_mode}', expected '{expected_access}'"
+                )
+
+            expected_slash_only = role == "legion-commander"
+            slash_only = metadata.get("slash_only")
+            if not isinstance(slash_only, bool) or slash_only is not expected_slash_only:
+                errors.append(
+                    f"Invalid or missing boolean 'slash_only: {str(expected_slash_only).lower()}' in {rel_persona} frontmatter (got {slash_only!r})"
+                )
+
+            if not body.strip():
+                errors.append(f"Empty persona body in {rel_persona}")
+            else:
+                if role in ("first-reviewer", "tech-expert"):
+                    if "No Finding Quota" not in body:
+                        errors.append(f"Persona '{role}' missing required 'No Finding Quota' contract in {rel_persona}")
+                    if "4-Element Defect Contract" not in body:
                         errors.append(
-                            f"Verifier agent '{agent}' missing required execution tools: {sorted(missing_verifier)}"
+                            f"Persona '{role}' missing required '4-Element Defect Contract' in {rel_persona}"
                         )
-                if agent in ("ralph-orchestrator", "legion-commander"):
-                    missing_orch = REQUIRED_ORCHESTRATOR_TOOLS - tool_set
-                    if missing_orch:
+                if role in ("ralph-orchestrator", "legion-commander"):
+                    if "Subagent Handle Reuse" not in body:
                         errors.append(
-                            f"Orchestrator agent '{agent}' missing required dispatch tools: {sorted(missing_orch)}"
+                            f"Persona '{role}' missing required 'Subagent Handle Reuse' contract in {rel_persona}"
+                        )
+                    if "send_message" not in body:
+                        errors.append(
+                            f"Persona '{role}' missing required 'send_message' handle reuse rule in {rel_persona}"
+                        )
+                if role in ("universal-final-controller", "final-approach-control", "agy-worker", "legion-worker"):
+                    if "Baseline Test Integrity" not in body:
+                        errors.append(
+                            f"Persona '{role}' missing required 'Baseline Test Integrity' contract in {rel_persona}"
                         )
 
-        found_agents.append(agent)
-
-    for folder in os.listdir(agents_dir):
-        folder_path = os.path.join(agents_dir, folder)
-        if os.path.isdir(folder_path) and folder not in EXPECTED_AGENTS:
-            errors.append(f"Unexpected custom agent folder found: .agents/agents/{folder}")
+        expected_persona_files = {f"{r}.md" for r in EXPECTED_AGENTS}
+        for entry in sorted(personas_dir.iterdir(), key=lambda p: p.name):
+            if entry.is_file() and entry.suffix.lower() == ".md" and entry.name not in expected_persona_files:
+                errors.append(f"Unexpected persona file found: .agents/skills/terukirdo-roles/personas/{entry.name}")
 
     if os.path.isdir(old_agents_dir):
         for f in os.listdir(old_agents_dir):

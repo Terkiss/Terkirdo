@@ -37,11 +37,11 @@ class TestSkillsIntegrity(unittest.TestCase):
             ]
         )
 
-    def test_all_19_skills_have_valid_frontmatter_and_no_truncation(self):
+    def test_all_20_skills_have_valid_frontmatter_and_no_truncation(self):
         self.assertEqual(
             len(self.skill_folders),
-            19,
-            f"Expected 19 skill directories under .agents/skills, found {len(self.skill_folders)}",
+            20,
+            f"Expected 20 skill directories under .agents/skills, found {len(self.skill_folders)}",
         )
         for folder in self.skill_folders:
             skill_md = folder / "SKILL.md"

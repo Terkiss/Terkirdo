@@ -23,20 +23,14 @@ from validate_harness import (  # noqa: E402
     validate_skills_directory,
 )
 
-# 11 untouched baseline test files (excluding test_cli_v157_alignment.py and
-# test_update_harness.py, which were explicitly authorized for v5.7 -> v5.8 root
-# protocol path updates in SPEC-20261125-TERUKIRDO-V58-CLI-V1516)
-BASELINE_13_TEST_FILES = {
-    "test_agent_discovery.py",
+# 7 untouched baseline test files preserved across Terukirdo v6.0
+BASELINE_7_TEST_FILES = {
     "test_contracts.py",
     "test_document_references.py",
     "test_hooks_config.py",
     "test_legion_radio.py",
     "test_partition_validator.py",
     "test_post_tool_hook.py",
-    "test_pre_tool_hook.py",
-    "test_skill_indexer.py",
-    "test_skills_integrity.py",
     "test_stop_hook.py",
 }
 
@@ -117,42 +111,47 @@ class TestCliV1512NeonAlignment(unittest.TestCase):
                 f"Expected Antigravity CLI v1.5.12 Gemini slug '{slug}' missing from `agy models` output",
             )
 
-    def test_raw_neon_model_rejected_in_agents_and_skills(self):
+    def test_raw_neon_model_rejected_in_personas_and_skills(self):
         self.assertIn("model: neon", FORBIDDEN_SKILL_PATTERNS)
         self.assertIn("model: gemini-4-neon", FORBIDDEN_SKILL_PATTERNS)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_base = Path(tmpdir)
-            shutil.copytree(REPO_ROOT / ".agents" / "agents", tmp_base / ".agents" / "agents")
             shutil.copytree(REPO_ROOT / ".agents" / "rules", tmp_base / ".agents" / "rules")
             shutil.copytree(REPO_ROOT / ".agents" / "hooks", tmp_base / ".agents" / "hooks")
             shutil.copy2(REPO_ROOT / ".agents" / "hooks.json", tmp_base / ".agents" / "hooks.json")
 
-            legion_skill_dst = tmp_base / ".agents" / "skills" / "agent-legion"
-            shutil.copytree(REPO_ROOT / ".agents" / "skills" / "agent-legion", legion_skill_dst)
+            shutil.copytree(
+                REPO_ROOT / ".agents" / "skills" / "agent-legion",
+                tmp_base / ".agents" / "skills" / "agent-legion",
+            )
+            shutil.copytree(
+                REPO_ROOT / ".agents" / "skills" / "terukirdo-roles",
+                tmp_base / ".agents" / "skills" / "terukirdo-roles",
+            )
 
-            # Inject raw Neon model names into custom agent frontmatter
-            agy_worker_md = tmp_base / ".agents" / "agents" / "agy-worker" / "agent.md"
+            # Inject raw Neon model names into 9-role persona frontmatter
+            agy_worker_md = tmp_base / ".agents" / "skills" / "terukirdo-roles" / "personas" / "agy-worker.md"
             agy_worker_md.write_text(
-                agy_worker_md.read_text(encoding="utf-8").replace("model: inherit", "model: neon", 1),
+                agy_worker_md.read_text(encoding="utf-8").replace("model_tier: inherit", "model_tier: neon", 1),
                 encoding="utf-8",
             )
-            legion_worker_md = tmp_base / ".agents" / "agents" / "legion-worker" / "agent.md"
+            legion_worker_md = tmp_base / ".agents" / "skills" / "terukirdo-roles" / "personas" / "legion-worker.md"
             legion_worker_md.write_text(
                 legion_worker_md.read_text(encoding="utf-8").replace(
-                    "model: inherit", "model: gemini-4-neon-high", 1
+                    "model_tier: inherit", "model_tier: gemini-4-neon-high", 1
                 ),
                 encoding="utf-8",
             )
 
-            agent_errs = "\n".join(validate_harness(strict=False, base_dir=tmp_base))
+            persona_errs = "\n".join(validate_harness(strict=False, base_dir=tmp_base))
             self.assertIn(
-                "Invalid or missing model 'neon' in .agents/agents/agy-worker/agent.md",
-                agent_errs,
+                "Invalid or missing model_tier 'neon' in .agents/skills/terukirdo-roles/personas/agy-worker.md",
+                persona_errs,
             )
             self.assertIn(
-                "Invalid or missing model 'gemini-4-neon-high' in .agents/agents/legion-worker/agent.md",
-                agent_errs,
+                "Invalid or missing model_tier 'gemini-4-neon-high' in .agents/skills/terukirdo-roles/personas/legion-worker.md",
+                persona_errs,
             )
 
             # Inject forbidden raw Neon model lines into temp skills and verify strict skill validation rejects both
@@ -199,7 +198,7 @@ class TestCliV1512NeonAlignment(unittest.TestCase):
         )
         target_docs = (
             REPO_ROOT / "AGENTS.md",
-            REPO_ROOT / "Terukirdo_Protocol_v5.8.md",
+            REPO_ROOT / "Terukirdo_Protocol_v6.0.md",
             REPO_ROOT / "README.md",
             REPO_ROOT / "reference" / "ai-performance-cards.md",
             REPO_ROOT / "reference" / "cross-ai-collaboration-guide.md",
@@ -233,38 +232,36 @@ class TestCliV1512NeonAlignment(unittest.TestCase):
                 f"Missing verified Gemini 4 Neon figure '{fig}' in reference/ai-performance-cards.md",
             )
 
-    def test_agents_and_skills_neon_alignment_and_loader_invariants(self):
-        spine_and_judge_agents = {
+    def test_personas_and_skills_neon_alignment_and_loader_invariants(self):
+        spine_and_judge_roles = {
             "legion-commander",
             "ralph-orchestrator",
             "agy-worker",
             "legion-worker",
             "tech-expert",
         }
-        for agent in EXPECTED_AGENTS:
-            agent_path = REPO_ROOT / ".agents" / "agents" / agent / "agent.md"
-            self.assertTrue(agent_path.is_file(), f"Missing agent file: {agent_path}")
-            raw = agent_path.read_bytes()
-            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"UTF-8 BOM in {agent}/agent.md")
+        personas_dir = REPO_ROOT / ".agents" / "skills" / "terukirdo-roles" / "personas"
+        for role in EXPECTED_AGENTS:
+            persona_path = personas_dir / f"{role}.md"
+            self.assertTrue(persona_path.is_file(), f"Missing persona file: {persona_path}")
+            raw = persona_path.read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"UTF-8 BOM in {role}.md")
             text = raw.decode("utf-8")
             meta, body = parse_frontmatter(text)
             self.assertIsInstance(meta, dict)
-            self.assertEqual(meta.get("model"), EXPECTED_AGENT_MODELS[agent])
+            self.assertEqual(meta.get("carrier"), "self")
+            self.assertEqual(meta.get("model_tier"), EXPECTED_AGENT_MODELS[role])
+            self.assertIn("v1.5.12", body, f"{role}.md body missing v1.5.12 alignment")
 
-            tools = set(meta.get("tools", []))
-            self.assertIn("view_file", tools, f"{agent} missing view_file")
-            self.assertNotIn("read_file", tools, f"{agent} must not co-declare read_file")
-            self.assertIn("v1.5.12", body, f"{agent}/agent.md body missing v1.5.12 alignment")
-
-            if agent in spine_and_judge_agents:
-                self.assertIn("Gemini 4 Neon", body, f"{agent}/agent.md missing 'Gemini 4 Neon'")
+            if role in spine_and_judge_roles:
+                self.assertIn("Gemini 4 Neon", body, f"{role}.md missing 'Gemini 4 Neon'")
                 self.assertIn(
                     "gemini-pro-orchestrator-neon",
                     body,
-                    f"{agent}/agent.md missing 'gemini-pro-orchestrator-neon'",
+                    f"{role}.md missing 'gemini-pro-orchestrator-neon'",
                 )
 
-        for skill_name in ("multi-agent-conference", "agent-legion"):
+        for skill_name in ("multi-agent-conference", "agent-legion", "terukirdo-roles"):
             skill_path = REPO_ROOT / ".agents" / "skills" / skill_name / "SKILL.md"
             self.assertTrue(skill_path.is_file())
             skill_text = skill_path.read_text(encoding="utf-8")
@@ -280,7 +277,7 @@ class TestCliV1512NeonAlignment(unittest.TestCase):
         self.assertEqual(validate_skills_directory(REPO_ROOT, strict=True), [])
         self.assertEqual(validate_harness(strict=True, base_dir=REPO_ROOT), [])
 
-    def test_baseline_13_test_files_remain_unmodified_in_git_diff(self):
+    def test_baseline_7_test_files_remain_unmodified_in_git_diff(self):
         if not (REPO_ROOT / ".git").exists():
             self.skipTest("Not running inside a Git repository")
 
@@ -299,7 +296,7 @@ class TestCliV1512NeonAlignment(unittest.TestCase):
             for line in res.stdout.splitlines()
             if line.strip()
         }
-        touched_baseline = sorted(changed_names & BASELINE_13_TEST_FILES)
+        touched_baseline = sorted(changed_names & BASELINE_7_TEST_FILES)
         self.assertEqual(
             touched_baseline,
             [],

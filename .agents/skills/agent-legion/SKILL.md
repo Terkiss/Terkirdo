@@ -23,8 +23,8 @@ description: STRICT SLASH-COMMAND ONLY (/agent-legion or /legion). Autonomous 3-
 2. **자연어 요청 시 행동 지침 (자동 발동 금지 & 슬래시 명령 안내)**:
    - 만약 주인님이 슬래시 명령 없이 일반 대화로 *"에이전트 군단 가동해줘"*, *"병렬로 다 구현해줘"*, *"중간 검토 없이 무인으로 끝내줘"*라고 말씀하시면, 테르키르도는 **절대로 `legion-commander`를 자동 호출하지 않고** 다음과 같이 안내합니다:
      > *"주인님, 자동 검토 사령관(`legion-commander`) 체제는 안전을 위해 대화로는 자동 발동되지 않으며, 오직 `/agent-legion` (또는 `/legion`) 슬래시 명령으로만 가동됩니다. `/agent-legion` 명령으로 발동해 주시겠어요?"*
-3. **물리적 훅 및 인덱서 잠금**:
-   - `pre_tool_use_policy.py`: `invoke_subagent(TypeName="legion-commander")` 호출 시 프롬프트에 `/agent-legion`(또는 `/legion`) 토큰이 없거나, 실제 대화 트랜스크립트(`transcript.jsonl`)의 최신 `USER_INPUT`에 `/agent-legion`(또는 `/legion`)이 없으면 즉시 **`deny`**로 물리 차단합니다.
+3. **물리적 4-Layer 훅 및 인덱서 잠금 (`#1890` Zero-Tax Shield & Slash Lock)**:
+   - `pre_tool_use_policy.py`: (1) `define_subagent` 및 내장 4종(`self`, `research`, `browser`, `image-generator`) 외의 레거시 커스텀 `TypeName` 호출을 `#1890` `4x` 쿼터 과세 방패로 즉시 **`deny`** 차단하며, (2) `invoke_subagent(TypeName="self", Model="inherit", Role="Legion Commander", Prompt="[TERUKIRDO_ROLE: legion-commander]\n...")` 호출 시 프롬프트, `lastUserInput`, 및 실제 대화 트랜스크립트(`transcript.jsonl`)의 최신 `USER_INPUT` 중 어느 하나라도 `/agent-legion`(또는 `/legion`)이 없으면 즉시 **`deny`**로 물리 차단하고, (3) 7대 Read-Only 역할(`legion-commander`, `ralph-orchestrator`, `terukirdo-plan`, `first-reviewer`, `tech-expert`, `UFC`, `FAC`)의 파일·셸 변이를 트랜스크립트 기반으로 물리 차단합니다.
    - `skill_indexer.py`: 검색 쿼리에 `/agent-legion` 또는 `/legion`이 없으면 SAD 라우팅 후보에서 `agent-legion`을 자동 제외합니다.
 
 ---
@@ -76,10 +76,10 @@ description: STRICT SLASH-COMMAND ONLY (/agent-legion or /legion). Autonomous 3-
   2. 동일 Wave 내 각 파티션의 `allowed_files` 교집합이 **반드시 공집합($\emptyset$)**이 되도록 분할합니다.
 - 디스패치 전 반드시 `.agents/skills/agent-legion/scripts/partition_validator.py`를 실행하여 **동시 8기 이하 여부**와 **파일 충돌 0건**을 결정론적으로 검증합니다.
 
-### Protocol 2: Octa-Ralph Concurrent Dispatch, 5-Mode Adaptive Session Spine & Squad Execution (최대 8기 랄프 동시 생성 및 분대 운용)
-- 사령관은 `invoke_subagent`로 **최대 8기의 `ralph-orchestrator`(`Ralph #1` ~ `Ralph #8`)를 동시에 병렬 호출**하며, CLI `v1.5.16`의 `update_steps` 실시간 체크리스트와 선택적 `workspace: "share" | "branch"` 격리 워크트리(`workspacePaths` 기반 `pre_tool_use_policy.py` 물리 격리)를 함께 활용할 수 있습니다.
-- **5-Mode Adaptive Session Spine (`model: inherit` 무손실 전파 — Terukirdo v5.8 × Antigravity CLI v1.5.16 [v1.5.12 Wire Tier baseline])**: `legion-commander` → `ralph-orchestrator`(#1~#8) → `legion-worker`/`agy-worker`로 이어지는 지휘 척추 전체가 `model: inherit`으로 연결되어, 주인님의 5대 전략 세션 모드(**1. Gemini 4 Carbon** 플래그십 정밀 모드, **2. Gemini 4 Neon [`High`/`XHigh`/`Medium`]** 밸런스드 프론티어 코딩 주력 모드, **3. Orchestrator [`gemini-pro-orchestrator` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator-argon`, `--effort` 기본 `high`]** 동적 하이브리드 모드, **4. Gemini 4 Hydrogen [`High`/`XHigh`]** 초고속 병렬 실행 모드, 또는 **5. Multi-Provider Cross-AI Spine [`claude-opus-5-5-high` / `claude-sonnet-5-5-high` / `gpt-oss-120b-medium`]** 이종 프로바이더 척추 모드)를 8개 분대 전체에 손실 없이 전파합니다.
-- 각각의 `ralph-orchestrator`는 배정받은 파티션 내부에서 독립적으로 자기 산하 분대(`terukirdo-plan [Argon/pro → Wire gemini-4-hydrogen-tiered-xhigh]` → `legion-worker`/`agy-worker [inherit]` → `first-reviewer [Argon/pro → Wire gemini-4-hydrogen-tiered-xhigh]` → `tech-expert [Argon/pro → Wire gemini-4-hydrogen-tiered-xhigh]` → `universal-final-controller [3.8 Flash/flash → Wire gemini-4-hydrogen-tiered-high]` → `final-approach-control [3.8 Flash/flash → Wire gemini-4-hydrogen-tiered-high]`)를 생성·운용하여 이종 모델 교차 심판(`Argon`)과 물리/Git 관제(`3.8 Flash`)를 수행합니다.
+### Protocol 2: Zero-Tax Octa-Ralph Concurrent Dispatch (`TypeName="self"`), 5-Mode Adaptive Session Spine & Squad Execution (최대 8기 랄프 동시 생성 및 분대 운용)
+- 사령관은 `.agents/skills/terukirdo-roles/personas/legion-commander.md` 및 `.agents/skills/terukirdo-roles/personas/ralph-orchestrator.md` 실무 규격에 따라 내장 `1.00x` 캐리어 `invoke_subagent(TypeName="self", Model="inherit", Role="Ralph Orchestrator #k", Prompt="[TERUKIRDO_ROLE: ralph-orchestrator]\n...")`로 **최대 8기의 `ralph-orchestrator`(`Ralph #1` ~ `Ralph #8`)를 동시에 병렬 호출**하며(`86.8%` Turn-1 KV 캐시 적중, `#1890` `4.00x` 과세 원천 배제), CLI `v1.5.16` / `v1.5.18`의 `update_steps` 실시간 체크리스트와 선택적 `Workspace="share" | "branch"` 격리 워크트리(`workspacePaths` 기반 `pre_tool_use_policy.py` 물리 격리)를 함께 활용할 수 있습니다.
+- **5-Mode Adaptive Session Spine (`Model="inherit"` 무손실 전파 — Terukirdo v6.0 × Antigravity CLI v1.5.18 [v1.5.16 Catalog · v1.5.12 Wire Tier baseline])**: `legion-commander` → `ralph-orchestrator`(#1~#8) → `legion-worker`/`agy-worker`로 이어지는 지휘 척추 전체가 `TypeName="self", Model="inherit"`으로 연결되어, 주인님의 5대 전략 세션 모드(**1. Gemini 4 Carbon** 플래그십 정밀 모드, **2. Gemini 4 Neon [`High`/`XHigh`/`Medium`]** 밸런스드 프론티어 코딩 주력 모드, **3. Orchestrator [`gemini-pro-orchestrator` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator-argon`, `--effort` 기본 `high`]** 동적 하이브리드 모드, **4. Gemini 4 Hydrogen [`High`/`XHigh`]** 초고속 병렬 실행 모드, 또는 **5. Multi-Provider Cross-AI Spine [`claude-opus-5-5-high` / `claude-sonnet-5-5-high` / `gpt-oss-120b-medium`]** 이종 프로바이더 척추 모드)를 8개 분대 전체에 손실 없이 전파합니다.
+- 각각의 `ralph-orchestrator`는 배정받은 파티션 내부에서 독립적으로 `.agents/skills/terukirdo-roles/personas/<role>.md` 실무 템플릿과 `TypeName="self"` 캐리어(`terukirdo-plan [Model="pro" → Argon Wire gemini-4-hydrogen-tiered-xhigh]` → `legion-worker`/`agy-worker [Model="inherit"]` → `first-reviewer [Model="pro" → Argon Wire gemini-4-hydrogen-tiered-xhigh]` → `tech-expert [Model="pro" → Argon Wire gemini-4-hydrogen-tiered-xhigh]` → `universal-final-controller [Model="flash" → 3.8 Flash Wire gemini-4-hydrogen-tiered-high]` → `final-approach-control [Model="flash" → 3.8 Flash Wire gemini-4-hydrogen-tiered-high]`)로 산하 분대를 운용하며, 셸 실행 시 Issue `#1886` 단일 명령 규율(불필요한 `&&` / `;` 체인 배제)을 준수합니다.
 
 ### Protocol 3: Autonomous Meta-Review & Auto-Rework Gate (사령관 무인 자동 검토 및 자동 재작업)
 - 각 `ralph-orchestrator`가 자기 파티션의 구현 및 산하 검증관 판정 결과를 사령관에게 보고하면, 사령관이 주인님을 대신하여 무인으로 자동 검토(Meta-Review)합니다.
@@ -106,19 +106,21 @@ description: STRICT SLASH-COMMAND ONLY (/agent-legion or /legion). Autonomous 3-
 
 ## 3. Step-by-Step Execution Flow (슬래시 명령 발동 시)
 
-1. **Step 0 (슬래시 명령 확인 및 사령관 소환)**:
-   - 주인님의 입력에 `/agent-legion` 또는 `/legion`이 있는지 확인 후, `invoke_subagent(TypeName="legion-commander", Prompt="[SLASH_TRIGGER: /agent-legion] ...")`로 소환.
-2. **Step 1 (사령관 파티셔닝, 최대 8기 무충돌 물리 검증 및 전술 무전망 개통)**:
+1. **Step 0 (슬래시 명령 확인 및 Zero-Tax 사령관 소환)**:
+   - 주인님의 입력에 `/agent-legion` 또는 `/legion`이 있는지 확인 후, `invoke_subagent(TypeName="self", Model="inherit", Role="Legion Commander", Prompt="[TERUKIRDO_ROLE: legion-commander]\n[SLASH_TRIGGER: /agent-legion]\nRead `.agents/skills/terukirdo-roles/personas/legion-commander.md` and execute ...")`로 소환.
+2. **Step 1 (사령관 파티셔닝, 최대 8기 무충돌 물리 검증 및 전술 무전망 개통 — Issue `#1886` 단일 명령 규율)**:
    ```powershell
    python .agents/skills/agent-legion/scripts/partition_validator.py partitions.json
+   ```
+   ```powershell
    python .agents/skills/agent-legion/scripts/legion_radio.py init --mission "<미션명>" --reset
    ```
 3. **Step 2 (최대 8기 `ralph-orchestrator` 동시 생성, 호출부호 등록 및 산하 분대 가동)**:
-   - 사령관이 `Ralph #1` ~ `Ralph #8`을 동시 생성·운용하고 반환된 `conversationId`를 즉시 등록:
+   - 사령관이 `invoke_subagent(TypeName="self", Model="inherit", Role="Ralph Orchestrator #1", Prompt="[TERUKIRDO_ROLE: ralph-orchestrator]\nRead `.agents/skills/terukirdo-roles/personas/ralph-orchestrator.md` ...")`로 `Ralph #1` ~ `Ralph #8`을 동시 생성·운용하고 반환된 `conversationId`를 즉시 등록:
    ```powershell
    python .agents/skills/agent-legion/scripts/legion_radio.py roster-set --squad Ralph-1 --conv-id <conv_id> --partition P1 --scope "<담당 파일>"
    ```
-   - 각 랄프 에이전트는 `legion_radio.py roster` 및 `post / read --since` + 필요 시 `send_message` 직통 호출벨로 형제 분대와 인터페이스를 맞추며 자기 산하 분대(`legion-worker`/`agy-worker`, `first-reviewer`, `tech-expert`, `UFC`, `FAC`)를 가동.
+   - 각 랄프 에이전트는 `legion_radio.py roster` 및 `post / read --since` + 필요 시 `send_message` 직통 호출벨로 형제 분대와 인터페이스를 맞추며 `TypeName="self"` + `[TERUKIRDO_ROLE: <role>]`로 자기 산하 분대(`legion-worker`/`agy-worker` [`Model="inherit"`], `first-reviewer`/`tech-expert` [`Model="pro"`], `UFC`/`FAC` [`Model="flash"`])를 가동.
 4. **Step 3 (사령관 무인 자동 검토, 무전 중재 & Auto-Rework)**:
    - 사령관이 `legion_radio.py read --since <last_seq>`와 각 랄프 에이전트의 보고를 자동 심사하고 결함 시 즉시 Auto-Rework 지시.
 5. **Step 4 (최종 통합 검증 및 완료 상신)**:

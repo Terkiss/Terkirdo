@@ -45,6 +45,177 @@ ULTIMATE_MAKE_USER_PATTERN = re.compile(
     r"(?i)(?:(?<![a-z0-9_./-])/ultimate-make(?![a-z0-9_./-])|(?<![a-z0-9_./-])ultimate[\s_-]?make(?![a-z0-9_./-])|얼티밋\s*메이크)"
 )
 
+BUILTIN_SUBAGENT_TYPES = {"self", "research", "browser", "image-generator"}
+
+CANONICAL_ROLE_MODELS = {
+    "legion-commander": "inherit",
+    "ralph-orchestrator": "inherit",
+    "terukirdo-plan": "pro",
+    "agy-worker": "inherit",
+    "legion-worker": "inherit",
+    "first-reviewer": "pro",
+    "tech-expert": "pro",
+    "universal-final-controller": "flash",
+    "final-approach-control": "flash",
+}
+
+READ_ONLY_ROLES = {
+    "legion-commander",
+    "ralph-orchestrator",
+    "terukirdo-plan",
+    "first-reviewer",
+    "tech-expert",
+    "universal-final-controller",
+    "final-approach-control",
+}
+
+TERUKIRDO_ROLE_RE = re.compile(r"\[TERUKIRDO_ROLE:\s*([A-Za-z0-9_-]+)\s*\]", re.IGNORECASE)
+PERSONA_PATH_RE = re.compile(r"personas/([a-z0-9-]+)\.md\b", re.IGNORECASE)
+
+CANONICAL_ROLE_DISPLAY_PREFIXES = (
+    ("legion commander", "legion-commander"),
+    ("ralph orchestrator", "ralph-orchestrator"),
+    ("terukirdo plan", "terukirdo-plan"),
+    ("agy worker", "agy-worker"),
+    ("legion worker", "legion-worker"),
+    ("first reviewer", "first-reviewer"),
+    ("tech expert", "tech-expert"),
+    ("universal final controller", "universal-final-controller"),
+    ("final approach control", "final-approach-control"),
+)
+
+READONLY_GIT_SUBCOMMANDS = {
+    "status",
+    "diff",
+    "log",
+    "show",
+    "rev-parse",
+    "ls-files",
+    "ls-tree",
+    "cat-file",
+    "blame",
+    "shortlog",
+    "describe",
+    "for-each-ref",
+    "name-rev",
+    "merge-base",
+    "rev-list",
+    "grep",
+    "version",
+    "help",
+    "clean",
+    "branch",
+}
+
+SAFE_GIT_BRANCH_ARGS = {
+    "--list",
+    "-l",
+    "-a",
+    "--all",
+    "-r",
+    "--remotes",
+    "--show-current",
+    "-v",
+    "-vv",
+    "--verbose",
+    "--color",
+    "--no-color",
+}
+
+MUTATING_SHELL_VERBS = {
+    "rm",
+    "rmdir",
+    "unlink",
+    "del",
+    "erase",
+    "rd",
+    "ri",
+    "remove-item",
+    "remove-itemproperty",
+    "rp",
+    "clear-content",
+    "clear-item",
+    "clear-itemproperty",
+    "clc",
+    "cli",
+    "clp",
+    "touch",
+    "truncate",
+    "mkdir",
+    "md",
+    "ni",
+    "new-item",
+    "sc",
+    "ac",
+    "si",
+    "sp",
+    "set-content",
+    "add-content",
+    "set-item",
+    "set-itemproperty",
+    "out-file",
+    "tee",
+    "tee-object",
+    "mv",
+    "cp",
+    "move",
+    "copy",
+    "xcopy",
+    "robocopy",
+    "ren",
+    "rename",
+    "mi",
+    "move-item",
+    "ci",
+    "cpi",
+    "copy-item",
+    "rni",
+    "rename-item",
+    "install",
+    "chmod",
+    "chown",
+    "attrib",
+    "icacls",
+    "patch",
+    "iex",
+    "invoke-expression",
+    "start-process",
+    "saps",
+    "invoke-item",
+    "ii",
+    "invoke-wmimethod",
+    "invoke-cimmethod",
+    "new-object",
+}
+
+UNQUOTED_FILE_REDIRECT_RE = re.compile(
+    r"(?<![->0-9&=])(?:[0-9*]?>>?)(?![>&])\s*(?!(?:nul|\$null|/dev/null)(?=$|[\s;|&)]))(?=\S)",
+    re.IGNORECASE,
+)
+
+SAFE_NULL_OR_FD_REDIRECT_STRIP_RE = re.compile(
+    r"(?:[0-9*]?>&[0-9]|[0-9*]?>>?\s*(?:nul|\$null|/dev/null)(?=$|[\s;|&)]))",
+    re.IGNORECASE,
+)
+
+DOTNET_STATIC_CALL_RE = re.compile(r"\[[A-Za-z0-9_.]+\]::")
+PS_SCRIPTBLOCK_RE = re.compile(r"(?:^|[;&|\n]\s*)&?\s*\{")
+PS_EVAL_OR_SPAWN_RE = re.compile(
+    r"\b(?:iex|invoke-expression|start-process|saps|invoke-item|invoke-wmimethod|invoke-cimmethod)\b",
+    re.IGNORECASE,
+)
+PYTHON_EXEC_RE = re.compile(r"^(?:python(?:\d+(?:\.\d+)*)?|py)$", re.IGNORECASE)
+READONLY_PYTHON_MODULES = {"unittest", "pytest", "py_compile", "ast", "json.tool", "flake8", "mypy", "ruff"}
+
+PYTHON_INLINE_WRITE_RE = re.compile(
+    r"(?:\bopen\s*\("
+    r"|\.\s*(?:open|write_text|write_bytes|touch|unlink|rmdir|mkdir|rename|replace)\s*\("
+    r"|\b(?:shutil|tempfile|subprocess)\b"
+    r"|\bos\s*\.\s*(?:remove|unlink|rmdir|removedirs|rename|replace|makedirs|mkdir|open|system|popen|spawn\w*|exec\w*)\b"
+    r"|\b(?:eval|exec|__import__|compile)\s*\()",
+    re.IGNORECASE,
+)
+
 BRAIN_APP_VARIANTS = ("antigravity-cli", "antigravity", "antigravity-ide")
 
 
@@ -150,8 +321,49 @@ def _record_executes_spec_lock(obj: dict, norm_line: str) -> bool:
     return True
 
 
+def _extract_role_tags(text: str) -> list[str]:
+    return [m.strip().lower() for m in TERUKIRDO_ROLE_RE.findall(text or "")]
+
+
+def _select_bootstrap_role(candidates: list[str]) -> str | None:
+    for text in candidates:
+        tags = _extract_role_tags(text)
+        if tags:
+            for tag in tags:
+                if tag in READ_ONLY_ROLES:
+                    return tag
+            return tags[0]
+    return None
+
+
+def _infer_implied_role(role_arg: object, prompt: str, explicit_role_id: str | None) -> str | None:
+    raw_role = str(role_arg or "").strip().lower()
+    if raw_role:
+        norm_role = re.sub(r"[-_]+", " ", raw_role)
+        norm_role = re.sub(r"\s+", " ", norm_role).strip()
+        norm_role = re.sub(r"\s*#?\d+$", "", norm_role).strip()
+        for prefix_label, role_slug in CANONICAL_ROLE_DISPLAY_PREFIXES:
+            if norm_role == prefix_label or norm_role.startswith(prefix_label + " "):
+                return role_slug
+
+    if explicit_role_id is None and prompt:
+        persona_hits = sorted(
+            {
+                m.strip().lower()
+                for m in PERSONA_PATH_RE.findall(prompt)
+                if m.strip().lower() in CANONICAL_ROLE_MODELS
+            }
+        )
+        if len(persona_hits) == 1:
+            return persona_hits[0]
+
+    return None
+
+
 def _parse_transcript_signals(transcript_path: Path) -> dict:
     user_inputs: list[str] = []
+    initial_system_message: str | None = None
+    seen_valid_record = False
     ultimate_make_skill_loaded = False
     had_prior_swarm_call = False
     um_window_open = False
@@ -172,6 +384,11 @@ def _parse_transcript_signals(transcript_path: Path) -> dict:
                     continue
                 if not isinstance(obj, dict):
                     continue
+
+                if not seen_valid_record:
+                    seen_valid_record = True
+                    if obj.get("type") == "SYSTEM_MESSAGE":
+                        initial_system_message = str(obj.get("content", ""))
 
                 if obj.get("type") == "USER_INPUT":
                     content = str(obj.get("content", ""))
@@ -198,8 +415,16 @@ def _parse_transcript_signals(transcript_path: Path) -> dict:
     except OSError:
         pass
 
+    bootstrap_candidates: list[str] = []
+    if initial_system_message is not None:
+        bootstrap_candidates.append(initial_system_message)
+    if user_inputs:
+        bootstrap_candidates.append(user_inputs[0])
+    active_role = _select_bootstrap_role(bootstrap_candidates)
+
     return {
         "user_inputs": user_inputs,
+        "active_role": active_role,
         "ultimate_make_skill_loaded": ultimate_make_skill_loaded,
         "had_prior_swarm_call": had_prior_swarm_call,
         "um_window_open": um_window_open,
@@ -210,10 +435,25 @@ def _parse_transcript_signals(transcript_path: Path) -> dict:
     }
 
 
+def _resolve_active_role(payload: dict) -> str | None:
+    transcript_path = _resolve_transcript_path(payload)
+    if transcript_path is None or not transcript_path.is_file():
+        return None
+    signals = _parse_transcript_signals(transcript_path)
+    return signals.get("active_role")
+
+
 def check_run_workflow_invocation(args: dict, payload: dict) -> tuple[str, str]:
     return (
         "deny",
-        "Strictly Prohibited Tool: 'run_workflow' is permanently disabled and blocked by Terukirdo Protocol v5.8 safety policy.",
+        "Strictly Prohibited Tool: 'run_workflow' is permanently disabled and blocked by Terukirdo Protocol v6.0 safety policy.",
+    )
+
+
+def check_define_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
+    return (
+        "deny",
+        "4x Custom-Agent Quota Tax Shield (#1890): 'define_subagent' creates a custom agent billed at 4.00x quota and is prohibited under Terukirdo Protocol v6.0. Use invoke_subagent(TypeName='self', ...) with [TERUKIRDO_ROLE: <role>].",
     )
 
 
@@ -228,6 +468,7 @@ def check_swarm_invocation(args: dict, payload: dict) -> tuple[str, str]:
     else:
         signals = {
             "user_inputs": [],
+            "active_role": None,
             "ultimate_make_skill_loaded": False,
             "had_prior_swarm_call": False,
             "um_window_open": False,
@@ -296,36 +537,637 @@ def check_swarm_invocation(args: dict, payload: dict) -> tuple[str, str]:
 
 def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
     type_name = (args.get("TypeName") or "").strip().lower()
-    if type_name != "legion-commander":
-        return "allow", ""
-
     prompt = args.get("Prompt") or ""
-    if not SLASH_TRIGGER_PATTERN.search(prompt):
+    role_tags = _extract_role_tags(prompt)
+    distinct_role_tags = list(dict.fromkeys(role_tags))
+    explicit_role_id = distinct_role_tags[0] if len(distinct_role_tags) == 1 else None
+    implied_role = _infer_implied_role(args.get("Role"), prompt, explicit_role_id)
+
+    is_legion_commander = (
+        type_name == "legion-commander"
+        or "legion-commander" in distinct_role_tags
+        or implied_role == "legion-commander"
+    )
+
+    # Step A: Fail-Closed Slash-Command-Only Gate for Legion Commander (checked FIRST)
+    if is_legion_commander:
+        prompt_has_slash = bool(SLASH_TRIGGER_PATTERN.search(prompt))
+        last_user_input = payload.get("lastUserInput")
+        has_last_input = isinstance(last_user_input, str) and bool(last_user_input.strip())
+
+        transcript_path = _resolve_transcript_path(payload)
+        user_inputs: list[str] = []
+        if transcript_path is not None and transcript_path.is_file():
+            user_inputs = _parse_transcript_signals(transcript_path)["user_inputs"]
+        has_tx_user_input = bool(user_inputs)
+
+        has_verified_user_source = has_last_input or has_tx_user_input
+        last_input_ok = (not has_last_input) or bool(SLASH_TRIGGER_PATTERN.search(last_user_input))
+        tx_input_ok = (not has_tx_user_input) or bool(SLASH_TRIGGER_PATTERN.search(user_inputs[-1]))
+        slash_ok = prompt_has_slash and has_verified_user_source and last_input_ok and tx_input_ok
+
+        if not slash_ok:
+            if type_name not in BUILTIN_SUBAGENT_TYPES:
+                return (
+                    "deny",
+                    "Slash-Command-Only Policy Violation [4x Custom-Agent Quota Tax Shield (#1890)]: "
+                    "'legion-commander' CANNOT be triggered via natural language conversation or without verified user slash input. "
+                    "It may ONLY be invoked when the user explicitly enters the '/agent-legion' or '/legion' slash command "
+                    "using built-in TypeName='self' with [TERUKIRDO_ROLE: legion-commander].",
+                )
+            if prompt_has_slash and not has_verified_user_source:
+                return (
+                    "deny",
+                    "Slash-Command-Only Policy Violation: Missing verified user input (/agent-legion or /legion); "
+                    "prompt-only self-authorization is blocked.",
+                )
+            return (
+                "deny",
+                "Slash-Command-Only Policy Violation: 'legion-commander' CANNOT be triggered via natural language conversation. "
+                "It may ONLY be invoked when the user explicitly enters the '/agent-legion' or '/legion' slash command.",
+            )
+
+    # Step B: 4x Custom-Agent Tax Shield — Built-in TypeName Allowlist
+    if type_name not in BUILTIN_SUBAGENT_TYPES:
         return (
             "deny",
-            "Slash-Command-Only Policy Violation: 'legion-commander' CANNOT be triggered via natural language conversation. "
-            "It may ONLY be invoked when the user explicitly enters the '/agent-legion' or '/legion' slash command.",
+            f"4x Custom-Agent Quota Tax Shield (#1890): Non-built-in subagent TypeName '{args.get('TypeName')}' "
+            "draws 4.00x Gemini quota (5.74x effective burn) and is prohibited under Terukirdo Protocol v6.0. "
+            "Use built-in TypeName='self' with [TERUKIRDO_ROLE: <role>] instead.",
         )
 
-    last_user_input = payload.get("lastUserInput")
-    if isinstance(last_user_input, str) and last_user_input.strip():
-        if not SLASH_TRIGGER_PATTERN.search(last_user_input):
+    # Step C: Multi-Tag Rejection, Role Header Enforcement & Cross-Model Tier Enforcement
+    if len(distinct_role_tags) > 1:
+        return (
+            "deny",
+            f"Conflicting multiple [TERUKIRDO_ROLE: ...] headers in Prompt: {role_tags}",
+        )
+
+    if implied_role is not None and explicit_role_id != implied_role:
+        return (
+            "deny",
+            f"Role Header Enforcement: Dispatching canonical role '{implied_role}' requires explicit "
+            f"'[TERUKIRDO_ROLE: {implied_role}]' header in Prompt so runtime transcript locks and Cross-Model tier checks engage.",
+        )
+
+    if explicit_role_id is not None:
+        if explicit_role_id not in CANONICAL_ROLE_MODELS:
             return (
                 "deny",
-                "Slash-Command-Only Policy Violation: Latest user input (lastUserInput) does not contain "
-                "explicit '/agent-legion' or '/legion' slash command. Conversational auto-trigger is strictly blocked.",
+                f"Invalid Terukirdo Role: '[TERUKIRDO_ROLE: {explicit_role_id}]' is not one of the 9 canonical roles {sorted(CANONICAL_ROLE_MODELS)}.",
+            )
+        if type_name != "self":
+            return (
+                "deny",
+                f"Role Carrier Violation: Role '{explicit_role_id}' requires built-in TypeName='self', but got TypeName='{type_name}'.",
+            )
+        raw_model = args.get("Model")
+        effective_model = raw_model.strip().lower() if isinstance(raw_model, str) and raw_model.strip() else "inherit"
+        expected_tier = CANONICAL_ROLE_MODELS[explicit_role_id]
+        if effective_model != expected_tier:
+            return (
+                "deny",
+                f"Cross-Model Separation Violation: Role '{explicit_role_id}' requires Model='{expected_tier}', but got Model='{effective_model}'.",
             )
 
-    transcript_path = _resolve_transcript_path(payload)
-    if transcript_path is not None and transcript_path.is_file():
-        signals = _parse_transcript_signals(transcript_path)
-        user_inputs = signals["user_inputs"]
-        if user_inputs and not SLASH_TRIGGER_PATTERN.search(user_inputs[-1]):
+    return "allow", ""
+
+
+def _mask_quoted_and_split_segments(cmd: str) -> tuple[str, list[str]]:
+    masked_chars: list[str] = []
+    segments: list[str] = []
+    cur_seg: list[str] = []
+    in_single = False
+    in_double = False
+    i = 0
+    n = len(cmd)
+
+    while i < n:
+        ch = cmd[i]
+        if in_single:
+            if ch == "'":
+                if i + 1 < n and cmd[i + 1] == "'":
+                    masked_chars.append("__")
+                    cur_seg.append("''")
+                    i += 2
+                    continue
+                in_single = False
+                masked_chars.append("'")
+                cur_seg.append("'")
+            else:
+                masked_chars.append("_")
+                cur_seg.append(ch)
+            i += 1
+            continue
+
+        if in_double:
+            if ch == "`" and i + 1 < n:
+                masked_chars.append("__")
+                cur_seg.append(cmd[i : i + 2])
+                i += 2
+                continue
+            if ch == "\\" and i + 1 < n and cmd[i + 1] == '"':
+                masked_chars.append("__")
+                cur_seg.append('\\"')
+                i += 2
+                continue
+            if ch == '"':
+                in_double = False
+                masked_chars.append('"')
+                cur_seg.append('"')
+            else:
+                masked_chars.append("_")
+                cur_seg.append(ch)
+            i += 1
+            continue
+
+        if ch == "'":
+            in_single = True
+            masked_chars.append("'")
+            cur_seg.append("'")
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            masked_chars.append('"')
+            cur_seg.append('"')
+            i += 1
+            continue
+
+        if ch in (";", "\n"):
+            seg_str = "".join(cur_seg).strip()
+            if seg_str:
+                segments.append(seg_str)
+            cur_seg = []
+            masked_chars.append(ch)
+            i += 1
+            continue
+        if ch == "&" and i + 1 < n and cmd[i + 1] == "&":
+            seg_str = "".join(cur_seg).strip()
+            if seg_str:
+                segments.append(seg_str)
+            cur_seg = []
+            masked_chars.append("&&")
+            i += 2
+            continue
+        if ch == "|":
+            if i + 1 < n and cmd[i + 1] == "|":
+                seg_str = "".join(cur_seg).strip()
+                if seg_str:
+                    segments.append(seg_str)
+                cur_seg = []
+                masked_chars.append("||")
+                i += 2
+                continue
+            seg_str = "".join(cur_seg).strip()
+            if seg_str:
+                segments.append(seg_str)
+            cur_seg = []
+            masked_chars.append("|")
+            i += 1
+            continue
+
+        masked_chars.append(ch)
+        cur_seg.append(ch)
+        i += 1
+
+    tail = "".join(cur_seg).strip()
+    if tail:
+        segments.append(tail)
+
+    return "".join(masked_chars), segments
+
+
+def _strip_unquoted_safe_redirects(seg: str) -> str:
+    seg_masked, _ = _mask_quoted_and_split_segments(seg)
+    chars = list(seg)
+    for match in SAFE_NULL_OR_FD_REDIRECT_STRIP_RE.finditer(seg_masked):
+        for idx in range(match.start(), match.end()):
+            chars[idx] = " "
+    return "".join(chars).strip()
+
+
+def _tokenize_segment(seg: str) -> list[str]:
+    try:
+        raw_tokens = shlex.split(seg, posix=False)
+    except Exception:
+        raw_tokens = seg.split()
+    cleaned: list[str] = []
+    for tok in raw_tokens:
+        t = tok.strip()
+        if len(t) >= 2 and ((t[0] == '"' and t[-1] == '"') or (t[0] == "'" and t[-1] == "'")):
+            t = t[1:-1]
+        if t:
+            cleaned.append(t)
+    return cleaned
+
+
+def _normalize_cmd_verb(token: str) -> str:
+    stripped = token.lstrip("$(").rstrip(")").replace("`", "")
+    base = os.path.basename(stripped.replace("\\", "/")).lower()
+    for ext in (".exe", ".cmd", ".bat", ".ps1"):
+        if base.endswith(ext) and len(base) > len(ext):
+            base = base[: -len(ext)]
+            break
+    return base
+
+
+def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> tuple[str, str]:
+    if not isinstance(cmd, str) or not cmd.strip():
+        return "allow", ""
+    if _depth > 5:
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' exceeded nested shell wrapper depth limit.",
+        )
+
+    masked_cmd, segments = _mask_quoted_and_split_segments(cmd)
+
+    if re.search(r"`[A-Za-z]", masked_cmd):
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute backtick-obfuscated commands.",
+        )
+
+    if DOTNET_STATIC_CALL_RE.search(masked_cmd):
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke .NET static type methods.",
+        )
+
+    if PS_SCRIPTBLOCK_RE.search(masked_cmd) or PS_EVAL_OR_SPAWN_RE.search(masked_cmd):
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute PowerShell script blocks, eval, or process spawn cmdlets.",
+        )
+
+    if "<>" in masked_cmd or UNQUOTED_FILE_REDIRECT_RE.search(masked_cmd):
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot redirect command output to files.",
+        )
+
+    for seg_idx, seg in enumerate(segments):
+        clean_seg = _strip_unquoted_safe_redirects(seg)
+        tokens = _tokenize_segment(clean_seg)
+        if not tokens:
+            continue
+
+        verb_idx = 0
+        while verb_idx < len(tokens):
+            lead = tokens[verb_idx]
+            if lead == "&":
+                verb_idx += 1
+                continue
+            if "=" in lead and not lead.startswith("-") and not ("/" in lead or "\\" in lead):
+                verb_idx += 1
+                continue
+            break
+
+        if verb_idx >= len(tokens):
+            continue
+
+        raw_verb_tok = tokens[verb_idx]
+        if re.search(r"`[A-Za-z]", raw_verb_tok):
             return (
                 "deny",
-                "Slash-Command-Only Policy Violation: Latest user input in conversation transcript does not contain "
-                "explicit '/agent-legion' or '/legion' slash command. Conversational auto-trigger is strictly blocked.",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute backtick-obfuscated command '{raw_verb_tok}'.",
             )
+
+        verb = _normalize_cmd_verb(raw_verb_tok)
+        rest = tokens[verb_idx + 1 :]
+
+        if verb in MUTATING_SHELL_VERBS:
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' is strictly read-only and cannot run '{raw_verb_tok}'.",
+            )
+
+        if verb == "git":
+            for t in rest:
+                low_t = t.lower()
+                if t == "-o" or low_t == "--output" or low_t.startswith("--output=") or low_t == "--ext-diff":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{t}' to git.",
+                    )
+
+            idx = 0
+            git_subcmd = None
+            sub_args: list[str] = []
+            saw_help_or_version = False
+            while idx < len(rest):
+                tok = rest[idx]
+                if git_subcmd is None:
+                    if tok == "-C":
+                        idx += 2
+                        continue
+                    if tok.startswith("-C") and len(tok) > 2:
+                        idx += 1
+                        continue
+                    if tok in {"--git-dir", "--work-tree", "--namespace"}:
+                        idx += 2
+                        continue
+                    if tok.startswith(("--git-dir=", "--work-tree=", "--namespace=")):
+                        idx += 1
+                        continue
+                    if (
+                        tok == "-c"
+                        or (tok.startswith("-c") and not tok.startswith("--"))
+                        or tok.lower().startswith(("--config-env", "--exec-path"))
+                    ):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot override git execution config via '{tok}'.",
+                        )
+                    if tok in {"--no-pager", "-p", "--paginate", "--bare", "--no-replace-objects", "--literal-pathspecs", "-P"}:
+                        idx += 1
+                        continue
+                    if tok in {"--version", "--help", "-h"}:
+                        saw_help_or_version = True
+                        idx += 1
+                        continue
+                    if tok.startswith("-"):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass unsupported global git flag '{tok}'.",
+                        )
+                    git_subcmd = tok.lower()
+                else:
+                    sub_args.append(tok)
+                idx += 1
+
+            if git_subcmd is None:
+                if saw_help_or_version:
+                    continue
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires an allowlisted read-only git subcommand.",
+                )
+
+            if git_subcmd not in READONLY_GIT_SUBCOMMANDS:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute git subcommand 'git {git_subcmd}'.",
+                )
+
+            if git_subcmd == "clean":
+                lower_sub = [a.lower() for a in sub_args]
+                has_dry_run = "-n" in lower_sub or "--dry-run" in lower_sub
+                has_force = any(
+                    a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a[1:])
+                    for a in lower_sub
+                )
+                if not has_dry_run or has_force:
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute mutating 'git clean' without dry-run.",
+                    )
+
+            if git_subcmd == "branch":
+                if not all(a in SAFE_GIT_BRANCH_ARGS for a in sub_args):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot mutate git branches ('git branch {' '.join(sub_args)}').",
+                    )
+
+        elif verb in {"sed", "perl"}:
+            if any(a == "-i" or a.startswith("-i") or a.startswith("--in-place") for a in rest):
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run in-place file edits via '{verb} -i'.",
+                )
+
+        elif PYTHON_EXEC_RE.match(verb):
+            idx = 0
+            ran_explicit_target = False
+            saw_info_flag = False
+            while idx < len(rest):
+                tok = rest[idx]
+                if tok == "-":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute Python code from stdin ('-').",
+                    )
+                if tok == "-c" or (tok.startswith("-c") and len(tok) > 2):
+                    if tok == "-c":
+                        if idx + 1 >= len(rest):
+                            return (
+                                "deny",
+                                f"Read-Only Role Shell Mutation Violation: Missing code argument after '{verb} -c'.",
+                            )
+                        inline_code = rest[idx + 1]
+                    else:
+                        inline_code = tok[2:].strip().strip('"').strip("'")
+                    if PYTHON_INLINE_WRITE_RE.search(inline_code):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute file-mutating inline Python code.",
+                        )
+                    ran_explicit_target = True
+                    break
+                if tok == "-m" or (tok.startswith("-m") and len(tok) > 2):
+                    if tok == "-m":
+                        mod_name = rest[idx + 1].strip().lower() if idx + 1 < len(rest) else ""
+                    else:
+                        mod_name = tok[2:].strip().strip('"').strip("'").lower()
+                    if mod_name not in READONLY_PYTHON_MODULES:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute non-allowlisted Python module '-m {mod_name}'.",
+                        )
+                    ran_explicit_target = True
+                    break
+                if tok in {"-V", "--version", "-h", "--help"}:
+                    saw_info_flag = True
+                    idx += 1
+                    continue
+                if tok in {"-X", "-W"}:
+                    idx += 2
+                    continue
+                if tok.startswith("-"):
+                    idx += 1
+                    continue
+                ran_explicit_target = True
+                break
+
+            if not ran_explicit_target and (seg_idx > 0 or not saw_info_flag):
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke interactive or piped stdin Python without an explicit script or allowlisted module.",
+                )
+
+        elif verb in {"powershell", "pwsh"}:
+            idx = 0
+            validated_inner = False
+            while idx < len(rest):
+                tok = rest[idx]
+                low_tok = tok.lower()
+                if tok == "-" or low_tok.startswith(("-e", "/e", "-f", "/f")):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{tok}' to {verb}.",
+                    )
+                if low_tok in {"-noprofile", "-nop", "-noninteractive", "-noni", "-nologo", "-nol", "-sta", "-mta", "-login", "-l"}:
+                    idx += 1
+                    continue
+                if low_tok in {"-outputformat", "-of", "-inputformat", "-if", "-windowstyle", "-w", "-configurationname", "-config", "-version", "-v"}:
+                    idx += 2
+                    continue
+                if low_tok == "/c" or (low_tok.startswith("-") and len(low_tok) >= 2 and "-command".startswith(low_tok)):
+                    if idx + 1 >= len(rest):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Missing command string after '{verb} {tok}'.",
+                        )
+                    inner_cmd = " ".join(rest[idx + 1 :])
+                    nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                    if nested_dec != "allow":
+                        return nested_dec, nested_reason
+                    validated_inner = True
+                    break
+                if low_tok.startswith("-"):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass unsupported flag '{tok}' to {verb}.",
+                    )
+                inner_cmd = " ".join(rest[idx:])
+                nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                if nested_dec != "allow":
+                    return nested_dec, nested_reason
+                validated_inner = True
+                break
+
+            if not validated_inner:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch bare/stdin '{verb}'.",
+                )
+
+        elif verb == "cmd":
+            idx = 0
+            validated_inner = False
+            while idx < len(rest):
+                tok = rest[idx]
+                low_tok = tok.lower()
+                if low_tok.startswith("/k"):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run 'cmd /k'.",
+                    )
+                if low_tok in {"/d", "/s", "/q", "/a", "/u"} or low_tok.startswith(("/e:", "/v:", "/f:")):
+                    idx += 1
+                    continue
+                if low_tok == "/c" or (low_tok.startswith("/c") and len(tok) > 2):
+                    if low_tok == "/c":
+                        inner_parts = rest[idx + 1 :]
+                    else:
+                        inner_parts = [tok[2:]] + rest[idx + 1 :]
+                    inner_cmd = " ".join(inner_parts).strip()
+                    if not inner_cmd:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Missing command string after 'cmd /c'.",
+                        )
+                    nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                    if nested_dec != "allow":
+                        return nested_dec, nested_reason
+                    validated_inner = True
+                    break
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{tok}' to cmd.",
+                )
+
+            if not validated_inner:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive 'cmd'.",
+                )
+
+        elif verb in {"bash", "sh", "zsh"}:
+            idx = 0
+            validated_inner = False
+            while idx < len(rest):
+                tok = rest[idx]
+                if tok == "-":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute '{verb} -' from stdin.",
+                    )
+                if re.match(r"^-[A-Za-z]*c$", tok):
+                    if idx + 1 >= len(rest):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Missing command string after '{verb} {tok}'.",
+                        )
+                    nested_dec, nested_reason = check_readonly_role_command(rest[idx + 1], active_role, _depth + 1)
+                    if nested_dec != "allow":
+                        return nested_dec, nested_reason
+                    validated_inner = True
+                    break
+                m_attached = re.match(r"^-[A-Za-z]*c(.+)$", tok)
+                if m_attached:
+                    inner_cmd = m_attached.group(1).strip().strip('"').strip("'")
+                    nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                    if nested_dec != "allow":
+                        return nested_dec, nested_reason
+                    validated_inner = True
+                    break
+                if tok == "-o":
+                    idx += 2
+                    continue
+                if re.match(r"^-[lixeuf]+$", tok):
+                    idx += 1
+                    continue
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute script or flag '{tok}' via {verb}.",
+                )
+
+            if not validated_inner:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive/stdin '{verb}'.",
+                )
+
+        elif verb == "wsl":
+            idx = 0
+            validated_inner = False
+            while idx < len(rest):
+                tok = rest[idx]
+                if tok in {"-d", "--distribution", "-u", "--user", "--cd"}:
+                    idx += 2
+                    continue
+                if tok in {"-e", "--exec", "--"}:
+                    inner_cmd = " ".join(rest[idx + 1 :]).strip()
+                    if not inner_cmd:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Missing command after 'wsl {tok}'.",
+                        )
+                    nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                    if nested_dec != "allow":
+                        return nested_dec, nested_reason
+                    validated_inner = True
+                    break
+                if tok.startswith("-"):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{tok}' to wsl.",
+                    )
+                inner_cmd = " ".join(rest[idx:]).strip()
+                nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                if nested_dec != "allow":
+                    return nested_dec, nested_reason
+                validated_inner = True
+                break
+
+            if not validated_inner:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive 'wsl'.",
+                )
 
     return "allow", ""
 
@@ -626,14 +1468,30 @@ def main() -> int:
         if tool_name == "run_workflow":
             decision, reason = check_run_workflow_invocation(args, payload)
             respond_json({"decision": decision, "reason": reason})
+        elif tool_name == "define_subagent":
+            decision, reason = check_define_subagent_invocation(args, payload)
+            respond_json({"decision": decision, "reason": reason})
         elif tool_name == "swarm":
             decision, reason = check_swarm_invocation(args, payload)
             respond_json({"decision": decision, "reason": reason})
         elif tool_name == "run_command":
             cmd = args.get("CommandLine", "")
+            active_role = _resolve_active_role(payload)
+            if active_role in READ_ONLY_ROLES:
+                ro_decision, ro_reason = check_readonly_role_command(cmd, active_role)
+                if ro_decision != "allow":
+                    respond_json({"decision": ro_decision, "reason": ro_reason})
             decision, reason = check_command_line(cmd, repo_root_str)
             respond_json({"decision": decision, "reason": reason})
         elif tool_name in FILE_WRITE_TOOLS:
+            active_role = _resolve_active_role(payload)
+            if active_role in READ_ONLY_ROLES:
+                respond_json(
+                    {
+                        "decision": "deny",
+                        "reason": f"Read-Only Role Boundary Violation: Active subagent role '{active_role}' is strictly read-only and cannot call '{tool_name}'.",
+                    }
+                )
             decision, reason = check_file_write(tool_name, args, repo_root_str, allowed_prefixes, payload=payload)
             respond_json({"decision": decision, "reason": reason})
         elif tool_name == "invoke_subagent":
@@ -643,7 +1501,7 @@ def main() -> int:
             respond_json({"decision": "allow", "reason": ""})
     except Exception as exc:
         log_stderr(f"Error evaluating hook: {exc}")
-        if tool_name in ({"run_command", "invoke_subagent", "run_workflow", "swarm"} | FILE_WRITE_TOOLS):
+        if tool_name in ({"run_command", "invoke_subagent", "define_subagent", "run_workflow", "swarm"} | FILE_WRITE_TOOLS):
             respond_json({"decision": "deny", "reason": f"Harness check exception: {exc}."})
         else:
             respond_json({"decision": "force_ask", "reason": f"Harness check exception: {exc}."})

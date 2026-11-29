@@ -1,20 +1,20 @@
 <div align="center">
 
-# 🎀 Terukirdo v5.8
+# 🎀 Terukirdo v6.0
 
 ### Universal Enterprise Multi-Agent Orchestration Template
 
-**기획(UltimateMake Native Swarm) → 설계 → 구현(Ralph Loop & Octa-Ralph Agent Legion) → 적대적 검증 → 배포**<br>
+**기획(UltimateMake Native Swarm) → 설계 → 구현(Zero-Tax `self` Ralph Loop & Octa-Ralph Agent Legion) → 적대적 검증 → 배포**<br>
 모호한 아이디어를 결점 0%의 프로덕션 소프트웨어로 승화시키는 **1급 메이드 오케스트레이터 시스템**
 
-[![Protocol](https://img.shields.io/badge/Protocol-v5.8_Active-magenta.svg)](#-terukirdo-protocol-v58-핵심-진화)
-[![Engine](https://img.shields.io/badge/Engine-27_Slugs_(Gemini_4_Full--Spectrum_%2B_Claude_5.5_%2B_GPT--OSS)-blue.svg)](#-terukirdo-protocol-v58-핵심-진화)
-[![Tests](https://img.shields.io/badge/Harness_Tests-82_Passed-brightgreen.svg)](#-3중-안전장치--물리-검증기)
-[![Skills](https://img.shields.io/badge/Skills-19_Verified-blueviolet.svg)](#-스킬-라이브러리-agentsskills--총-19종)
+[![Protocol](https://img.shields.io/badge/Protocol-v6.0_Active-magenta.svg)](#-terukirdo-protocol-v60-핵심-진화)
+[![Engine](https://img.shields.io/badge/Engine-Zero--Tax_self_%C3%97_27_Slugs_(Gemini_4_%2B_Claude_5.5_%2B_GPT--OSS)-blue.svg)](#-terukirdo-protocol-v60-핵심-진화)
+[![Tests](https://img.shields.io/badge/Harness_Tests-90_Passed-brightgreen.svg)](#-3중-안전장치--물리-검증기)
+[![Skills](https://img.shields.io/badge/Skills-20_Verified-blueviolet.svg)](#-스킬-라이브러리-agentsskills--총-20종)
 [![Planning Gate](https://img.shields.io/badge/Planning_Gate-UltimateMake_Native_Swarm-gold.svg)](#-ultimatemake-마스터-기획-하네스)
-[![Agents](https://img.shields.io/badge/Agents-9_Octa--Ralph_Legion-orange.svg)](#-9인의-실무진-ralph-loop--agent-legion-3-tier-octa-ralph)
-[![Safety](https://img.shields.io/badge/Safety-run__workflow_Deny_%26_Swarm_Dual--Anchor-green.svg)](#-3중-안전장치--물리-검증기)
-[![Platform](https://img.shields.io/badge/Platform-Antigravity_CLI_v1.5.16-black.svg)](#-빠른-시작-가이드)
+[![Agents](https://img.shields.io/badge/Roles-9_Zero--Tax_Personas_(terukirdo--roles)-orange.svg)](#-9인의-실무진-ralph-loop--agent-legion-zero-tax-9-role-skill-engine)
+[![Safety](https://img.shields.io/badge/Safety-4--Layer_PreToolUse_Shield_%26_Swarm_Dual--Anchor-green.svg)](#-3중-안전장치--물리-검증기)
+[![Platform](https://img.shields.io/badge/Platform-Antigravity_CLI_v1.5.18_(v1.5.16_Catalog)-black.svg)](#-빠른-시작-및-v60-실전-사용법)
 
 </div>
 
@@ -31,13 +31,13 @@ React, Next.js, Flutter, .NET, Python, Go, Rust — 기술 스택에 구애받�
 
 ---
 
-## 👑 Terukirdo Protocol v5.8 핵심 진화
+## 👑 Terukirdo Protocol v6.0 핵심 진화
 
-v5.8은 상류 공학(`UltimateMake` Native `swarm` 공용 보드 엔진) 위에 **Antigravity CLI v1.5.16 (`v1.5.12` 서버 측 Wire Tier 베이스라인 계승) 내장 27슬러그 풀스펙트럼 생태계(`AGY_CLI_V1516_CATALOG_MODELS` = Gemini 4 6대 엔진·20슬러그 + 외부 프론티어 7슬러그 `Claude Opus 5.5` · `Claude Sonnet 5.5` · `GPT-OSS 120B`, 5대 전략 세션 모드 [`inherit`] × Argon [`pro`] × 3.8 Flash [`flash`])**와 **슬래시 명령 전용 3계층 Octa-Ralph 에이전트 군단(`Agent Legion` — 최대 8분대 동시 기동, 격리 워크트리 `workspace: "share" | "branch"`, 전술 무전망 탑재)**, 그리고 **`run_workflow` 영구 차단 · `swarm` 이중 앵커 게이트 · 외부 VCS 쓰기 방어**를 결합한 차세대 엔터프라이즈 오케스트레이션 헌법입니다.
+v6.0은 Antigravity CLI `v1.5.17+ / v1.5.18`에서 도입된 커스텀 에이전트 `4.00x` 쿼터 과세(`google-antigravity/antigravity-cli#1890`: `.agents/agents/*` 및 `define_subagent`의 `agentScript=true` 실행 시 `$1.5003 / 5h %p` vs Default Agent `$6.0011 / 5h %p`, 서브에이전트 KV 캐시 단절 합산 실측 **`5.74x` 쿼터 소모**)를 완벽히 분쇄하기 위해 기존 `.agents/agents/*`를 영구 퇴역 아카이빙(`docs/archive/legacy-custom-agents-v58/`)하고 **Zero-Tax 9-Role Skill Engine (`1.00x` 내장 `TypeName="self"` 캐리어 [`86.8%` Turn-1 KV 캐시 적중] × 20번째 스킬 `.agents/skills/terukirdo-roles/personas/<role>.md` × 4-Layer `PreToolUse` 물리 방패)**으로 전면 진화한 메이저 헌법입니다. 그 위에서 상류 공학(`UltimateMake` Native `swarm` 공용 보드 엔진), **CLI `v1.5.18` (`v1.5.16` 27슬러그 카탈로그 · `v1.5.12` 서버 측 Wire Tier 베이스라인 계승) 내장 27슬러그 풀스펙트럼 생태계(`AGY_CLI_V1516_CATALOG_MODELS` = Gemini 4 6대 엔진·20슬러그 + 외부 프론티어 7슬러그 `Claude Opus 5.5` · `Claude Sonnet 5.5` · `GPT-OSS 120B`, 5대 전략 세션 모드 [`inherit`] × Argon [`pro`] × 3.8 Flash [`flash`])**, **슬래시 명령 전용 3계층 Octa-Ralph 에이전트 군단(`Agent Legion` — 최대 8분대 동시 기동, 격리 워크트리 `Workspace="share" | "branch"`, 전술 무전망 탑재)**, 그리고 **`define_subagent`·`run_workflow` 영구 차단 · 7대 Read-Only 역할 트랜스크립트 잠금 · `swarm` 이중 앵커 게이트 · 외부 VCS 쓰기 방어 · Issue `#1886` 단일 명령 규율**을 결합합니다.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│  Terukirdo v5.8 Full-Spectrum (5-Mode Spine [27 Slugs] × Argon [pro] × 3.8 Flash [flash])│
+│  Terukirdo v6.0 Zero-Tax (`TypeName="self"` × 27 Slugs × Argon [pro] × 3.8 Flash [flash])│
 │                                                                                          │
 │   👑 [주인님의 직관/대화]     🌐 [병렬 스웜 초심층 리서치]    🤖 [5인/8인 스웜 적대적 원탁회의] │
 │  (1:1 Socratic + 로스터 선택)  (1~4 Scouts on Swarm Board)  (Round 1 read_board 금지·#seq) │
@@ -58,41 +58,41 @@ v5.8은 상류 공학(`UltimateMake` Native `swarm` 공용 보드 엔진) 위에
 │                     └───────────────────┬───────────────────┘                            │
 │                                         ▼ (승인 하달 또는 `/agent-legion` 발동 시)         │
 │   ┌──────────────────────────────────────────────────────────────────────────────────┐   │
-│   │  • 일반 과업: 단일 Ralph Loop (Plan ▶ Worker ▶ 1st Review ▶ Tech Expert ▶ UFC/FAC) │   │
+│   │  • 일반 과업: Zero-Tax `self` Ralph Loop (Single-Hop 가능: Plan ▶ Worker ▶ Review) │   │
 │   │  • 대규모 과업 (`/agent-legion` 슬래시 전용):                                       │   │
-│   │    Legion Commander(자동 검토 사령관) ──▶ 최대 8기 동시 Ralph Orchestrator(#1~#8)   │   │
-│   │    ──▶ 전술 무전망(legion_radio.py + send_message) 연동 & 산하 분대 비충돌 병렬 구현 │   │
+│   │    Legion Commander(`self` + `[TERUKIRDO_ROLE]`) ──▶ 최대 8기 Ralph(#1~#8) 동시 기동│   │
+│   │    ──▶ 전술 무전망(legion_radio.py + send_message) & 4-Layer Hook 물리 잠금 병렬 구현│   │
 │   └──────────────────────────────────────────────────────────────────────────────────┘   │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 🌟 v5.8 10대 핵심 철학
+### 🌟 v6.0 10대 핵심 철학
 
 | # | 원칙 | 설명 |
 |:-:|------|------|
-| 1 | **상류 정보 무결성 & 네이티브 스웜 삼각측량 (Upstream Primacy & Native Swarm)** | "상류의 정보 품질이 하류 구현의 품질을 100% 지배한다." `UltimateMake` Phase 2(1~4인 병렬 리서치 스카우트)와 Phase 3(5인 전문가 또는 선택적 **8-Seat Grand Council** [5 Native + 3 Hermes Guest AI Trio via `scripts/hermes_guest.py`] 적대적 원탁회의 — Round 1 `read_board` 금지, `narrator`/`monitor` 배제, Phase 4 진입 전 전원 `kill` 해체)를 네이티브 `swarm` 보드로 가속하여 기획 모호성을 0%로 증발시킵니다. |
-| 2 | **결정론적 파이썬 물리 게이트 (Python Code-Gate)** | 확률적 프롬프트의 한계를 극복하기 위해 `validate_spec_lock.py`, `validate_harness.py`, `partition_validator.py`, `legion_radio.py`를 탑재하여 스펙 린트, 27슬러그 카탈로그, `subagent: true` & `mainAgent: false` 불리언 메타데이터, 금지 도구(`run_workflow`, `swarm`), 병렬 파티션 무충돌 및 무전 2,000자 상한을 물리적으로 강제 검증합니다. |
-| 3 | **메이드 결재의 원칙 & 실시간 단계 추적 (Master Approval Gate & `update_steps`)** | 기획 검증이 끝나도 독단으로 코딩을 시작하지 않습니다. CLI `v1.5.16` `update_steps` 체크리스트로 진행률을 투명하게 공유하고 1페이지 요약 보고서를 올린 뒤, 주인님의 명시적 `승인`을 득해야만 랄프 루프를 가동합니다. |
-| 4 | **3계층 Octa-Ralph 무인 에이전트 군단 & 전술 무전망 (`/agent-legion`)** | 대규모 작업 시 최상위 자동 검토 사령관(`legion-commander`)이 하위에 최대 8기의 `ralph-orchestrator`(`Ralph #1 ~ #8`)를 동시 생성·운용하고, SQLite WAL 무락 공용 무전 게시판(`legion_radio.py`) + 직통 호출벨(`send_message`) 2중 교신 및 격리 워크트리(`workspace: "share" \| "branch"`)로 분대 간 인터페이스를 실시간 동기화하며 무인 Auto-Rework를 완수합니다. |
-| 5 | **도구·군단·스웜 물리 잠금 (`run_workflow` 영구 차단 & Slash / Dual-Anchor Lock)** | `run_workflow`는 전 모드에서 영구 `deny` 차단됩니다. `legion-commander`는 오직 `/agent-legion`·`/legion` 슬래시 명령에서만 허용되며, `swarm`은 명시적 `/swarm` 슬래시 명령 또는 `USER_INPUT` 트리거 + `ultimate-make/SKILL.md` 로드가 동시 성립된 활성 `UltimateMake` 창(`validate_spec_lock.py` 실행 시 자동 종료)에서만 허용됩니다. |
-| 6 | **비대칭 27슬러그 · 5대 세션 모드 오케스트레이션 (5-Mode Adaptive Session Spine)** | 최상위 기획·군단 지휘 척추·구현 워커(`UltimateMake`, `legion-commander`, `ralph-orchestrator`, `agy-worker`, `legion-worker`)는 5대 전략 세션 모드(**Gemini 4 Carbon**, **Gemini 4 Neon [`High`/`XHigh`]**, **Orchestrator [`gemini-pro-orchestrator` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator-argon`, 기본 `--effort high`]**, **Gemini 4 Hydrogen [`High`/`XHigh`]**, **Multi-Provider Cross-AI [`claude-opus-5-5-*` / `claude-sonnet-5-5-*` / `gpt-oss-120b-medium`]**)를 계승(`inherit`)하고, 세부 계획·1차 리뷰·2차 적대적 심판(`terukirdo-plan`, `first-reviewer`, `tech-expert`)은 **Gemini 4 Argon (`pro`, Wire `gemini-4-hydrogen-tiered-xhigh`)**이, 물리 관제(`UFC`, `FAC`)는 **Gemini 3.8 Flash (`flash`, Wire `gemini-4-hydrogen-tiered-high`)**가 전담합니다. |
+| 1 | **Zero-Tax 9-Role Skill Engine (`#1890` `4.00x` 과세 원천 박멸)** | CLI `v1.5.17+ / v1.5.18`에서 `.agents/agents/*` 및 `define_subagent`에 부과되는 `4.00x` 쿼터 과세(서브에이전트 KV 캐시 단절 합산 **`5.74x` 소모**)를 차단하기 위해 `.agents/agents/`를 완전 퇴역시키고, 20번째 스킬 `.agents/skills/terukirdo-roles/personas/<role>.md` + 내장 `1.00x` `invoke_subagent(TypeName="self")` 캐리어(`86.8%` Turn-1 KV 프리픽스 캐시 적중)로 9인의 모든 연산 역할을 무손실 구동합니다. |
+| 2 | **상류 정보 무결성 & 네이티브 스웜 삼각측량 (Upstream Primacy & Native Swarm)** | "상류의 정보 품질이 하류 구현의 품질을 100% 지배한다." `UltimateMake` Phase 2(1~4인 병렬 리서치 스카우트)와 Phase 3(5인 전문가 또는 선택적 **8-Seat Grand Council** [5 Native + 3 Hermes Guest AI Trio via `scripts/hermes_guest.py`] 적대적 원탁회의 — Round 1 `read_board` 금지, `narrator`/`monitor` 배제, Phase 4 진입 전 전원 `kill` 해체)를 네이티브 `swarm` 보드로 가속하여 기획 모호성을 0%로 증발시킵니다. |
+| 3 | **4-Layer `PreToolUse` 물리 방패 & 파이썬 코드 게이트 (Deterministic Guardrails)** | `pre_tool_use_policy.py`가 (A) `define_subagent` 및 `run_workflow` 영구 차단, (B) 비내장 `TypeName` 차단·교차 모델 `Model` 티어 검증·`/agent-legion` 3중 슬래시 잠금, (C) 7대 Read-Only 역할의 `transcript.jsonl` 파일·셸 변이 원천 차단, (D) `swarm` 이중 앵커 & 창 닫힘 검증을 수행하며, `validate_spec_lock.py`·`validate_harness.py`·`partition_validator.py`·`legion_radio.py`가 하네스 무결성을 강제합니다. |
+| 4 | **메이드 결재의 원칙 & 실시간 단계 추적 (Master Approval Gate & `update_steps`)** | 기획 검증이 끝나도 독단으로 코딩을 시작하지 않습니다. CLI `v1.5.16` / `v1.5.18` `update_steps` 체크리스트로 진행률을 투명하게 공유하고 1페이지 요약 보고서를 올린 뒤, 주인님의 명시적 `승인`을 득해야만 랄프 루프를 가동합니다. |
+| 5 | **3계층 Octa-Ralph 무인 에이전트 군단 & 전술 무전망 (`/agent-legion`)** | 대규모 작업 시 최상위 자동 검토 사령관(`legion-commander`)이 하위에 최대 8기의 `ralph-orchestrator`(`Ralph #1 ~ #8`)를 `TypeName="self"`로 동시 생성·운용하고, SQLite WAL 무락 공용 무전 게시판(`legion_radio.py`) + 직통 호출벨(`send_message`) 2중 교신 및 격리 워크트리(`Workspace="share" \| "branch"`)로 분대 간 인터페이스를 실시간 동기화하며 무인 Auto-Rework를 완수합니다. |
+| 6 | **비대칭 27슬러그 · 5대 세션 모드 오케스트레이션 (5-Mode Adaptive Session Spine)** | 최상위 기획·군단 지휘 척추·구현 워커(`UltimateMake`, `legion-commander`, `ralph-orchestrator`, `agy-worker`, `legion-worker`)는 5대 전략 세션 모드(**Gemini 4 Carbon**, **Gemini 4 Neon [`High`/`XHigh`]**, **Orchestrator [`gemini-pro-orchestrator` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator-argon`, 기본 `--effort high`]**, **Gemini 4 Hydrogen [`High`/`XHigh`]**, **Multi-Provider Cross-AI [`claude-opus-5-5-*` / `claude-sonnet-5-5-*` / `gpt-oss-120b-medium`]**)를 계승(`Model="inherit"`)하고, 세부 계획·1차 리뷰·2차 적대적 심판(`terukirdo-plan`, `first-reviewer`, `tech-expert`)은 **Gemini 4 Argon (`Model="pro"`, Wire `gemini-4-hydrogen-tiered-xhigh`)**이, 물리 관제(`UFC`, `FAC`)는 **Gemini 3.8 Flash (`Model="flash"`, Wire `gemini-4-hydrogen-tiered-high`)**가 전담합니다. |
 | 7 | **삼권분립 & 4요소 결함 입증 계약 (Separation of Powers & 4-Element Defect Contract)** | 코드를 짠 구현자(Worker)는 절대 셀프 합격 판정을 내릴 수 없습니다. 리뷰어(`first-reviewer`, `tech-expert`)는 의무적 결함 할당량(Finding Quota) 없이 요구사항 충족 시 즉시 `PASS` / `ARCHITECTURALLY ACCEPTABLE`을 부여하되, P1/P2 결함 판정 시 반드시 `[1. 위반된 계약 + 2. 구체적 트리거 + 3. 현재 코드 근거 + 4. 실질적 피해]` 4요소를 입증합니다. |
-| 8 | **서브에이전트 핸들 재사용 & 베이스라인 테스트 무결성 (Handle Reuse & Baseline Test Guard)** | Rework 루프 시 중복 서브에이전트를 새로 스폰하지 않고 `send_message(conversationId)`로 기존 핸들과 컨텍스트를 재사용하여 고속 재작업을 완수하며, 억지 통과를 위한 기존 테스트(`tests/**`) 임의 수정·삭제·단언문 약화를 원천 차단합니다. |
+| 8 | **서브에이전트 핸들 재사용, Single-Hop Tier 2 & 베이스라인 테스트 무결성** | 단일 파티션 Tier 2에서는 `Terukirdo`가 직접 `Ralph Orchestrator`를 겸임하여 중간 홉을 절약하고, Rework 시에는 `send_message(conversationId)`로 기존 핸들과 컨텍스트를 재사용하며, 억지 통과를 위한 기존 테스트(`tests/**`) 임의 수정·삭제·단언문 약화를 원천 차단합니다. |
 | 9 | **4계층 가중치 메모리 장부 (4-Tier Weighted Memory Ledger)** | `MEMORY.md`를 `Hot`(활성 불변식), `Warm`(도메인 기술 교훈), `Cold`(과거 맥락), `Archived Decisions`(회귀 방지용 대체 결정 장부) 4계층으로 정밀 운용하며, 단순 읽기 시 카운터/타임스탬프 갱신만을 위한 불필요한 덮어쓰기(Bookkeeping-Only Writes)를 엄격히 금지합니다. |
-| 10 | **외부 VCS 쓰기 방어 & 결정론적 하네스 동기화 (Outside-VCS Containment & Deterministic Sync)** | CLI `v1.5.16` Auto 모드의 외부 Git 저장소 쓰기 완화를 `pre_tool_use_policy.py`가 정밀 차단(UNC/디바이스 경로 차단 및 `workspacePaths` 격리 워크트리만 허용)하며, `sync_harness.py`(`update_harness.bat`)가 구버전 루트 헌법(`v5.2~v5.7`)과 좀비 파일을 100% 추적 소거합니다. |
+| 10 | **외부 VCS 쓰기 방어, `#1886` 단일 명령 규율 & 레거시 `.agents/agents/` 자동 소거** | `pre_tool_use_policy.py`가 외부 Git/UNC/디바이스 쓰기를 차단(`workspacePaths` 격리 워크트리만 허용)하고, Issue `#1886` 단일 셸 명령 규율로 `sir_flash_lite` 재심사 에스컬레이션을 억제하며, `sync_harness.py`(`update_harness.bat`)가 타 프로젝트의 레거시 `.agents/agents/`와 구버전 루트 헌법(`v5.2~v5.8`)을 100% 자동 소거합니다. |
 
-### ⚡ v5.8 풀스펙트럼 27슬러그 런타임 매핑 & 쿼터 최적화 구조
+### ⚡ v6.0 Zero-Tax 27슬러그 런타임 매핑 & 쿼터 최적화 구조
 
-#### 1. 서브에이전트 로더 4-Tier 라우팅 & 전용 서브에이전트 계약 (`.agents/agents/*/agent.md` — `VALID_MODELS`, `subagent: true`, `mainAgent: false`)
+#### 1. 내장 `TypeName="self"` 4-Tier 라우팅 & 9인 실무 페르소나 계약 (`.agents/skills/terukirdo-roles/personas/<role>.md` — `VALID_MODELS` + `PreToolUse` 4-Layer Shield)
 
-| 구동 티어 (`agent.md`) | 실제 런타임 엔진 및 CLI v1.5.16 (`v1.5.12` Wire Baseline) 해석 | 담당 에이전트 (`subagent: true`, `mainAgent: false`) | 핵심 설계 근거 |
+| 구동 티어 (`Model`) | 실제 런타임 엔진 및 CLI v1.5.18 (`v1.5.16` · `v1.5.12` Wire Baseline) 해석 | 담당 페르소나 (`TypeName="self"`, `[TERUKIRDO_ROLE: <role>]`) | 핵심 설계 근거 (`#1890` `1.00x` 요율 + `86.8%` KV 캐시 적중) |
 |:---:|:---:|:---|:---|
-| `model: inherit` | **5-Mode Adaptive Session Spine** (`Gemini 4 Carbon` · `Gemini 4 Neon` · `Orchestrator` · `Gemini 4 Hydrogen` · `Claude 5.5 / GPT-OSS 120B` — 부모 슬러그 직계 보존) | `Terukirdo`, `legion-commander`, `ralph-orchestrator`, `agy-worker`, `legion-worker` | 최상위 세션 엔진 계승. 부모-자식 직계 `inherit` 상속 체인을 지휘 척추 전체에 유지하여 5대 세션 모드(20종 Gemini 및 7종 외부 프론티어 슬러그)를 하위 워커까지 무손실 전파 |
-| `model: pro` | **Gemini 4 Argon 포지션** (서버 측 Wire: `gemini-4-hydrogen-tiered-xhigh`) | `terukirdo-plan`, `first-reviewer`, `tech-expert` | Antigravity CLI 고정 `pro` 서브에이전트 티어. `Carbon`/`Neon`/`Orchestrator (Carbon\|Neon)` 및 `Claude 5.5`/`GPT-OSS 120B` 구현물을 이종 모델로 1·2차 교차 심판하여 자기합리화 편향 원천 차단 |
-| `model: flash` | **Gemini 3.8 Flash 계열** (서버 측 Wire: `gemini-4-hydrogen-tiered-high`) | `universal-final-controller`, `final-approach-control` | Antigravity CLI 고정 `flash` 서브에이전트 티어. 초고속 물리 빌드·테스트 스위트 검증(`exit_code == 0`) 및 원시 Git 스테이징 무결성 게이트키핑 |
-| `model: flash_lite` | **초경량 Flash-Lite 슬롯** (서버 측 Wire: `gemini-3.5-flash-lite`) | *(예비 경량 서브태스크 허용 티어)* | Antigravity CLI `v1.5.12` / `v1.5.16` 서버 측 티어 해석이 `gemini-3.5-flash-lite`로 연결하는 4번째 초경량 슬롯 (`agent.md`에 원시 슬러그 기입 시 로더 스킵 방지) |
+| `inherit` | **5-Mode Adaptive Session Spine** (`Gemini 4 Carbon` · `Gemini 4 Neon` · `Orchestrator` · `Gemini 4 Hydrogen` · `Claude 5.5 / GPT-OSS 120B` — 부모 슬러그 직계 보존) | `Terukirdo`, `legion-commander`, `ralph-orchestrator`, `agy-worker`, `legion-worker` | 최상위 세션 엔진 계승. `TypeName="self"` 내장 캐리어로 `4.00x` 과세 없이 부모-자식 직계 `inherit` 상속 체인을 지휘 척추 전체에 유지하여 5대 세션 모드(27슬러그)를 하위 워커까지 무손실 전파 |
+| `pro` | **Gemini 4 Argon 포지션** (서버 측 Wire: `gemini-4-hydrogen-tiered-xhigh`) | `terukirdo-plan`, `first-reviewer`, `tech-expert` | `TypeName="self", Model="pro"` 서브에이전트 티어(`PreToolUse` Read-Only 트랜스크립트 잠금 적용). `Carbon`/`Neon`/`Orchestrator (Carbon\|Neon)` 및 `Claude 5.5`/`GPT-OSS 120B` 구현물을 이종 모델로 1·2차 교차 심판 |
+| `flash` | **Gemini 3.8 Flash 계열** (서버 측 Wire: `gemini-4-hydrogen-tiered-high`) | `universal-final-controller`, `final-approach-control` | `TypeName="self", Model="flash"` 서브에이전트 티어(`PreToolUse` Read-Only 잠금 + 테스트/읽기전용 Git 허용). 초고속 물리 빌드·테스트 스위트 검증(`exit_code == 0`) 및 원시 Git 스테이징 게이트키핑 |
+| `flash_lite` | **초경량 Flash-Lite 슬롯** (서버 측 Wire: `gemini-3.5-flash-lite`) | *(예비 경량 서브태스크 허용 티어)* | Antigravity CLI `v1.5.12` / `v1.5.16` / `v1.5.18` 서버 측 티어 해석이 `gemini-3.5-flash-lite`로 연결하는 4번째 초경량 슬롯 (`personas/<role>.md` 원시 슬러그 기입 물리 차단) |
 
-#### 2. Antigravity CLI v1.5.16 내장 27슬러그 카탈로그 (`AGY_CLI_V1516_CATALOG_MODELS`) & 5대 세션 모드 (`--model` / 인가된 `swarm`)
+#### 2. Antigravity CLI v1.5.16 / v1.5.18 내장 27슬러그 카탈로그 (`AGY_CLI_V1516_CATALOG_MODELS`) & 5대 세션 모드 (`--model` / 인가된 `swarm`)
 
 | 엔진 계열 | 공식 CLI 슬러그 (`agy models` — 27종: Gemini 20종 + External 7종) | 세션 운용 모드 및 핵심 포지션 |
 |:---|:---|:---|
@@ -100,26 +100,26 @@ v5.8은 상류 공학(`UltimateMake` Native `swarm` 공용 보드 엔진) 위에
 | **Gemini 4 Neon** | `gemini-4-neon-low`<br>`gemini-4-neon-medium`<br>`gemini-4-neon-high`<br>`gemini-4-neon-xhigh` | **2. Balanced Frontier Workhorse Mode (`inherit` 주력기)** — 2026-11-18 Google DeepMind 출시; Coding Agent Index **#1 (`58.6`)**, ~84 tok/s P50 처리량, 기본 `high` 기준 `Carbon` 대비 과업당 약 32% 비용 절감, 1M 멀티모달 컨텍스트(하네스 활성 표면 512K) 기반 프로덕션 엔지니어링·고정밀 Octa-Ralph 주력 |
 | **Orchestrator** | `gemini-pro-orchestrator`<br>`gemini-pro-orchestrator-neon`<br>`gemini-pro-orchestrator-argon` | **3. Dynamic Hybrid Mode (`inherit` 하이브리드 + 로컬 `--effort` 제어)** — 프론티어 플래너(`Carbon`, `Neon`, 또는 `Argon`)와 `Gemini 4 Hydrogen` 고속 실행기를 양방향 동적 라우팅(`Planner`/`Executor` `--effort` 기본 `high`) 및 궤적 중 자동 복구(약 24% 쿼터 절감) |
 | **Gemini 4 Hydrogen** | `gemini-4-hydrogen-low`<br>`gemini-4-hydrogen-medium`<br>`gemini-4-hydrogen-high`<br>`gemini-4-hydrogen-xhigh` | **4. High-Velocity Agentic Mode (`inherit` 고속 실행)** — 1M 컨텍스트 데일리 드라이버, `gemini-4-hydrogen-xhigh` 심층 추론, `/agent-legion` Octa-Ralph 8분대 병렬 웨이브 및 헤드리스(`agy -p`) 최적화 |
-| **External Multi-Provider (`AGY_CLI_EXTERNAL_MODELS`)** | `claude-opus-5-5-low`<br>`claude-opus-5-5-medium`<br>`claude-opus-5-5-high`<br>`claude-sonnet-5-5-low`<br>`claude-sonnet-5-5-medium`<br>`claude-sonnet-5-5-high`<br>`gpt-oss-120b-medium` | **5. Multi-Provider Cross-AI Spine Mode (`inherit` 이종 프로바이더 척추 & 스웜 페르소나 핀닝)** — `Claude Opus 5.5` / `Claude Sonnet 5.5` / `GPT-OSS 120B` 세션을 워커가 `inherit`하고 `model: pro`(Argon Wire `gemini-4-hydrogen-tiered-xhigh`)가 교차 심판하거나, `UltimateMake` 스웜 보드에서 페르소나별 개별 슬러그로 핀닝 |
-| **Gemini 4 Argon** | `gemini-4-argon-low`<br>`gemini-4-argon-medium`<br>`gemini-4-argon-high` | **Cross-Model Review & Planning (`model: pro` → Wire `gemini-4-hydrogen-tiered-xhigh`)** — 실행 카드 분해 및 1·2차 적대적 교차 심판 (`Argon`/원시 `Hydrogen` 단독 메인 세션 구동 지양) |
-| **Gemini 3.8 Flash** | `gemini-3.8-flash-low`<br>`gemini-3.8-flash-medium`<br>`gemini-3.8-flash-high` | **Physical & Git Gatekeeping (`model: flash` → Wire `gemini-4-hydrogen-tiered-high`)** — 초저지연 통합 빌드·단위 테스트 물리 검증 및 Git 인덱스/스테이징 관제 |
+| **External Multi-Provider (`AGY_CLI_EXTERNAL_MODELS`)** | `claude-opus-5-5-low`<br>`claude-opus-5-5-medium`<br>`claude-opus-5-5-high`<br>`claude-sonnet-5-5-low`<br>`claude-sonnet-5-5-medium`<br>`claude-sonnet-5-5-high`<br>`gpt-oss-120b-medium` | **5. Multi-Provider Cross-AI Spine Mode (`inherit` 이종 프로바이더 척추 & 스웜 페르소나 핀닝)** — `Claude Opus 5.5` / `Claude Sonnet 5.5` / `GPT-OSS 120B` 세션을 워커가 `inherit`하고 `Model="pro"`(`model_tier: pro`, Argon Wire `gemini-4-hydrogen-tiered-xhigh`)가 교차 심판하거나, `UltimateMake` 스웜 보드에서 페르소나별 개별 슬러그로 핀닝 |
+| **Gemini 4 Argon** | `gemini-4-argon-low`<br>`gemini-4-argon-medium`<br>`gemini-4-argon-high` | **Cross-Model Review & Planning (`Model="pro"` [`model_tier: pro`] → Wire `gemini-4-hydrogen-tiered-xhigh`)** — 실행 카드 분해 및 1·2차 적대적 교차 심판 (`Argon`/원시 `Hydrogen` 단독 메인 세션 구동 지양) |
+| **Gemini 3.8 Flash** | `gemini-3.8-flash-low`<br>`gemini-3.8-flash-medium`<br>`gemini-3.8-flash-high` | **Physical & Git Gatekeeping (`Model="flash"` [`model_tier: flash`] → Wire `gemini-4-hydrogen-tiered-high`)** — 초저지연 통합 빌드·단위 테스트 물리 검증 및 Git 인덱스/스테이징 관제 |
 
 > [!TIP]
-> Antigravity CLI (`v1.5.16`, `v1.5.12` Wire 베이스라인) 환경에서 6대 Gemini 엔진은 단일 Gemini 쿼터 풀을 공유하며(`AGY_CLI_AUTO_COMPACT_OVERRIDE` 지원), 7종 외부 모델(`Claude 5.5` · `GPT-OSS 120B`)은 이종 프로바이더 교차 검증 및 `UltimateMake` 다중 모델 스웜 핀닝을 제공합니다. 주력 프로덕션 엔지니어링에는 `Neon (High/XHigh)` 또는 `Orchestrator (Neon/Carbon, --effort high)`을, 고속 병렬 실행에는 `Hydrogen (High/XHigh)`을, 최고 난이도 설계에는 `Carbon` 또는 `Claude Opus 5.5`를, 2단계 교차 심판에는 `Argon (pro)`을, 물리/Git 관제에는 `3.8 Flash (flash)`를 배치하여 품질과 쿼터 효율을 극대화합니다.
+> Antigravity CLI (`v1.5.18`, `v1.5.16` 카탈로그 · `v1.5.12` Wire 베이스라인) 환경에서 6대 Gemini 엔진은 단일 Gemini 쿼터 풀을 공유하며(`AGY_CLI_AUTO_COMPACT_OVERRIDE` 지원), 내장 `TypeName="self"` 캐리어(`1.00x` 요율 + `86.8%` Turn-1 KV 캐시 적중)를 통해 Issue `#1890`의 커스텀 에이전트 `4.00x` 과세(`5.74x` 실측 소모) 없이 전 역할을 구동합니다. 7종 외부 모델(`Claude 5.5` · `GPT-OSS 120B`)은 이종 프로바이더 교차 검증 및 `UltimateMake` 다중 모델 스웜 핀닝을 제공합니다.
 
 ---
 
-## 🚀 빠른 시작 가이드
+## 🚀 빠른 시작 및 v6.0 실전 사용법
 
 ```
-1. 템플릿 적용    →  새 프로젝트 루트에 복사하거나 기존 프로젝트에서 update_harness.bat 실행
-2. agy 실행       →  터미널에서 Antigravity CLI v1.5.16 실행 (-r / --resume 대화 복원, /thinking 추론 스트리밍 지원)
-3. 자동 로드      →  AGENTS.md 및 .agents/rules/*.md를 스캔하여 테르키르도 v5.8 자동 기동
+1. 템플릿 적용    →  새 프로젝트 루트에 복사하거나 기존 프로젝트에서 update_harness.bat 실행 (.agents/agents/ 구형 폴더 자동 소거)
+2. agy 실행       →  터미널에서 Antigravity CLI v1.5.18 실행 (--agent 미지정 Default Agent 1.00x 표준 요율, -r / --resume 대화 복원)
+3. 자동 로드      →  AGENTS.md 및 .agents/rules/*.md를 스캔하여 테르키르도 v6.0 자동 기동
 4. 기획 시작      →  "/ultimate-make [아이디어]" 또는 "UltimateMake 가동해줘, [아이디어]" (Phase 2+3 Native swarm 보드)
-5. 무인 군단 가동  →  "/agent-legion [대규모 병렬 구현 과제]" (슬래시 명령 전용 — 최대 8분대 Octa-Ralph)
+5. 무인 군단 가동  →  "/agent-legion [대규모 병렬 구현 과제]" (슬래시 명령 전용 — 최대 8분대 Zero-Tax Octa-Ralph)
 ```
 
-**주요 CLI v1.5.16 세션 기동 레퍼런스:**
+**주요 CLI v1.5.18 (`v1.5.16` 호환) 세션 기동 레퍼런스 (`--agent` 플래그 없이 구동하여 `1.00x` 표준 요율 유지):**
 ```powershell
 agy --model gemini-4-neon-high                     # 밸런스드 프론티어 주력 세션 (Coding Agent #1)
 agy --model gemini-pro-orchestrator-neon --effort high  # 플래너(Neon) ↔ 실행기(Hydrogen) 동적 하이브리드
@@ -127,17 +127,31 @@ agy --model claude-opus-5-5-high                   # 외부 프론티어 척추 
 agy -r <conversation-id>                           # 중단·재부팅 후 특정 세션 정확히 이어하기 (--resume)
 ```
 
-**대화 프롬프트 예시:**
-- *"/ultimate-make 새로운 멀티테넌트 인증 시스템 기획해줘."* *(Phase 2+3 네이티브 `swarm` 삼각측량 가동 & Phase 4 전 자동 `kill` 해체)*
-- `"/agent-legion 인증, 결제, 알림, 프로필 등 8개 도메인 모듈을 병렬로 끝까지 구현하고 검증해줘."` *(슬래시 명령 전용 — 자동 검토 사령관 & Octa-Ralph 가동)*
-- *"프로필 수정 화면을 새로 만들어줄래?"* *(일반 대화 — Tier 1/2 단일 루프 자동 라우팅)*
-- *"이 프로젝트의 아키텍처 문서를 훑어보고 문제점을 리뷰해 줘."*
+### 1) ⚠️ 유일한 주의사항: `--agent` 옵션 미사용 (`1.00x` 표준 쿼터 수호)
+- Antigravity CLI `v1.5.17+ / v1.5.18`(`#1890`)에서 `agy --agent <이름>`으로 커스텀 에이전트를 실행하면 서버 측 `agentScript=true`가 켜져 **토큰당 `4.00x` 쿼터 과세**가 부과됩니다.
+- 반드시 **`--agent` 옵션 없이** 기본 에이전트(`agy` 또는 `agy --model <슬러그>`)로 실행하세요. `AGENTS.md`와 `.agents/skills/terukirdo-roles/`가 자동으로 로드되어 `1.00x` 표준 요율 + `86.8%` Turn-1 KV 캐시 적중으로 9인 체제가 완벽히 작동합니다.
+
+### 2) 🧭 작업별 실전 명령 치트시트
+
+| 작업 유형 | 입력 방법 (그대로 입력) | v6.0 내부 동작 및 쿼터 효과 |
+|:---|:---|:---|
+| **일반 구현 · 버그 수정 · 리팩터링** | 자연어로 바로 지시<br>*(예: `"프로필 수정 화면을 새로 만들어줄래?"`)* | **Single-Hop Zero-Tax `self` Ralph Loop** 자동 가동 (`Terukirdo` 직접 조율 → `agy-worker [inherit]` → `first-reviewer / tech-expert [pro]` → `UFC / FAC [flash]`) |
+| **신규 기능 · 아키텍처 마스터 기획** | `"/ultimate-make 새로운 멀티테넌트 인증 시스템 기획해줘."` | Phase 1 소크라테스 인터뷰 → Phase 2+3 Native `swarm` 리서치·원탁회의 → Phase 4 전 자동 `kill` 해체 및 `validate_spec_lock.py` 검증 → 주인님 승인 대기 |
+| **대규모 무인 8분대 병렬 군단** *(슬래시 필수)* | `"/agent-legion 인증, 결제, 알림 등 8개 도메인 모듈을 병렬로 끝까지 구현하고 검증해줘."`<br>*(또는 `/legion <지시>`)* | `Legion Commander` × 최대 8기 `Ralph #1~#8` × `legion_radio.py` 무전망 무인 가동 (`TypeName="self"` 전환으로 기존 대비 **실질 쿼터 약 `82.6%` 절감** [`5.74x` → `1.00x`]) |
+| **전문가 다중 관점 토론** | `"이 설계안으로 원탁회의 열어줘"` 또는 `"/swarm <주제>"` | 일반 대화는 Zero-Tax `TypeName="self"` Mode B 핸들 재사용(`send_message`), `/swarm` 슬래시는 Mode A 공용 보드 가동 |
+
+### 3) 🔄 기존 다른 프로젝트에 v6.0 원클릭 보급하기 (`update_harness.bat`)
+```powershell
+.\update_harness.bat "D:\타겟프로젝트\경로"
+```
+- 타겟 프로젝트에 남아 있던 구형 **`.agents/agents/` 커스텀 에이전트 폴더 전체** 및 구버전 루트 헌법(`Terukirdo_Protocol_v5.2~v5.8.md`)을 **100% 자동 추적 소거(Purge)**합니다.
+- 최신 `Terukirdo_Protocol_v6.0.md`, 20번째 스킬 `.agents/skills/terukirdo-roles/`(9인 실무 페르소나 템플릿), 4-Layer `PreToolUse` 물리 방패 훅을 원클릭 동기화하며, 타겟 프로젝트 고유 자산(`.git`, `README.md`, `MEMORY.md`, `docs/specs/*`, `.agents/state/*`)은 안전하게 보존합니다.
 
 ---
 
 ## 🎯 UltimateMake: 마스터 기획 하네스
 
-`UltimateMake`는 모호한 아이디어를 **"3각 지능 검증(Triangular Verification)"**과 **Antigravity CLI `v1.5.16` 네이티브 `swarm` 공용 보드**를 통해 **모호성 0%의 불변 기획서(Frozen Spec)**로 승화시키는 테르키르도 v5.8의 최상위 기획 하네스입니다 (`update_steps` 실시간 체크리스트 연동).
+`UltimateMake`는 모호한 아이디어를 **"3각 지능 검증(Triangular Verification)"**과 **Antigravity CLI `v1.5.16` / `v1.5.18` 네이티브 `swarm` 공용 보드**를 통해 **모호성 0%의 불변 기획서(Frozen Spec)**로 승화시키는 테르키르도 v6.0의 최상위 기획 하네스입니다 (`update_steps` 실시간 체크리스트 연동).
 
 ```
 👑 [Phase 1: 소크라테스 인터뷰 & 로스터 선택] ──> 1:1 대화(0 workers)로 5대 질문 + 스웜 모델 모드 확정
@@ -171,9 +185,9 @@ agy -r <conversation-id>                           # 중단·재부팅 후 특�
 
 ---
 
-## 🤖 9인의 실무진: Ralph Loop & Agent Legion (3-Tier Octa-Ralph)
+## 🤖 9인의 실무진: Ralph Loop & Agent Legion (Zero-Tax 9-Role Skill Engine)
 
-모든 커스텀 에이전트(`.agents/agents/*/agent.md`)는 `subagent: true` 및 `mainAgent: false`를 선언하여 메인 세션 에이전트 목록을 오염시키지 않는 전용 서브에이전트로 동작하며, 금지 도구(`FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}`)가 물리 배제됩니다. 일반 작업에서는 **직렬 Ralph Loop**가 작동하며, 주인님께서 **`/agent-legion` (또는 `/legion`) 슬래시 명령**을 발동하시면 **최상위 자동 검토 사령관(`Legion Commander`)이 하위에 `Ralph Orchestrator`를 최대 8기(Octa-Ralph: `Ralph #1` ~ `Ralph #8`, `MAX_CONCURRENT_RALPH = 8`)까지 동시에 생성·운용**하고, 각 분대장이 **전술 무전망(`legion_radio.py` 공용 무전 게시판 + `send_message` 직통 호출벨)** 및 선택적 격리 워크트리(`workspace: "share" | "branch"`)로 인터페이스를 실시간 조율하며 무인으로 완수합니다.
+Antigravity CLI `v1.5.17+ / v1.5.18`의 커스텀 에이전트 `4.00x` 쿼터 과세(`#1890`)를 원천 차단하기 위해 `.agents/agents/*`는 완전 퇴역되었으며, 9인의 모든 연산 역할은 **`.agents/skills/terukirdo-roles/personas/<role>.md` 실무 페르소나 템플릿 × 내장 `1.00x` `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")` 캐리어(`86.8%` Turn-1 KV 캐시 적중) × `.agents/hooks/pre_tool_use_policy.py` 4계층 런타임 방패**로 동작합니다. 일반 단일 파티션 과업에서는 **직렬 Ralph Loop**(Default Agent `Terukirdo`의 Single-Hop 직접 조율 포함)가 작동하며, 주인님께서 **`/agent-legion` (또는 `/legion`) 슬래시 명령**을 발동하시면 **최상위 자동 검토 사령관(`Legion Commander`)이 하위에 `Ralph Orchestrator`를 최대 8기(Octa-Ralph: `Ralph #1` ~ `Ralph #8`, `MAX_CONCURRENT_RALPH = 8`)까지 동시에 생성·운용**하고, 각 분대장이 **전술 무전망(`legion_radio.py` 공용 무전 게시판 + `send_message` 직통 호출벨)** 및 선택적 격리 워크트리(`Workspace="share" | "branch"`)로 인터페이스를 실시간 조율하며 무인으로 완수합니다.
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────────────────┐
@@ -192,7 +206,7 @@ agy -r <conversation-id>                           # 중단·재부팅 후 특�
      │  📻 Peer Tactical Radio: `legion_radio.py` (SQLite WAL Board) + `send_message` │
      ▼          ▼          ▼          ▼          ▼          ▼          ▼          ▼
 ┌───────────────────────────────────────────────────────────────────────────────────────────┐
-│ [Ralph #1 ~ #8 Independent Squads — subagent: true, mainAgent: false]                     │
+│ [Ralph #1 ~ #8 Independent Squads — TypeName="self" × terukirdo-roles × PreToolUse Lock]  │
 │ • terukirdo-plan  • legion-worker / agy-worker  • first-reviewer  • tech-expert  • UFC/FAC│
 └─────────────────────────────────────────────┬─────────────────────────────────────────────┘
                                               ▼ (사령관 무인 자동 검토 & 통합 물리 검증)
@@ -201,34 +215,35 @@ agy -r <conversation-id>                           # 중단·재부팅 후 특�
                      └────────────────────────────────────────────────────────┘
 ```
 
-| # | 에이전트 | 구동 엔진 (`model`) | 도구 권한 (`tools` Frontmatter) | 역할 |
+| # | 역할 페르소나 (`[TERUKIRDO_ROLE: ...]`) | 구동 엔진 (`TypeName="self"`, `Model`) | 런타임 권한 (`PreToolUse` 물리 강제) | 역할 (`personas/<role>.md`) |
 |:-:|---------|:---:|:---:|------|
-| 1 | **Legion Commander** | `inherit` (**5-Mode Spine: Carbon / Neon / Orchestrator / Hydrogen / Claude 5.5 · GPT-OSS**) | Read-Only (`view_file`) + `invoke_subagent` + `run_command` | **최상위 자동 검토 사령관 (`/agent-legion` 슬래시 전용)**. 하위에 `ralph-orchestrator` 최대 8기(Octa-Ralph) 동시 생성·운용, 전술 무전망(`legion_radio.py`) 개통·호출부호 관제·중재, 부모 세션 엔진 상속 보존, 무인 중간 검토 및 `send_message` 핸들 재사용 기반 Auto-Rework 지휘 |
-| 2 | **Ralph Orchestrator** | `inherit` (**5-Mode Spine: Carbon / Neon / Orchestrator / Hydrogen / Claude 5.5 · GPT-OSS**) | Read-Only (`view_file`) + `invoke_subagent` + `run_command` | **단위 루프 및 분대 지휘관**. 사령관 산하 최대 8기(`Ralph #1 ~ #8`) 동시 기동(또는 단독 기동)되어 산하 분대 운용, 부모 모델 상속(`inherit`)으로 하위 워커 세션 엔진 구동 보장, `legion_radio.py` 공용 무전 게시판 + `send_message` 직통 호출벨 2중 교신 수행 (Read-Only Shell Guard 적용) |
-| 3 | **Terukirdo Plan** | `pro` (**Gemini 4 Argon** / Wire `gemini-4-hydrogen-tiered-xhigh`) | Read-Only (`view_file`) | Spec Lock 및 파티션 범위를 바탕으로 세부 실행 카드(Execution Cards) 수립 |
-| 4 | **AGY Worker** | `inherit` (**5-Mode Spine: Carbon / Neon / Orchestrator / Hydrogen / Claude 5.5 · GPT-OSS**) | **Write + Shell** (`write_file`, `edit_file`, `run_command`) | 단일 과업 또는 할당된 파티션(`workspace: "share" \| "branch"` 격리 워크트리 포함)의 코드 구현 및 테스트를 수행하는 엔터프라이즈 Write 워커. 베이스라인 테스트 무결성 준수 (`tests/**` 임의 변조·약화 절대 금지) |
-| 5 | **Legion Worker** | `inherit` (**5-Mode Spine: Carbon / Neon / Orchestrator / Hydrogen / Claude 5.5 · GPT-OSS**) | **Write + Shell** (`write_file`, `edit_file`, `run_command`) | **군단 코어 워커**. 각 `ralph-orchestrator`(`Ralph #1 ~ #8`) 분대 산하에서 배타적 파일 파티션 및 격리 워크트리 내 고속 병렬 구현, `legion_radio.py` 전술 무전 규격(`#seq`) 열람·기록, 베이스라인 테스트 무결성 준수 및 단위 테스트 수행 |
-| 6 | **First Reviewer** | `pro` (**Gemini 4 Argon** / Wire `gemini-4-hydrogen-tiered-xhigh`) | Read-Only (`view_file`) | 워커가 작성한 코드를 심층 1차 마이크로 계약 리뷰 및 AC 대조. 의무적 결함 할당량 폐지(No Finding Quota, 클린 리뷰 합격) 및 P1/P2 판정 시 4요소 결함 입증 계약 필수 준수 |
-| 7 | **Tech Expert (Judge)** | `pro` (**Gemini 4 Argon** / Wire `gemini-4-hydrogen-tiered-xhigh`) | Read-Only (`view_file`) | 아키텍처·보안·치팅 관점의 적대적 교차 심판관. `inherit` 5-Mode 척추 구현물에 대한 동일 모델 자기합리화 편향 차단. 결함 할당량 없이 요구사항 충족 시 즉시 승인하되 결함 판정 시 4요소 입증 계약 엄격 적용 |
-| 8 | **Universal Final Controller** | `flash` (**Gemini 3.8 Flash** / Wire `gemini-4-hydrogen-tiered-high`) | Read-Only (`view_file`) + `run_command` | 빌드 성공·테스트 통과·문서(SSOT) 정합성 독립 물리 검증. 베이스라인 테스트 변조 감시(Baseline Test Guard) 및 실제 `exit_code == 0` 원시 출력 기반 증거 범위 격리 검증 (파일 수정 도구 배제) |
-| 9 | **Final Approach Control** | `flash` (**Gemini 3.8 Flash** / Wire `gemini-4-hydrogen-tiered-high`) | Read-Only (`view_file`) + `run_command` | 커밋 직전 최종 관제탑. 에이전트의 말을 믿지 않고 원시 Git 출력(`status`, `diff --name-status`, `diff --check`) 확인, 베이스라인 테스트 무결성 감시 및 `exit_code == 0` 증거만으로 승인 판정 |
+| 1 | **Legion Commander** (`legion-commander`) | `inherit` (**5-Mode Spine: Carbon / Neon / Orchestrator / Hydrogen / Claude 5.5 · GPT-OSS**) | Read-Only Lock + Slash-Only (`/agent-legion`) + `legion_radio.py` | **최상위 자동 검토 사령관 (`/agent-legion` 슬래시 전용)**. 하위에 `ralph-orchestrator` 최대 8기(Octa-Ralph) 동시 생성·운용, 전술 무전망(`legion_radio.py`) 개통·호출부호 관제·중재, 부모 세션 엔진 상속 보존, 무인 중간 검토 및 `send_message` 핸들 재사용 기반 Auto-Rework 지휘 |
+| 2 | **Ralph Orchestrator** (`ralph-orchestrator`) | `inherit` (**5-Mode Spine: Carbon / Neon / Orchestrator / Hydrogen / Claude 5.5 · GPT-OSS**) | Read-Only Lock + `legion_radio.py` | **단위 루프 및 분대 지휘관**. 사령관 산하 최대 8기(`Ralph #1 ~ #8`) 동시 기동(단일 파티션 시 `Terukirdo` 직접 겸임 가능)되어 산하 분대 운용, 부모 모델 상속(`inherit`)으로 하위 워커 세션 엔진 구동 보장, `legion_radio.py` 공용 무전 게시판 + `send_message` 직통 호출벨 2중 교신 수행 |
+| 3 | **Terukirdo Plan** (`terukirdo-plan`) | `pro` (**Gemini 4 Argon** / Wire `gemini-4-hydrogen-tiered-xhigh`) | Read-Only Lock (파일·셸 변이 `DENY`) | Spec Lock 및 파티션 범위를 바탕으로 세부 실행 카드(Execution Cards) 수립 |
+| 4 | **AGY Worker** (`agy-worker`) | `inherit` (**5-Mode Spine: Carbon / Neon / Orchestrator / Hydrogen / Claude 5.5 · GPT-OSS**) | **Write + Shell** (`workspacePaths` 경계 내 허용) | 단일 과업 또는 할당된 파티션(`Workspace="share" \| "branch"` 격리 워크트리 포함)의 코드 구현 및 테스트를 수행하는 엔터프라이즈 Write 워커. 베이스라인 테스트 무결성 준수 (`tests/**` 임의 변조·약화 절대 금지) |
+| 5 | **Legion Worker** (`legion-worker`) | `inherit` (**5-Mode Spine: Carbon / Neon / Orchestrator / Hydrogen / Claude 5.5 · GPT-OSS**) | **Write + Shell** (배타적 파티션 & `workspacePaths`) | **군단 코어 워커**. 각 `ralph-orchestrator`(`Ralph #1 ~ #8`) 분대 산하에서 배타적 파일 파티션 및 격리 워크트리 내 고속 병렬 구현, `legion_radio.py` 전술 무전 규격(`#seq`) 열람·기록, 베이스라인 테스트 무결성 준수 및 단위 테스트 수행 |
+| 6 | **First Reviewer** (`first-reviewer`) | `pro` (**Gemini 4 Argon** / Wire `gemini-4-hydrogen-tiered-xhigh`) | Read-Only Lock (파일·셸 변이 `DENY`) | 워커가 작성한 코드를 심층 1차 마이크로 계약 리뷰 및 AC 대조. 의무적 결함 할당량 폐지(No Finding Quota, 클린 리뷰 합격) 및 P1/P2 판정 시 4요소 결함 입증 계약 필수 준수 |
+| 7 | **Tech Expert (Judge)** (`tech-expert`) | `pro` (**Gemini 4 Argon** / Wire `gemini-4-hydrogen-tiered-xhigh`) | Read-Only Lock (파일·셸 변이 `DENY`) | 아키텍처·보안·치팅 관점의 적대적 교차 심판관. `inherit` 5-Mode 척추 구현물에 대한 동일 모델 자기합리화 편향 차단. 결함 할당량 없이 요구사항 충족 시 즉시 승인하되 결함 판정 시 4요소 입증 계약 엄격 적용 |
+| 8 | **Universal Final Controller** (`universal-final-controller`) | `flash` (**Gemini 3.8 Flash** / Wire `gemini-4-hydrogen-tiered-high`) | Read-Only Lock + 빌드/테스트 실행 허용 | 빌드 성공·테스트 통과·문서(SSOT) 정합성 독립 물리 검증. 베이스라인 테스트 변조 감시(Baseline Test Guard) 및 실제 `exit_code == 0` 원시 출력 기반 증거 범위 격리 검증 (파일·셸 변이 물리 차단) |
+| 9 | **Final Approach Control** (`final-approach-control`) | `flash` (**Gemini 3.8 Flash** / Wire `gemini-4-hydrogen-tiered-high`) | Read-Only Lock + 읽기전용 `git` 허용 | 커밋 직전 최종 관제탑. 에이전트의 말을 믿지 않고 원시 Git 출력(`status`, `diff --name-status`, `diff --check`) 확인, 베이스라인 테스트 무결성 감시 및 `exit_code == 0` 증거만으로 승인 판정 |
 
 ---
 
-## 📚 스킬 라이브러리 (`.agents/skills/` — 총 19종)
+## 📚 스킬 라이브러리 (`.agents/skills/` — 총 20종)
 
-19개의 전문 스킬이 4가지 카테고리로 완벽히 조직화되어 있습니다 (`~/.agents/skills` 사용자 글로벌 스킬 탐색과도 충돌 없이 호환).
+20개의 전문 스킬이 4가지 카테고리로 완벽히 조직화되어 있습니다 (`~/.agents/skills` 사용자 글로벌 스킬 탐색과도 충돌 없이 호환).
 
 ### 🏛️ 마스터 기획 & 리서치 (3개)
 | 스킬 | 설명 |
 |------|------|
 | `ultimate-make` | 👑 **마스터 기획 하네스 진입점 (Native `swarm` Engine)** — 1:1 소크라테스 대화 × 병렬 스웜 리서치(최대 1h) × 5인/8인 스웜 적대적 회의(8-Seat Grand Council 지원, Phase 4 전 `kill` 해체) × 파이썬 스펙 락 |
 | `universal-crawler` | 🌐 **합법적·복원력 중심 범용 웹 수집 파이프라인** — 공식 API·피드·IETF RFC·GitHub 문서를 최우선 수집 (CAPTCHA·봇 차단 조우 시 즉시 STOP 준수) |
-| `multi-agent-conference` | 🤖 **다중 에이전트 적대적 원탁회의** — Mode A(네이티브 `swarm` 27슬러그 보드 + 선택적 8-Seat Grand Council Hermes Guest AI Trio 브릿지, Round 1 `read_board` 금지) & Mode B(`invoke_subagent` + `send_message` 핸들 재사용) |
+| `multi-agent-conference` | 🤖 **다중 에이전트 적대적 원탁회의** — Mode A(네이티브 `swarm` 27슬러그 보드 + 선택적 8-Seat Grand Council Hermes Guest AI Trio 브릿지, Round 1 `read_board` 금지) & Mode B(`invoke_subagent(TypeName="self")` + `send_message` 핸들 재사용) |
 
-### 🔧 개발 생명주기 & 병렬 군단 (8개)
+### 🔧 개발 생명주기, 9인 페르소나 & 병렬 군단 (9개)
 | 스킬 | 설명 |
 |------|------|
+| `terukirdo-roles` | 🎭 **Zero-Tax 9인 연산 역할 실무 템플릿 (`TypeName="self"` Carrier)** — Issue `#1890` `4.00x` 과세를 무력화하는 9종 페르소나(`personas/<role>.md`), `[TERUKIRDO_ROLE: <role>]` 디스패치 규약 및 Single-Hop Tier 2 직접 조율 가이드 |
 | `agent-legion` | ⚔️ **3계층 Octa-Ralph 무인 에이전트 군단 & 전술 무전망 (`/agent-legion` 슬래시 전용)** — 자동 검토 사령관 × 최대 8기 동시 랄프 × 전술 무전 게시판(`legion_radio.py`) × 산하 분대 총괄 (대화 발동 물리 차단) |
 | `plan-product` | 문제 정의, 타겟 사용자, MVP 범위, 성공 지표, 로드맵 수립 |
 | `design-ui` | UI/UX 설계, 화면 흐름, 접근성 검증 + **UI/UX Pro Max** 디자인 지능 (2,000+ 패턴) |
@@ -262,16 +277,19 @@ agy -r <conversation-id>                           # 중단·재부팅 후 특�
   [도구/서브에이전트/스웜 호출 직전]   [도구 사용 직후]                  [작업 종료 전 — Flat Stop]
   pre_tool_use_policy.py           post_tool_use_review.py          stop_quality_gate.py
  ────────────────────────         ────────────────────────         ──────────────────────
-  • run_workflow 영구 하드 차단     • 민감 파일 변경 감지            • 하네스 무결성 검증
-  • swarm /swarm + UltimateMake    • Python AST 구문 자동 점검      • git diff --check 검사
-    이중 앵커 & 창 닫힘 검증        • 경고 알림 발생                 • 메모리 동기화 강제
-  • 외부 Git/VCS·UNC 쓰기 차단 &                                     • CLI v1.5.7+ / v1.5.16 decision &
-    workspacePaths 워크트리 격리                                       continuationActive 루프 방어
+  • define_subagent & 비내장       • 민감 파일 변경 감지            • 하네스 무결성 검증
+    TypeName 4x 세금 방패 차단      • Python AST 구문 자동 점검      • git diff --check 검사
+  • 7대 Read-Only 역할 트랜스크립트 • 경고 알림 발생                 • 메모리 동기화 강제
+    파일·셸 변이 물리 차단                                            • CLI v1.5.7+~v1.5.18 decision &
+  • run_workflow 영구 하드 차단                                       continuationActive 루프 방어
+  • swarm 이중 앵커 & 창 닫힘 검증
+  • 외부 Git/VCS·UNC 쓰기 차단 &
+    workspacePaths 워크트리 격리
   • /agent-legion 슬래시 외 차단
 ```
 
 > [!NOTE]
-> `.agents/rules/*.md` 4대 헌법(`safety.md`, `evidence.md`, `documentation.md`, `planning.md`)은 모두 24,000 바이트 이하 UTF-8 무BOM `trigger: always_on` YAML Frontmatter를 선언하며, `.agents/hooks.json` 및 9대 커스텀 서브에이전트(`subagent: true`, `mainAgent: false`)는 Antigravity CLI `v1.5.16` (`v1.5.12` Wire 베이스라인) 플러그인 로더 규격(`agy plugin validate --strict --json` 에러 0건·경고 0건)을 100% 충족합니다.
+> `.agents/rules/*.md` 4대 헌법(`safety.md`, `evidence.md`, `documentation.md`, `planning.md`)은 모두 24,000 바이트 이하 UTF-8 무BOM `trigger: always_on` YAML Frontmatter를 선언하며, `.agents/hooks.json` 및 20종 스킬(`0` custom agents — `.agents/agents/` 영구 퇴역)은 Antigravity CLI `v1.5.18` (`v1.5.16` 카탈로그 · `v1.5.12` Wire 베이스라인) 플러그인 로더 규격(`agy plugin validate --strict --json` 에러 0건·경고 0건, `agents == 0`, `skills == 20`, `hooks == 3`, `rules == 4`)을 100% 충족합니다.
 
 ### 🔬 바이너리 역공학 결정론적 살균 게이트 (`scripts/hermes_disasm.py`)
 네이티브 바이너리(PE32/PE32+) 분석 시 원시 x86/x64 어셈블리 바이트 덤프로 인한 상류 모델 안전 필터 오탐을 물리적으로 방지합니다.
@@ -287,11 +305,11 @@ agy -r <conversation-id>                           # 중단·재부팅 후 특�
 - **무도구 읽기 전용 샌드박스**: Round 1은 `-t "" --ignore-rules --source tool --max-turns 1`로 정책을 동결 생성하고, Round 2~3은 스레드별 `--session um-<slug>-<seat>` 매핑을 통해 `--resume <session_id> --no-restore-cwd`로 다중 라운드 맥락을 유지합니다.
 - **우아한 폴백 (`exit(2)`) & Native Swarm `action="model"` 핫스왑**: Hermes CLI 미설치·쿼터 초과·네트워크 오류 시 시크릿 노출 없이 `[HERMES_GUEST_UNAVAILABLE: <seat>]`를 출력하고 `exit(2)`로 종료해 스웜 보드가 `[guest-unavailable]` + 즉시 `swarm(action="kill")` 퇴출로 안전하게 속행합니다. 핀닝된 네이티브 페르소나(`claude-opus-5-5-high` 등)의 쿼터 한계 시에는 `swarm(action="model", name="<worker>", model="gemini-4-carbon-high")` (또는 `gemini-4-neon-xhigh`)로 대화 히스토리를 보존한 채 즉시 핫스왑합니다.
 
-### ⚙️ 결정론적 하네스 검증기 & 원클릭 동기화 엔진 (scripts/harness/ & tests/harness/ — 82 Tests)
+### ⚙️ 결정론적 하네스 검증기 & 원클릭 동기화 엔진 (scripts/harness/ & tests/harness/ — 90 Tests)
 하네스의 구조적 결함과 프로젝트 전파 시 발생할 수 있는 레거시 오염을 물리적으로 검증하고 원클릭으로 안전하게 동기화합니다.
-- **`validate_harness.py --strict`**: 9대 에이전트 모델 라우팅 계약(`EXPECTED_AGENT_MODELS`, `VALID_MODELS`), 전용 서브에이전트 불리언 플래그(`subagent: true`, `mainAgent: false`), 금지 도구(`FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}`), CLI v1.5.16 27종 전체 카탈로그(`AGY_CLI_V1516_CATALOG_MODELS` = CLI v1.5.12 20종 Gemini `GEMINI_CLI_V1512_CATALOG_MODELS` + 외부 7종 `AGY_CLI_EXTERNAL_MODELS`, v1.5.7 14종 베이스라인 `GEMINI_CLI_CATALOG_MODELS` 보존), 역할별 `tools` 권한 및 별칭 충돌 방지(`TOOL_ALIAS_CONFLICTS`), `.agents/rules/*.md` Frontmatter(`trigger: always_on` 및 24KB 상한·무BOM), `.agents/hooks.json` 스키마(`write_file`/`edit_file`/`invoke_subagent`/`run_workflow`/`swarm` 매처 및 Flat `Stop` 구조), 군단 핵심 스크립트(`partition_validator.py`, `legion_radio.py`) 및 `scripts/hermes_guest.py`, 19종 스킬 규격(`FORBIDDEN_SKILL_PATTERNS`: `run_workflow(`, `model: claude-`, `model: gpt-oss`, `model: neon` 차단 포함)을 결정론적으로 전수 검증합니다.
-- **`sync_harness.py` (`update_harness.bat`)**: 타 프로젝트 대상 결정론적 미러링 & 레거시 좀비 파일 추적 소거 엔진. 마스터 템플릿에서 아카이빙·삭제된 구버전 루트 헌법(`Terukirdo_Protocol_v5.2~v5.7.md`)과 좀비 파일을 100% 추적 소거하며, 최신 `Terukirdo_Protocol_v5.8.md` 및 `docs/archive/Terukirdo_Protocol_v5.7.md`를 미러링하고, Windows 읽기 전용(`stat.S_IWRITE`) 파일 해제 소거·중첩 `.git` 복사 차단·`.agents/state/legion_radio.db` 런타임 상태 보존을 보장합니다.
-- **`tests/harness/` (82개 단위 테스트)**: CLI v1.5.16 27슬러그·`run_workflow` 영구 차단·`swarm` 이중 앵커/위조 방어/Phase 4 창 닫힘·외부 Git 저장소 쓰기 차단 및 `workspacePaths` 워크트리 격리·`agy plugin validate --strict --json` 0-error/0-warning 통합 테스트(`test_cli_v1516_v58_alignment.py`), Hermes Guest AI Trio 브리지·`-t ""` 샌드박스·`--preflight` 병렬 쿼터 퇴출·8-Seat Grand Council 계약(`test_hermes_guest_trio.py`), CLI v1.5.12 Gemini 4 Neon 20슬러그 정렬(`test_cli_v1512_neon_alignment.py`), CLI v1.5.7 로더·도구 별칭 충돌 방지(`test_cli_v157_alignment.py`), 에이전트 디스커버리, Dual-Brain 4대 운영 계약, 19종 스킬 무결성, 스킬 인덱서, 파티션 검증기(`MAX_CONCURRENT_RALPH = 8`), 전술 무전망(`legion_radio.py` 200건 동시 폭격 무락 스트레스 테스트), 3중 시스템 훅, 하네스 동기화 무결성을 빈틈없이 검증합니다.
+- **`validate_harness.py --strict`**: 레거시 `.agents/agents/` 존재 시 즉시 실패 차단(`#1890` 방어), `.agents/skills/terukirdo-roles/personas/<role>.md` 9종 페르소나 모델 라우팅 계약(`EXPECTED_AGENT_MODELS`, `VALID_MODELS`) 및 운영 불변식, CLI v1.5.16 / v1.5.18 27종 전체 카탈로그(`AGY_CLI_V1516_CATALOG_MODELS` = CLI v1.5.12 20종 Gemini `GEMINI_CLI_V1512_CATALOG_MODELS` + 외부 7종 `AGY_CLI_EXTERNAL_MODELS`, v1.5.7 14종 베이스라인 `GEMINI_CLI_CATALOG_MODELS` 보존), `.agents/rules/*.md` Frontmatter(`trigger: always_on` 및 24KB 상한·무BOM), `.agents/hooks.json` 스키마(`write_file`/`edit_file`/`define_subagent`/`invoke_subagent`/`run_workflow`/`swarm` 매처 및 Flat `Stop` 구조), 군단 핵심 스크립트(`partition_validator.py`, `legion_radio.py`) 및 `scripts/hermes_guest.py`, 20종 스킬 규격(`FORBIDDEN_SKILL_PATTERNS`: `run_workflow(`, `model: claude-`, `model: gpt-oss`, `model: neon` 차단 포함)을 결정론적으로 전수 검증합니다.
+- **`sync_harness.py` (`update_harness.bat`)**: 타 프로젝트 대상 결정론적 미러링 & 레거시 좀비 파일 추적 소거 엔진. 마스터 템플릿에서 아카이빙·퇴역된 **레거시 `.agents/agents/` 디렉토리 전체** 및 구버전 루트 헌법(`Terukirdo_Protocol_v5.2~v5.8.md`)과 좀비 파일을 100% 추적 소거하며, 최신 `Terukirdo_Protocol_v6.0.md`, `.agents/skills/terukirdo-roles/`, 및 `docs/archive/`(`Terukirdo_Protocol_v5.8.md`, `legacy-custom-agents-v58/`)를 미러링하고, Windows 읽기 전용(`stat.S_IWRITE`) 파일 해제 소거·중첩 `.git` 복사 차단·`.agents/state/legion_radio.db` 런타임 상태 보존을 보장합니다.
+- **`tests/harness/` (총 90개 단위 테스트 100% 통과)**: Zero-Tax 9-Role Skill Engine AC-1~AC-7 전수 검증(`test_zero_tax_9_role_engine.py` — `#1890` `4x` 세금 방패, 교차 모델 티어 검증, 암묵적 역할 헤더 및 Fail-Closed 슬래시 검증, 7대 Read-Only 역할의 Allowlist 기반 읽기 전용 `git` 정책 및 PowerShell/`.NET`/Python 래퍼 파일 변이 우회 차단, `.agents/agents/` 자동 소거 포함), CLI v1.5.16 / v1.5.18 27슬러그·`run_workflow` 영구 차단·`swarm` 이중 앵커/위조 방어/Phase 4 창 닫힘·외부 Git 저장소 쓰기 차단 및 `workspacePaths` 워크트리 격리·`agy plugin validate --strict --json` 0-error/0-warning 통합 테스트(`test_cli_v1516_v58_alignment.py`), Hermes Guest AI Trio 브리지(`test_hermes_guest_trio.py`), CLI v1.5.12 Gemini 4 Neon 20슬러그 정렬(`test_cli_v1512_neon_alignment.py`), CLI v1.5.7 로더(`test_cli_v157_alignment.py`), 20종 스킬 무결성, 스킬 인덱서, 파티션 검증기(`MAX_CONCURRENT_RALPH = 8`), 전술 무전망(`legion_radio.py` 200건 동시 폭격 무락 스트레스 테스트), 3중 시스템 훅 및 동기화 무결성을 빈틈없이 검증합니다.
 
 ---
 
@@ -300,21 +318,21 @@ agy -r <conversation-id>                           # 중단·재부팅 후 특�
 ```
 📦 프로젝트 루트
 │
-├── 📄 AGENTS.md                        ← 테르키르도 v5.8 harness 설정 (진입점)
-├── 📄 Terukirdo_Protocol_v5.8.md       ← 정체성·모드·27슬러그 5-Mode Spine·기획스웜·군단·보안 최상위 헌법
+├── 📄 AGENTS.md                        ← 테르키르도 v6.0 harness 설정 (진입점)
+├── 📄 Terukirdo_Protocol_v6.0.md       ← 정체성·모드·Zero-Tax self 9인 엔진·27슬러그·기획스웜·군단·보안 최상위 헌법
 ├── 📄 README.md                        ← 지금 읽고 계신 이 문서
 ├── 📄 MEMORY.md                        ← 4계층 가중치 메모리 장부 (Hot / Warm / Cold / Archived Decisions)
-├── 📄 update_harness.bat               ← 타 프로젝트 원클릭 하네스 안전 동기화 스크립트 (v5.8)
+├── 📄 update_harness.bat               ← 타 프로젝트 원클릭 하네스 안전 동기화 스크립트 (v6.0 — .agents/agents/ 자동 소거)
 │
 ├── 📁 .agents/
-│   ├── 📄 hooks.json                   ← CLI v1.5.16 로더 규격 3중 라이프사이클 훅 매니페스트 (run_workflow|swarm 매칭)
-│   ├── 📁 agents/                      ← 9대 전용 서브에이전트 정의 (subagent: true, mainAgent: false)
-│   ├── 📁 hooks/                       ← 3중 시스템 방어선 (명령어·외부VCS쓰기·서브에이전트·스웜·워크플로우 감시)
+│   ├── 📄 hooks.json                   ← CLI v1.5.18 로더 규격 3중 훅 매니페스트 (define_subagent|invoke_subagent|run_workflow|swarm)
+│   ├── 📁 hooks/                       ← 4-Layer 물리 방패 (4x 세금 차단·Read-Only 역할 잠금·외부VCS쓰기·스웜·워크플로우 감시)
 │   ├── 📁 rules/                       ← 상시 활성화(trigger: always_on) 안전·증거·문서·기획 4대 세부 규칙
 │   ├── 📁 schemas/                     ← 증거 및 보고서 JSON Schema
 │   ├── 📁 state/                       ← 루프 및 전술 무전(legion_radio.db) 런타임 상태 저장소
 │   │
-│   └── 📁 skills/                      ← 19종 스킬 라이브러리
+│   └── 📁 skills/                      ← 20종 스킬 라이브러리 (.agents/agents/ 영구 퇴역 대체 포함)
+│       ├── terukirdo-roles/                🎭 Zero-Tax 9인 연산 역할 실무 템플릿 (personas/*.md × TypeName="self")
 │       ├── agent-legion/                   ⚔️ 슬래시 전용 3계층 Octa-Ralph 군단 (partition_validator.py, legion_radio.py 내장)
 │       ├── ultimate-make/                  👑 마스터 기획 하네스 (Native swarm + validate_spec_lock.py 내장)
 │       ├── universal-crawler/              🌐 합법적·복원력 중심 범용 웹 수집 파이프라인
@@ -328,19 +346,19 @@ agy -r <conversation-id>                           # 중단·재부팅 후 특�
 │   ├── 📄 hermes_disasm.py             ← 바이너리 역공학 결정론적 살균 래퍼 (Offrail-27B-12G & REA)
 │   ├── 📄 hermes_guest.py              ← 8-Seat Grand Council 외부 게스트 AI 3석 Read-Only 브리지 (DeepSeek / Qwen / GPT)
 │   └── 📁 harness/
-│       ├── 📄 sync_harness.py          ← 타 프로젝트 결정론적 미러링 및 레거시 파일(v5.2~v5.7 루트 헌법 포함) 추적 소거 엔진
-│       ├── 📄 validate_harness.py      ← 하네스 무결성 검증기 (27슬러그·subagent 불리언·금지도구·훅/규칙 스키마 검증)
+│       ├── 📄 sync_harness.py          ← 타 프로젝트 결정론적 미러링 및 레거시(.agents/agents/, v5.2~v5.8 헌법) 추적 소거 엔진
+│       ├── 📄 validate_harness.py      ← 하네스 무결성 검증기 (Zero-Tax 9인 페르소나·27슬러그·4-Layer 훅/규칙 스키마 검증)
 │       └── 📄 run_quality_gate.py      ← 크로스 플랫폼 품질 게이트 러너
 │
 ├── 📁 tests/
-│   └── 📁 harness/                     ← 82개 하네스 무결성·CLI v1.5.16/v1.5.12/v1.5.7·Hermes Guest Trio·동시성 스트레스 단위 테스트 스위트
+│   └── 📁 harness/                     ← 90개 하네스 무결성·Zero-Tax 9인 엔진·CLI v1.5.18~v1.5.7·Hermes Guest Trio 단위 테스트 스위트
 │
 ├── 📁 reference/                       ← AI 성능 평가 카드, 교차 협업 가이드, 실패 카탈로그, 리뷰 템플릿
 │
 ├── 📁 docs/                            ← 프로젝트 SSOT (Single Source of Truth)
 │   ├── specs/                              🔒 Spec-Lock 불변 기획서 보관소
 │   ├── research/                           🌐 초심층 웹 리서치 번들 보관소
-│   ├── archive/                            📂 과거 프로토콜 보관소 (v5.2, v5.3, v5.4, v5.5, v5.6, v5.7)
+│   ├── archive/                            📂 과거 프로토콜(v5.2~v5.8) 및 퇴역 커스텀 에이전트(legacy-custom-agents-v58/) 보관소
 │   ├── project/ / product/ / design/       📑
 │   └── architecture/ / development/ ...    📑
 ```
@@ -351,6 +369,7 @@ agy -r <conversation-id>                           # 중단·재부팅 후 특�
 
 | 날짜 | 버전 | 내용 |
 |------|:---:|------|
+| **2026-11-29** | **v6.0** | **👑 Terukirdo Protocol v6.0 메이저 승격: Zero-Tax 9-Role Skill Engine 전환 & `.agents/agents/*` 완전 퇴역 (SPEC-20261129-ZERO-TAX-9-ROLE-SKILL-ENGINE)**<br>• **Issue `#1890` `4.00x` 커스텀 에이전트 쿼터 과세(`5.74x` 실측 소모) 원천 해소**: Antigravity CLI `v1.5.17+ / v1.5.18`에서 `.agents/agents/*` 및 `define_subagent`가 유발하는 `agentScript=true` `4.00x` 과세(`$1.5003/5h %p` vs `$6.0011/5h %p`)와 KV 캐시 단절을 해결하기 위해 `.agents/agents/`를 영구 퇴역(`docs/archive/legacy-custom-agents-v58/` 아카이빙)하고 루트 헌법을 `Terukirdo_Protocol_v6.0.md`(`v5.8` 아카이빙)로 메이저 승격<br>• **20번째 스킬 `.agents/skills/terukirdo-roles/` 신설 & `TypeName="self"` 단일 내장 캐리어 전환**: 9인의 모든 실무 페르소나(`personas/<role>.md`)를 온디맨드 스킬로 무손실 이관하고, `1.00x` 요율 + `86.8%` Turn-1 KV 프리픽스 캐시 적중(`13,506` 캐시 토큰)을 제공하는 `invoke_subagent(TypeName="self", Model="inherit\|pro\|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")` 및 Single-Hop Tier 2 직접 조율 체계 확립<br>• **4-Layer `PreToolUse` 런타임 물리 방패 강화 (`pre_tool_use_policy.py` & `hooks.json`)**: (A) `define_subagent` 무조건 `deny`, (B) 비내장 `TypeName` 차단 + 명시/암묵적 역할 헤더 교차 모델 티어 일치 검증 + Fail-Closed `/agent-legion` 3중 슬래시 검증, (C) 7대 Read-Only 역할의 `transcript.jsonl` 기반 Allowlist 읽기 전용 `git` 정책 및 PowerShell/`.NET`/Python 래퍼 파일·셸 변이 우회 차단, (D) Issue `#1886` 단일 셸 명령 규율 적용<br>• **하위 프로젝트 `.agents/agents/` 자동 소거(`sync_harness.py`) & 총 90개 하네스 단위 테스트 100% 통과**: 타 프로젝트 동기화 시 잔존 `.agents/agents/`와 구형 `Terukirdo_Protocol_v5.8.md`를 자동 소거하며, `agy plugin validate --strict --json`(`agents == 0`, `skills == 20`, `hooks == 3`, `rules == 4` 에러·경고 0건) 및 `test_zero_tax_9_role_engine.py`(AC-1~AC-7) 포함 **총 90개 하네스 단위 테스트 100% 통과** 달성 |
 | **2026-11-25** | **v5.8** | **🌐 8-Seat Grand Council: Hermes Guest AI Trio 브리지, `--preflight` 병렬 쿼터 퇴출 & Native Swarm `action="model"` 핫스왑 (SPEC-20261125-HERMES-GUEST-TRIO-SWARM)**<br>• **`scripts/hermes_guest.py` 신규 구축 & Pre-Flight 검증**: `UltimateMake` Phase 3 및 `multi-agent-conference` Mode 2B에서 `gemini-4-hydrogen-low` 워커 3기가 `guest-deepseek`(`alibaba-coding-plan:deepseek-v4.1-flash`), `guest-qwen`(`alibaba-coding-plan:qwen4-max`), `guest-gpt`(`openai-codex:gpt-6-sol`)를 무도구 읽기 전용(`-t "" --ignore-rules --source tool --max-turns 1`) 샌드박스로 호출하고, `--preflight` 병렬 프로빙으로 `quota_exceeded`/`unavailable` 좌석을 스폰 전 자동 퇴출하며, Round 2~3 `--resume <session_id> --no-restore-cwd` 연속성·ANSI 제거·임시파일 정리·`exit(2)` 우아한 폴백 및 Native Swarm `action="model"` 쿼터 핫스왑을 보장<br>• **`hermes_disasm.py` Hermes `v0.23.1` 패치 & 동기화/검증 확장**: Mode A `-t none`을 `-t ""`로 교정하고 `sync_harness.py` `OVERWRITE_FILES` 및 `validate_harness.py --strict`에 `scripts/hermes_guest.py` 추가<br>• **12개 단위 테스트 구축(`tests/harness/test_hermes_guest_trio.py`)**: 총 **82개 하네스 단위 테스트 100% 통과** 달성 |
 | **2026-11-25** | **v5.8** | **👑 Terukirdo Protocol v5.8 공식 승격 & Antigravity CLI v1.5.16 전면 정렬 (TASK-20261125-TERUKIRDO-V58-CLI-V1516)**<br>• **27슬러그 풀스펙트럼 카탈로그(`AGY_CLI_V1516_CATALOG_MODELS`) 및 5대 전략 세션 모드 확립**: CLI `v1.5.12` 20종 Gemini 카탈로그 위에 외부 프론티어 7종(`claude-opus-5-5-low\|medium\|high`, `claude-sonnet-5-5-low\|medium\|high`, `gpt-oss-120b-medium`)을 통합하여 총 27슬러그를 검증하고, `model: inherit` 지휘 척추를 **5대 전략 세션 모드**(Flagship `Carbon`, Workhorse `Neon`, Dynamic Hybrid `Orchestrator [로컬 Planner/Executor --effort 기본 high]`, High-Velocity `Hydrogen`, Multi-Provider Cross-AI `Claude 5.5 / GPT-OSS 120B × Argon pro`)로 확장<br>• **`UltimateMake` Phase 2+3 네이티브 `swarm` 엔진 통합**: Phase 2 병렬 리서치 스카우트(`1~4`명, `0` `narrator`/`monitor`) 및 Phase 3 5인 적대적 원탁회의(Round 1 `read_board` 호출 엄금 안티-앵커링, Round 2~3 `#seq` 교차 토론, 27슬러그 페르소나 핀닝, 경량 `invoke_subagent` 폴백)를 스웜 보드로 통합하고 Phase 4 진입 전 전원 `swarm(action="kill")` 의무 해체 및 `update_steps` 실시간 체크리스트 연동<br>• **`run_workflow` 영구 차단 · `swarm` 이중 앵커 & 창 닫힘 게이트 · 외부 VCS 쓰기 방어**: `.agents/hooks.json` 및 `pre_tool_use_policy.py`에서 `run_workflow`를 전 조건 무조건 `deny` 차단하고, `swarm`은 명시적 `/swarm` 슬래시 명령 또는 `USER_INPUT` 트리거 + `ultimate-make/SKILL.md` 로드가 동시 입증된 활성 `UltimateMake` 창(`validate_spec_lock.py` 실행 시 자동 종료, LLM 자가 해금 위조 원천 차단)에서만 허용하며, CLI `v1.5.16` Auto 모드의 외부 Git/VCS 쓰기 완화를 차단하고 `workspacePaths`(`share`/`branch` 격리 워크트리)만 허용<br>• **9대 서브에이전트 `subagent: true` · `mainAgent: false` 적용, `v5.7` 아카이빙 및 70개 단위 테스트 100% 통과**: `Terukirdo_Protocol_v5.7.md`를 `docs/archive/`로 아카이빙하고 루트 `Terukirdo_Protocol_v5.8.md` 및 `sync_harness.py` 구버전 루트 소거를 활성화하며, 신규 `tests/harness/test_cli_v1516_v58_alignment.py`(9개 통합·보안 테스트, `agy plugin validate --strict --json` 에러·경고 0건 포함)를 구축하여 총 **70개 하네스 단위 테스트 100% 통과** 달성 |
 | **2026-11-19** | **v5.7** | **⚡ Google DeepMind Gemini 4 Neon(2026-11-18 출시) 및 Antigravity CLI v1.5.12 6대 엔진·20슬러그 카탈로그 전면 정렬 (TASK-20261119-GEMINI4-NEON-V1512-ALIGNMENT)**<br>• **6대 Gemini 엔진 · 20슬러그 카탈로그 확장 (`GEMINI_CLI_V1512_CATALOG_MODELS`)**: Google DeepMind가 2026-11-18 출시한 밸런스드 프론티어 코딩 주력기 **Gemini 4 Neon** 4종(`gemini-4-neon-low\|medium\|high\|xhigh` — Coding Agent Index #1 `58.6`, Terminal-Bench 4.1 `65.2%`, CursorBench 4.1 최대 `65.4%`, SWE-sweep `39.0%`, ~84 tok/s, `Carbon` 대비 과업당 약 32% 비용 절감)과 확장된 3종 **Orchestrator** 매트릭스(`gemini-pro-orchestrator`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-argon`)를 반영하고 v1.5.7 14종 베이스라인(`GEMINI_CLI_CATALOG_MODELS`) 하위 호환을 완벽 유지<br>• **4대 전략 세션 모드 및 CLI v1.5.12 서버 측 Wire Tier 해석 명문화**: `model: inherit` 적응형 지휘 척추를 4대 세션 모드(1. Flagship `Carbon`, 2. Balanced Frontier Workhorse `Neon`, 3. Dynamic Hybrid `Orchestrator [Carbon/Neon/Argon]`, 4. High-Velocity `Hydrogen [High/XHigh]`)로 확장하고, 라이브 L2 `transcript.jsonl` 검증을 통해 실증된 서버 측 서브에이전트 Wire 해석(`pro` → `gemini-4-hydrogen-tiered-xhigh`, `flash` → `gemini-4-hydrogen-tiered-high`, `flash_lite` → `gemini-3.5-flash-lite`) 및 교차 모델 다양성 수칙을 전 문서·9대 에이전트·스킬·성능 평가 카드에 동기화<br>• **원시 모델 기입 물리 차단 및 61개 단위 테스트 전수 통과**: `validate_harness.py`의 `FORBIDDEN_SKILL_PATTERNS`에 `model: neon`·`model: gemini-4-neon`을 추가하고, 기존 13개 베이스라인 테스트 파일 무수정(0-diff) 불변식을 유지한 채 신규 `tests/harness/test_cli_v1512_neon_alignment.py` (7개 통합·회귀 테스트)를 구축하여 총 **61개 하네스 단위 테스트 100% 통과** 달성 |

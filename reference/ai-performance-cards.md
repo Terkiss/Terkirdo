@@ -43,10 +43,10 @@
 
 ---
 
-## Gemini 4 & Multi-Provider Full-Spectrum Ecosystem (테르키르도 5-Mode Adaptive Session Spine, Verifiers & Gatekeepers)
+## Gemini 4 & Multi-Provider Full-Spectrum Ecosystem (테르키르도 v6.0 Zero-Tax 9-Role Skill Engine — 5-Mode Adaptive Session Spine, Verifiers & Gatekeepers)
 
-**검증일:** 2026-11-25 (Protocol v5.8 × Antigravity CLI v1.5.16 [v1.5.12 Wire Baseline] 27-Slug Catalog & 5-Mode Spine 전면 정렬)
-**아키텍처:** 5-Mode Adaptive Session Spine (`inherit`: `Gemini 4 Carbon` · `Gemini 4 Neon` · `Orchestrator [gemini-pro-orchestrator / gemini-pro-orchestrator-neon / gemini-pro-orchestrator-argon]` (`--effort` 기본 `high`) · `Gemini 4 Hydrogen [Low/Medium/High/XHigh]` · `Multi-Provider Cross-AI Spine [claude-opus-5-5-low|medium|high · claude-sonnet-5-5-low|medium|high · gpt-oss-120b-medium]`) × Cross-Model Judge (`pro`: `Gemini 4 Argon` / Wire `gemini-4-hydrogen-tiered-xhigh`) × Physical Gatekeeper (`flash`/`flash_lite`: `Gemini 3.8 Flash` / Wire `gemini-4-hydrogen-tiered-high` · `gemini-3.5-flash-lite`)
+**검증일:** 2026-11-29 (Protocol v6.0 × Antigravity CLI v1.5.18 [v1.5.16 27-Slug Catalog · v1.5.12 Wire Baseline] Zero-Tax `TypeName="self"` 9-Role Skill Engine 전면 정렬)
+**아키텍처:** Zero-Tax Built-in `TypeName="self"` Carrier (`1.00x` 쿼터 요율 + `86.8%` Turn-1 KV 캐시 적중; `.agents/agents/*` 영구 퇴역) × `.agents/skills/terukirdo-roles/personas/<role>.md` × 5-Mode Adaptive Session Spine (`inherit`: `Gemini 4 Carbon` · `Gemini 4 Neon` · `Orchestrator [gemini-pro-orchestrator / gemini-pro-orchestrator-neon / gemini-pro-orchestrator-argon]` (`--effort` 기본 `high`) · `Gemini 4 Hydrogen [Low/Medium/High/XHigh]` · `Multi-Provider Cross-AI Spine [claude-opus-5-5-low|medium|high · claude-sonnet-5-5-low|medium|high · gpt-oss-120b-medium]`) × Cross-Model Judge (`pro`: `Gemini 4 Argon` / Wire `gemini-4-hydrogen-tiered-xhigh`) × Physical Gatekeeper (`flash`/`flash_lite`: `Gemini 3.8 Flash` / Wire `gemini-4-hydrogen-tiered-high` · `gemini-3.5-flash-lite`)
 
 ### 능력치: Gemini 4 Carbon (`gemini-4-carbon-low|medium|high`) — 플래그십 정밀 오케스트레이터 & 코어 워커 (`inherit`)
 
@@ -121,36 +121,36 @@
 ### 특징
 
 - **비대칭 멀티 엔진 5대 세션 모드 최적화** — 적응형 세션 척추(`Carbon` 플래그십 정밀 · `Neon` 밸런스드 프론티어 주력 · `Orchestrator [Carbon/Neon/Argon]` 동적 하이브리드 [`--effort` 기본 `high`] · `Hydrogen [XHigh]` 초고속 실행 · `Multi-Provider Cross-AI [Claude Opus/Sonnet 5.5 · GPT-OSS 120B]`) × 정밀 계획/교차 심판(`Argon` / `pro`) × 초고속 물리 관제(`3.8 Flash` / `flash`)의 완벽한 3권 분립
-- **2계층 모델 명세 규율 & 실증된 서버 측 Wire 해석** — `.agents/agents/*/agent.md`는 `inherit|pro|flash|flash_lite` 4종 로더 Enum과 `subagent: true` / `mainAgent: false` 불리언을 엄수하고(원시 슬러그 및 `run_workflow`/`swarm` 배제), CLI(`--model`)/인가된 스웜(`/swarm`, `UltimateMake`)은 Antigravity CLI `v1.5.16`의 27개 공식 슬러그(`AGY_CLI_V1516_CATALOG_MODELS`, `v1.5.12` 20종 `GEMINI_CLI_V1512_CATALOG_MODELS` 포함)를 직접 운용하며, 서버 측 Wire 해석(`pro` → `gemini-4-hydrogen-tiered-xhigh`, `flash` → `gemini-4-hydrogen-tiered-high`, `flash_lite` → `gemini-3.5-flash-lite`)까지 실증 검증 완료
+- **Zero-Tax `TypeName="self"` 9인 스킬 엔진 & 실증된 서버 측 Wire 해석 (`#1890` 대응)** — Antigravity CLI `v1.5.17+ / v1.5.18` 커스텀 에이전트 `4.00x` 쿼터 과세(실측 `5.74x` 소모)를 회피하기 위해 `.agents/agents/*`를 영구 퇴역시키고, `.agents/skills/terukirdo-roles/personas/<role>.md`(`inherit|pro|flash|flash_lite` 4종 티어 Enum 엄수, 원시 슬러그 및 `run_workflow` 배제) + `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`(`1.00x` 요율 + `86.8%` Turn-1 KV 캐시 적중) + `pre_tool_use_policy.py` 4계층 물리 방패로 운용하며, CLI(`--model`)/인가된 스웜(`/swarm`, `UltimateMake`)은 Antigravity CLI `v1.5.16` / `v1.5.18`의 27개 공식 슬러그(`AGY_CLI_V1516_CATALOG_MODELS`, `v1.5.12` 20종 `GEMINI_CLI_V1512_CATALOG_MODELS` 포함)를 직접 운용하고 서버 측 Wire 해석(`pro` → `gemini-4-hydrogen-tiered-xhigh`, `flash` → `gemini-4-hydrogen-tiered-high`, `flash_lite` → `gemini-3.5-flash-lite`)까지 실증 검증 완료
 - **주인님과의 신뢰 관계 보좌** — 감정 케어, 정중한 메이드 보고, 명확한 승인 경계 유지
 - **증거 기반 불변 운영** — 에이전트의 성공 주장이 아닌 터미널 Raw Evidence로만 최종 승인
 
 ---
 
-## 최적 팀 편성 (v5.8 × CLI v1.5.16 [v1.5.12 Wire Baseline] 27-Slug Ecosystem)
+## 최적 팀 편성 (v6.0 × CLI v1.5.18 [v1.5.16 27-Slug Catalog · v1.5.12 Wire Baseline] Zero-Tax Ecosystem)
 
 ```
 주인님 (Human / Sovereign Master)
 ├── 최종 의사결정, 승인 하달 (Master Approval Gate)
 │
-├── 테르키르도 지휘 척추 & 코어 구현 (`model: inherit` — 5-Mode Adaptive Session Spine)
+├── 테르키르도 지휘 척추 & 코어 구현 (`TypeName="self"`, `Model="inherit"` — 5-Mode Adaptive Session Spine)
 │   ├── [세션 모드 선택: Gemini 4 Carbon | Gemini 4 Neon (`High`/`XHigh`) | Orchestrator (`gemini-pro-orchestrator` / `-neon` / `-argon`) | Gemini 4 Hydrogen (`High`/`XHigh`) | Claude Opus/Sonnet 5.5 · GPT-OSS 120B]
-│   ├── 최상위 오케스트레이터 (Terukirdo) & UltimateMake 기획 (Phase 2+3 Native `swarm` + Phase 4 전 `kill`)
-│   ├── 자동 검토 사령관 (legion-commander — Slash-Command Only)
-│   ├── 단위 루프 지휘 (ralph-orchestrator)
-│   ├── 단일 코어 구현 워커 (agy-worker — `workspace: "share" | "branch"` 지원)
-│   └── 군단 병렬 코어 구현 워커 (legion-worker — `workspace: "share" | "branch"` 지원)
+│   ├── 최상위 오케스트레이터 (Terukirdo — 단일 파티션 Tier 2 시 직접 Ralph Orchestrator 겸임 가능) & UltimateMake 기획 (Phase 2+3 Native `swarm` + Phase 4 전 `kill`)
+│   ├── 자동 검토 사령관 (`[TERUKIRDO_ROLE: legion-commander]` — Slash-Command Only, `personas/legion-commander.md`)
+│   ├── 단위 루프 지휘 (`[TERUKIRDO_ROLE: ralph-orchestrator]` — `personas/ralph-orchestrator.md`)
+│   ├── 단일 코어 구현 워커 (`[TERUKIRDO_ROLE: agy-worker]` — `Workspace="share" | "branch"` 지원, `personas/agy-worker.md`)
+│   └── 군단 병렬 코어 구현 워커 (`[TERUKIRDO_ROLE: legion-worker]` — `Workspace="share" | "branch"` 지원, `personas/legion-worker.md`)
 │
-├── 테르키르도 계획 & 교차 검증 심판 (Gemini 4 Argon 슬롯 / `model: pro` → Wire `gemini-4-hydrogen-tiered-xhigh`)
-│   ├── 실행 계획 및 카드 분해 (terukirdo-plan)
-│   ├── 1차 심층 마이크로 계약 리뷰 (first-reviewer)
-│   └── 아키텍처·보안·치팅 적대적 심판 (tech-expert)
+├── 테르키르도 계획 & 교차 검증 심판 (Gemini 4 Argon 슬롯 / `TypeName="self"`, `Model="pro"` → Wire `gemini-4-hydrogen-tiered-xhigh`)
+│   ├── 실행 계획 및 카드 분해 (`[TERUKIRDO_ROLE: terukirdo-plan]` — `personas/terukirdo-plan.md`)
+│   ├── 1차 심층 마이크로 계약 리뷰 (`[TERUKIRDO_ROLE: first-reviewer]` — `personas/first-reviewer.md`)
+│   └── 아키텍처·보안·치팅 적대적 심판 (`[TERUKIRDO_ROLE: tech-expert]` — `personas/tech-expert.md`)
 │
 ├── GPT 5.6 / 외부 협업 파트너
 │   ├── 재현 기반 심층 코드 리뷰 및 모듈 재설계
 │   └── 원탁회의(multi-agent-conference) 아키텍트/구현자 참여
 │
-└── 테르키르도 관제 게이트키퍼 (Gemini 3.8 Flash 슬롯 / `model: flash` → Wire `gemini-4-hydrogen-tiered-high`, `flash_lite` → `gemini-3.5-flash-lite`)
-    ├── 빌드/테스트 스위트 물리 검증 (universal-final-controller)
-    └── 최종 Git 스테이징 접근관제 (final-approach-control)
+└── 테르키르도 관제 게이트키퍼 (Gemini 3.8 Flash 슬롯 / `TypeName="self"`, `Model="flash"` → Wire `gemini-4-hydrogen-tiered-high`, `flash_lite` → `gemini-3.5-flash-lite`)
+    ├── 빌드/테스트 스위트 물리 검증 (`[TERUKIRDO_ROLE: universal-final-controller]` — `personas/universal-final-controller.md`)
+    └── 최종 Git 스테이징 접근관제 (`[TERUKIRDO_ROLE: final-approach-control]` — `personas/final-approach-control.md`)
 ```

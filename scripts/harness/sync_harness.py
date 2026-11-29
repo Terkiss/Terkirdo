@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Terukirdo v5.8 Deterministic Harness Synchronizer & Legacy Purger
+Terukirdo v6.0 Deterministic Harness Synchronizer & Legacy Purger
 - Mirrors core harness directories so files deleted in the master template are
   deterministically purged from older target projects.
-- Purges stale root protocol files (e.g. Terukirdo_Protocol_v5.2~v5.7.md) and legacy paths.
+- Purges stale root protocol files (e.g. Terukirdo_Protocol_v5.2~v5.8.md) and legacy paths (.agents/agents).
 - Preserves target project's .git, source code, README.md, MEMORY.md, docs/specs, and .agents/state.
 """
 
@@ -56,8 +56,9 @@ SEED_ONLY_DIRS = [
     "docs/project",
 ]
 
-# Known legacy files from older Terukirdo versions (v5.1 ~ v5.6) that were deleted from the template
+# Known legacy files and directories from older Terukirdo versions (v5.1 ~ v5.8) that were retired from the template
 KNOWN_LEGACY_PATHS = [
+    ".agents/agents",
     "IMPLEMENTATION_PROGRESS.md",
     "Documents/Implementation_Plan.md",
     "scripts/auto_evolve.py",
@@ -277,7 +278,7 @@ def sync_harness(source_root: Path, target_root: Path, run_verification: bool = 
     if source_root == target_root:
         raise ValueError("Source and target directories cannot be identical.")
 
-    if not (source_root / ".agents" / "agents" / "agy-worker" / "agent.md").is_file():
+    if not (source_root / ".agents" / "skills" / "terukirdo-roles" / "SKILL.md").is_file():
         raise FileNotFoundError(f"Invalid master template directory: {source_root}")
 
     if not target_root.is_dir():
@@ -366,7 +367,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-    parser = argparse.ArgumentParser(description="Synchronize Terukirdo v5.8 harness to a target project.")
+    parser = argparse.ArgumentParser(description="Synchronize Terukirdo v6.0 harness to a target project.")
     parser.add_argument("--source", type=str, required=True, help="Master template root directory")
     parser.add_argument("--target", type=str, required=True, help="Target project root directory")
     parser.add_argument("--no-verify", action="store_true", help="Skip post-sync skill indexing and harness validation")

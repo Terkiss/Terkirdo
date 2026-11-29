@@ -25,7 +25,7 @@ class TestSkillIndexer(unittest.TestCase):
         with open(self.meta_file, "r", encoding="utf-8") as f:
             data = json.load(f)
             
-        self.assertEqual(len(data), 19, f"Expected 19 skills, but found {len(data)}")
+        self.assertEqual(len(data), 20, f"Expected 20 skills, but found {len(data)}")
         
         for item in data:
             path = item["filepath"]
@@ -53,7 +53,7 @@ class TestSkillIndexer(unittest.TestCase):
     def test_agent_legion_slash_only_search_filter(self):
         # 1. Conversational search WITHOUT slash command must NOT return agent-legion
         res_conv = subprocess.run(
-            [sys.executable, str(self.indexer_script), "--search", "autonomous multi-core parallel legion worker", "--k", "19"],
+            [sys.executable, str(self.indexer_script), "--search", "autonomous multi-core parallel legion worker", "--k", "20"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True
