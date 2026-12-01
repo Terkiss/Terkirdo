@@ -451,9 +451,12 @@ def check_run_workflow_invocation(args: dict, payload: dict) -> tuple[str, str]:
 
 
 def check_define_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
+    # Issue #1890 Post-Revert Shield (CLI v1.5.20): although the server-side 4.00x agentScript=true
+    # surcharge was reverted on 2026-11-30, custom agents and define_subagent remain blocked (#1890)
+    # to preserve 86.8% Turn-1 KV prefix cache sharing (6.4x lower uncached input tokens) and future anti-abuse immunity.
     return (
         "deny",
-        "4x Custom-Agent Quota Tax Shield (#1890): 'define_subagent' creates a custom agent billed at 4.00x quota and is prohibited under Terukirdo Protocol v6.0. Use invoke_subagent(TypeName='self', ...) with [TERUKIRDO_ROLE: <role>].",
+        "4x Custom-Agent Quota Tax Shield (#1890): Although the server-side 4.00x agentScript=true surcharge was reverted on 2026-11-30, 'define_subagent' remains prohibited under Terukirdo Protocol v6.0 to preserve 86.8% Turn-1 KV prefix cache sharing (6.4x lower uncached input tokens) and future anti-abuse immunity. Use invoke_subagent(TypeName='self', ...) with [TERUKIRDO_ROLE: <role>].",
     )
 
 
@@ -587,12 +590,15 @@ def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
                 "It may ONLY be invoked when the user explicitly enters the '/agent-legion' or '/legion' slash command.",
             )
 
-    # Step B: 4x Custom-Agent Tax Shield — Built-in TypeName Allowlist
+    # Step B: Post-Revert Custom-Agent Shield (#1890) — Built-in TypeName Allowlist
+    # Although the server-side 4.00x agentScript=true surcharge was reverted on 2026-11-30,
+    # non-built-in TypeNames remain blocked (#1890) to preserve 86.8% Turn-1 KV prefix cache sharing
+    # (6.4x lower uncached input tokens) and future anti-abuse immunity.
     if type_name not in BUILTIN_SUBAGENT_TYPES:
         return (
             "deny",
-            f"4x Custom-Agent Quota Tax Shield (#1890): Non-built-in subagent TypeName '{args.get('TypeName')}' "
-            "draws 4.00x Gemini quota (5.74x effective burn) and is prohibited under Terukirdo Protocol v6.0. "
+            f"4x Custom-Agent Quota Tax Shield (#1890): Although the server-side 4.00x agentScript=true surcharge was reverted on 2026-11-30, non-built-in subagent TypeName '{args.get('TypeName')}' "
+            "remains prohibited under Terukirdo Protocol v6.0 to preserve 86.8% Turn-1 KV prefix cache sharing (6.4x lower uncached input tokens) and future anti-abuse immunity. "
             "Use built-in TypeName='self' with [TERUKIRDO_ROLE: <role>] instead.",
         )
 

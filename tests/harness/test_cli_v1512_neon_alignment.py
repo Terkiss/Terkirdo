@@ -10,6 +10,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts" / "harness"))
 
 from sync_harness import sync_harness  # noqa: E402
 from validate_harness import (  # noqa: E402
+    AGY_CLI_V1520_GEMINI_MODELS,
     EXPECTED_AGENT_MODELS,
     EXPECTED_AGENTS,
     FORBIDDEN_SKILL_PATTERNS,
@@ -104,11 +105,11 @@ class TestCliV1512NeonAlignment(unittest.TestCase):
                 self.skipTest(f"agy models unavailable offline: {res.stderr.strip()}")
             self.fail(f"agy models exited with code {res.returncode}:\n{res.stdout}\n{res.stderr}")
 
-        for slug in sorted(GEMINI_CLI_V1512_CATALOG_MODELS):
+        for slug in sorted(AGY_CLI_V1520_GEMINI_MODELS):
             self.assertIn(
                 slug,
                 res.stdout,
-                f"Expected Antigravity CLI v1.5.12 Gemini slug '{slug}' missing from `agy models` output",
+                f"Expected active Antigravity CLI Gemini 4 slug '{slug}' missing from `agy models` output",
             )
 
     def test_raw_neon_model_rejected_in_personas_and_skills(self):

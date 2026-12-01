@@ -10,16 +10,13 @@ description: >-
 
 ---
 
-## 1. `.agents/agents/*` 영구 퇴역 배경 (`google-antigravity/antigravity-cli#1890`)
+## 1. `.agents/agents/*` 영구 퇴역 배경 및 `2026-11-30` 서버 측 Revert 이후 유지 근거 (`google-antigravity/antigravity-cli#1890`)
 
-Antigravity CLI `v1.5.17+`(로컬 `agy 1.5.18` 실측 및 `v1.5.19` 재현 — `google-antigravity/antigravity-cli#1890`)부터 `.agents/agents/*`, 플러그인 에이전트, 또는 `define_subagent`로 정의된 커스텀 에이전트는 서버 측 궤적에 `agentScript=true` 플래그가 부여되어 **토큰당 정확히 `4.00x`의 Gemini 5시간/주간 쿼터 배수**(`$1.5003 / 5h %p` vs 기본 에이전트 `$6.0011 / 5h %p`)를 차감한다. 또한 커스텀 서브에이전트는 부모 세션의 시스템 프롬프트 프리픽스와 달라 **KV 프리픽스 캐시가 단절**(`13,223` uncached input tokens vs 내장 `self`의 `2,062`)되므로, 동일 작업 기준 내장 `TypeName="self"` 대비 **실측 `5.74x`의 실질 쿼터 소모(`0.079787%p` vs `0.013912%p`)**가 발생하며 하위 서브트리 전체로 과금 오염이 전파된다.
+Antigravity CLI `v1.5.17+`~`v1.5.19` 당시 `.agents/agents/*`, 플러그인 에이전트, 또는 `define_subagent`로 정의된 커스텀 에이전트는 서버 측 궤적에 `agentScript=true` 플래그가 부여되어 토큰당 `4.00x`의 Gemini 쿼터 배수(KV 캐시 단절 합산 실측 `5.74x` 소모 — `google-antigravity/antigravity-cli#1890`)가 차감되었다. 비록 Google이 **`2026-11-30` (`2026-11-30T06:00:32Z`) 서버 측 `4.00x` 과금 배수를 공식 철회(Revert)**하였으나, 업스트림이 *"We will look into additional ways to curtail abuse"*라고 명시한 점과 구조적 캐시 효율 격차로 인해 **Antigravity CLI `v1.5.20` 하에서도 내장 `invoke_subagent(TypeName="self", ...)` 아키텍처를 영구 유지**한다:
 
-반면 내장 **`invoke_subagent(TypeName="self", ...)`** 캐리어는:
-1. **`agentScript=false` (`1.00x` 표준 과금)**: 커스텀 에이전트 4배 세금(`4x Custom-Agent Quota Tax`)이 전혀 부과되지 않는다.
-2. **`86.8%` Turn-1 KV 프리픽스 캐시 적중 (`13,506` cached tokens)**: 부모 기본 에이전트의 시스템 프롬프트와 도구 스키마 프리픽스를 100% 공유하여 첫 턴부터 즉시 캐시 읽기 단가(`$0.15/1M`)를 달성한다.
-3. **완전한 3-Tier 교차 모델 분리 및 워크트리 격리 지원**: `Model` (`"inherit" | "pro" | "flash"`), `Role`, `Workspace` (`"inherit" | "share" | "branch"`) 파라미터를 그대로 지원한다.
-
-이에 따라 구 `.agents/agents/*/agent.md` 9종은 `docs/archive/legacy-custom-agents-v58/`로 영구 퇴역·보존되었으며, 모든 9인 역할은 본 스킬과 `.agents/hooks/pre_tool_use_policy.py` 4계층 런타임 방패로 구동된다.
+1. **`86.8%` Turn-1 KV 프리픽스 캐시 적중 (`6.4x` 미캐시 입력 토큰 절감)**: `1.00x` 동일 요율 하에서도 내장 `TypeName="self"`는 부모 기본 에이전트의 시스템 프롬프트와 도구 스키마 프리픽스를 100% 공유하여 첫 턴부터 **`13,506` cached tokens (`86.8%` 적중, `$0.15/1M`) 대비 단 `2,062` uncached input tokens**만 발생시키는 반면, `.agents/agents/*` 커스텀 에이전트는 KV 프리픽스 불일치로 **`13,223` uncached input tokens (`6.4x` 더 많은 미캐시 프롬프트 비용)**를 유발한다.
+2. **향후 어뷰징 억제 정책 재도입 면역 (Future Anti-Abuse Immunity)**: 모든 9인 역할을 온디맨드 스킬(`.agents/skills/terukirdo-roles/personas/<role>.md`) + 내장 `TypeName="self"` 캐리어 위에 유지함으로써 향후 서버 측 커스텀 에이전트 과금·속도 제한 정책 변화로부터 영구 격리된다.
+3. **완전한 3-Tier 교차 모델 분리, 워크트리 격리 및 결정론적 훅 통제**: `Model` (`"inherit" | "pro" | "flash"`), `Role`, `Workspace` (`"inherit" | "share" | "branch"`) 파라미터와 `.agents/hooks/pre_tool_use_policy.py` 4계층 물리 잠금을 100% 유지한다 (`docs/archive/legacy-custom-agents-v58/` 보존).
 
 ---
 
@@ -38,8 +35,8 @@ invoke_subagent(
 ```
 
 ### 4-Layer `PreToolUse` 런타임 방패 (`.agents/hooks/pre_tool_use_policy.py`)
-1. **Layer A (`define_subagent` 무조건 차단)**: 동적 커스텀 서브에이전트 정의 시도를 `deny`로 원천 차단한다 (`4x Tax Shield`).
-2. **Layer B (`invoke_subagent` 캐리어 & 교차 모델 게이트)**: `TypeName`이 내장 4종(`self`, `research`, `browser`, `image-generator`) 이외이면 즉시 `deny`한다. `Prompt`에 `[TERUKIRDO_ROLE: <role-id>]`가 포함된 경우, 등록된 9개 정규 `role-id` 여부와 역할별 필수 `Model` 티어 일치 여부를 결정론적으로 검증한다.
+1. **Layer A (`define_subagent` 무조건 차단)**: 동적 커스텀 서브에이전트 정의 시도를 `deny`로 원천 차단한다 (`#1890` Post-Revert KV-Cache & Anti-Abuse Shield).
+2. **Layer B (`invoke_subagent` 캐리어 & 교차 모델 게이트)**: `TypeName`이 내장 4종(`self`, `research`, `browser`, `image-generator`) 이외이면 `#1890` 방패로 즉시 `deny`한다. `Prompt`에 `[TERUKIRDO_ROLE: <role-id>]`가 포함된 경우, 등록된 9개 정규 `role-id` 여부와 역할별 필수 `Model` 티어 일치 여부를 결정론적으로 검증한다.
 3. **Layer B-Slash (`legion-commander` 슬래시 전용 3중 잠금)**: `role-id == "legion-commander"` 또는 `Role == "Legion Commander"` 호출 시 `Prompt`, `lastUserInput`, `transcript.jsonl` 최신 `USER_INPUT` 3곳에 `/agent-legion` 또는 `/legion` 슬래시 명령이 없으면 즉시 `deny`한다.
 4. **Layer C (서브에이전트 트랜스크립트 Read-Only 물리 잠금)**: 서브에이전트 `transcript.jsonl`의 최초 `USER_INPUT`에서 `[TERUKIRDO_ROLE: <role-id>]`를 추출하여, 7개 Read-Only 역할(`legion-commander`, `ralph-orchestrator`, `terukirdo-plan`, `first-reviewer`, `tech-expert`, `universal-final-controller`, `final-approach-control`)이 `write_file`, `edit_file`, `notebook_edit` 또는 파일/Git 변이 셸 명령을 호출하면 즉시 `deny`로 물리 차단한다.
 
@@ -54,7 +51,7 @@ invoke_subagent(
 
 ---
 
-## 4. 9-Role Operational Persona Matrix (Antigravity CLI `v1.5.12` / `v1.5.16` / `v1.5.18` Wire Baseline)
+## 4. 9-Role Operational Persona Matrix (Antigravity CLI `v1.5.12` / `v1.5.16` / `v1.5.20` Wire Baseline)
 
 | Role ID (`role_id`) | Display Name | Carrier | `Model` Tier & Server Wire Resolution | Access Mode | Slash-Only | Persona Template |
 |---|---|---|---|---|---|---|
@@ -81,6 +78,13 @@ invoke_subagent(
 
 ---
 
-## 6. Issue `#1886` Single-Command Shell Discipline (`sir_flash_lite` 보호 수칙)
+## 6. Issue `#1886` 3-Stage Safety Monitor Defense & CLI `v1.5.19 ~ v1.5.20` Operational Primitives
 
-Antigravity CLI 백그라운드 안전 사전 점검 모니터(`sir_flash_lite`)가 `HTTP 429`에 도달하면 모든 도구 호출이 대형 모델 재심사로 에스컬레이션되는 현상(`google-antigravity/antigravity-cli#1886`)을 예방하기 위해, 모든 9인 역할은 `run_command` 호출 시 불필요한 복합 셸 체이닝(`&&`, `;`) 남발을 지양하고 **독립 단일 명령(Standalone Command) 또는 전용 Python 검증 스크립트 1회 호출** 규율을 준수한다.
+1. **Issue `#1886` 3단계 클라이언트 안전 모니터 방어 (Single-Command Shell Discipline)**:
+   - Antigravity CLI `v1.5.20`에서도 복합 셸 파이프라인이나 과도한 연속 도구 호출 시 사용자 쿼터로 동기 청구되는 3단계 클라이언트 안전 점검 파이프라인 — **Stage 1 (`agy_tool_safety` 로컬 매처) -> Stage 2 (`sir_flash_lite` 사전 점검, 버스트 시 `HTTP 429` 발생) -> Stage 3 (`severe_internal_risks_agy` / `gemini-4-hydrogen-sonar` 최대 약 300K 미캐시 궤적 문자 재전송 심사)** — 이 작동한다 (`google-antigravity/antigravity-cli#1886`).
+   - 모든 9인 역할은 `run_command` 호출 시 불필요한 복합 셸 체이닝(`&&`, `;`) 남발을 지양하고 **독립 단일 명령(Standalone Command) 또는 전용 Python 검증 스크립트 1회 호출** 규율을 준수한다.
+2. **CLI `v1.5.19 ~ v1.5.20` 운영 프리미티브 정합성**:
+   - **Quiet Subagent Auto-Resume (`v1.5.19+`)**: 백그라운드 태스크나 하위 서브에이전트가 실행 중인 동안 유휴(Quiet) 상태가 된 세션이 무기한 멈추지 않고 자동 재개(Auto-Resume)되어 다단계 Ralph Loop 및 `/agent-legion` Octa-Ralph 웨이브 안정성을 보장한다.
+   - **Conversation Lifecycle & Storage Compaction (`agy conversations list | clean | compact`)**: 유휴 저장 대화 및 자식 서브에이전트 궤적 조회·정리(`list`, `clean`)와 백업 보존형 턴 메타데이터 중복 제거 압축(`compact`)을 지원한다.
+   - **Custom Model High-Effort Reasoning (`--effort xhigh | max`)**: `customModels` 및 `gemini-api://` 엔드포인트에서 `--effort` / `thinkingLevel`의 `xhigh` 및 `max` 추론 강도가 Gemini Developer API 코덱에 직접 매핑된다.
+   - **ACP Cross-App Session Isolation (`agy acp` JSON-RPC `-32002`) & Headless `--conversation` Fail-Fast**: `agy acp`는 타 앱 세션을 목록에서 숨기고 로드/재개 시 즉시 `-32002` 에러로 격리하며, 헤드리스 `-p` / `stream-json` 실행 시 존재하지 않는 `--conversation <id>`에 대해 새 세션을 암묵 생성하지 않고 즉시 비-0 종료 코드(Non-Zero Fail-Fast)로 실패한다.

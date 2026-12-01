@@ -207,7 +207,7 @@
 
 ## Ralph Loop 에이전트 (Zero-Tax 9-Role Skill Engine — `TypeName="self"` × `.agents/skills/terukirdo-roles/`)
 
-Orchestrator Mode에서 Ralph Loop를 실행할 때, 테르키르도는 Antigravity CLI `v1.5.17+ / v1.5.18`의 커스텀 에이전트 `4.00x` 쿼터 과세(`google-antigravity/antigravity-cli#1890`, 실측 서브에이전트 `5.74x` 쿼터 소모)를 원천 차단하기 위해 영구 퇴역된 `.agents/agents/*` 대신 **내장 `1.00x` 캐리어 `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`(`86.8%` Turn-1 KV 프리픽스 캐시 적중)와 `.agents/skills/terukirdo-roles/personas/<role>.md` 실무 템플릿, 그리고 `.agents/hooks/pre_tool_use_policy.py` 4계층 물리 방패**로 9인의 연산 역할을 조율한다.
+Orchestrator Mode에서 Ralph Loop를 실행할 때, 테르키르도는 Antigravity CLI `v1.5.20` (`v1.5.19`·`v1.5.16` 카탈로그 · `v1.5.12` Wire 베이스라인) 환경에서 `google-antigravity/antigravity-cli#1890`(초기 `v1.5.17~v1.5.18` `agentScript=true` `4.00x` 과세·`5.74x` 실측 소모 후 **`2026-11-30` Google `@yaoshengzhe`에 의해 서버 측 `4.00x` 과세는 공식 롤백**되었으나, KV 캐시 단절 비용 및 향후 추가 어뷰징 제재 가능성 상존)에 구조적으로 대응하기 위해 영구 퇴역된 `.agents/agents/*` 대신 **내장 `1.00x` 캐리어 `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`(`86.8%` Turn-1 KV 프리픽스 캐시 적중: `13,506` 캐시 토큰 vs `2,062` 미캐시 입력 토큰 = 커스텀 에이전트 `13,223` 미캐시 대비 `6.4x` 미캐시 토큰 절감 및 향후 어뷰징 제재 면역)와 `.agents/skills/terukirdo-roles/personas/<role>.md` 실무 템플릿, 그리고 `.agents/hooks/pre_tool_use_policy.py` 4계층 물리 방패**로 9인의 연산 역할을 조율한다.
 
 | 역할       | Role ID (`[TERUKIRDO_ROLE: ...]`) | 페르소나 실무 템플릿                                                         | 내장 캐리어 & 엔진 (`TypeName="self"`, `Model`)                                                              | 권한 (`PreToolUse` 강제) |
 | -------- | --------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------- |
@@ -221,35 +221,40 @@ Orchestrator Mode에서 Ralph Loop를 실행할 때, 테르키르도는 Antigrav
 | 최종 컨트롤러  | `universal-final-controller`      | `.agents/skills/terukirdo-roles/personas/universal-final-controller.md` | `self` / `flash` (Gemini 3.8 Flash — wire: `gemini-4-hydrogen-tiered-high`)                            | Read-Only              |
 | 최종 접근 관제 | `final-approach-control`          | `.agents/skills/terukirdo-roles/personas/final-approach-control.md` | `self` / `flash` (Gemini 3.8 Flash — wire: `gemini-4-hydrogen-tiered-high`)                                | Read-Only              |
 
-### Multi-Engine Dispatch Policy (Antigravity CLI v1.5.18 [v1.5.16 27-Slug Catalog · v1.5.12 Wire Baseline] — Zero-Tax Full-Spectrum Ecosystem)
+### Multi-Engine Dispatch Policy (Antigravity CLI v1.5.20 [2026-12-01 Live 20-Slug Catalog · v1.5.16 27-Slug Historical Alias · v1.5.12 Wire Baseline · SDK v0.1.24] — Zero-Tax Full-Spectrum Ecosystem)
 
-Antigravity CLI (`v1.5.18` 기준, `v1.5.16` 27종 카탈로그 및 `v1.5.12` 서버 측 Wire Tier 베이스라인 계승) 내장 카탈로그는 **6대 Gemini 엔진 · 20슬러그(`GEMINI_CLI_V1512_CATALOG_MODELS`, v1.5.7 14종 베이스라인 `GEMINI_CLI_CATALOG_MODELS` 하위 호환 유지) + 외부 프론티어 7슬러그(`AGY_CLI_EXTERNAL_MODELS`) = 총 27개 공식 모델 슬러그(`AGY_CLI_V1516_CATALOG_MODELS`)**로 구성된다:
-1. **Gemini 4 Carbon (3 slugs)**: `gemini-4-carbon-low` · `gemini-4-carbon-medium` · `gemini-4-carbon-high` (플래그십 장문 추론 및 엔터프라이즈 정밀 아키텍처·복합 코드 합성)
-2. **Gemini 4 Neon (4 slugs — 2026-11-18 Google DeepMind 출시)**: `gemini-4-neon-low` · `gemini-4-neon-medium` · `gemini-4-neon-high` · `gemini-4-neon-xhigh` (`Gemini 4 Carbon`에서 직접 파생되어 `Carbon`과 `Hydrogen` 사이의 스위트 스팟에 포지셔닝된 밸런스드 프론티어 코딩·엔터프라이즈 주력기; Artificial Analysis Coding Agent Index **#1 (`58.6`)**, 약 84 tok/s P50 처리량, 기본 `high` 티어 기준 `Carbon` 대비 과업당 약 32% 비용 절감, 1M 통합 멀티모달 컨텍스트[하네스 활성 표면 512K] 지원)
-3. **Orchestrator (3 slugs + 로컬 `--effort` 제어 — 플래너↔Hydrogen 양방향 동적 라우팅 매트릭스)**:
+`2026-12-01` Google 서버 측 `agy models` 라이브 카탈로그 업데이트에 따라, Antigravity CLI (`v1.5.20` 기준; 역사적 `v1.5.16` 27슬러그 `AGY_CLI_V1516_CATALOG_MODELS` · `v1.5.12` 20슬러그 `GEMINI_CLI_V1512_CATALOG_MODELS` · `v1.5.7` 14슬러그 `GEMINI_CLI_CATALOG_MODELS` 하위 호환 상수 보존) 활성 단독 모델 카탈로그(`AGY_CLI_V1520_CATALOG_MODELS`)는 **Gemini 4 14슬러그(`AGY_CLI_V1520_GEMINI_MODELS`) + 외부 Claude 5.5 6슬러그(`AGY_CLI_V1520_EXTERNAL_MODELS`) = 총 20개 활성 프론티어 모델 슬러그**로 구성된다:
+1. **Gemini 4 Carbon (3 slugs — 활성)**: `gemini-4-carbon-low` · `gemini-4-carbon-medium` · `gemini-4-carbon-high` (플래그십 장문 추론 및 엔터프라이즈 정밀 아키텍처·복합 코드 합성)
+2. **Gemini 4 Neon (4 slugs — 2026-11-18 Google DeepMind 출시, 활성)**: `gemini-4-neon-low` · `gemini-4-neon-medium` · `gemini-4-neon-high` · `gemini-4-neon-xhigh` (`Gemini 4 Carbon`에서 직접 파생되어 `Carbon`과 `Hydrogen` 사이의 스위트 스팟에 포지셔닝된 밸런스드 프론티어 코딩·엔터프라이즈 주력기; Artificial Analysis Coding Agent Index **#1 (`58.6`)**, 약 84 tok/s P50 처리량, 기본 `high` 티어 기준 `Carbon` 대비 과업당 약 32% 비용 절감, 1M 통합 멀티모달 컨텍스트[하네스 활성 표면 512K] 지원)
+3. **Orchestrator (3 slugs — 전원 활성 + 로컬 `--effort` · `customModels` `thinkingLevel` 제어)**:
    - `gemini-pro-orchestrator` (`Orchestrator (Carbon)` — `Carbon` 플래너 ↔ `Hydrogen` 고속 실행기 양방향 라우팅, 약 24% 쿼터 절감)
    - `gemini-pro-orchestrator-neon` (`Orchestrator (Neon)` — `Neon` 플래너/리뷰어 ↔ `Hydrogen` 고속 실행기 양방향 라우팅 및 궤적 중 자동 복구)
    - `gemini-pro-orchestrator-argon` (`Orchestrator (Argon)` — `Argon` 플래너 ↔ `Hydrogen` 고속 실행기 양방향 라우팅)
-   - CLI `v1.5.16+` 로컬 `Planner`/`Executor` 추론 강도 설정 지원 (`--effort low|medium|high|xhigh|max`, 기본값 `high`)
-4. **Gemini 4 Hydrogen (4 slugs)**: `gemini-4-hydrogen-low` · `gemini-4-hydrogen-medium` · `gemini-4-hydrogen-high` · `gemini-4-hydrogen-xhigh` (1M 컨텍스트 초고속 데일리 에이전틱 실행 및 `xhigh` 심층 추론 티어)
-5. **Gemini 4 Argon (3 slugs)**: `gemini-4-argon-low` · `gemini-4-argon-medium` · `gemini-4-argon-high` (고밀도 정밀 실행 계획 수립 및 교차 모델 적대적 심판)
-6. **Gemini 3.8 Flash (3 slugs)**: `gemini-3.8-flash-low` · `gemini-3.8-flash-medium` · `gemini-3.8-flash-high` (초저지연 빌드·테스트 물리 검증 및 원시 Git 스테이징 게이트키핑)
-7. **External Multi-Provider Models (7 slugs — `AGY_CLI_EXTERNAL_MODELS`)**: `claude-opus-5-5-low` · `claude-opus-5-5-medium` · `claude-opus-5-5-high` · `claude-sonnet-5-5-low` · `claude-sonnet-5-5-medium` · `claude-sonnet-5-5-high` · `gpt-oss-120b-medium`
+   - CLI `v1.5.16+` 로컬 `Planner`/`Executor` 추론 강도 설정 지원 (`--effort low|medium|high|xhigh|max`, 기본값 `high`) 및 CLI `v1.5.20` `customModels`·`gemini-api://...` URL의 `--effort` / `thinkingLevel` (`xhigh`, `max`) Gemini Developer API 요청 코덱 직접 매핑 지원
+4. **Gemini 4 Hydrogen (4 slugs — 활성)**: `gemini-4-hydrogen-low` · `gemini-4-hydrogen-medium` · `gemini-4-hydrogen-high` · `gemini-4-hydrogen-xhigh` (1M 컨텍스트 초고속 데일리 에이전틱 실행 및 `xhigh` 심층 추론 티어)
+5. **External Claude 5.5 Frontier Models (6 slugs — 활성, `AGY_CLI_V1520_EXTERNAL_MODELS`)**: `claude-opus-5-5-low` · `claude-opus-5-5-medium` · `claude-opus-5-5-high` · `claude-sonnet-5-5-low` · `claude-sonnet-5-5-medium` · `claude-sonnet-5-5-high`
+6. **단독 CLI 카탈로그 정리 7슬러그 (`AGY_CLI_V1520_RETIRED_STANDALONE_SLUGS`) vs 서브에이전트 `Model="pro" | "flash" | "flash_lite"` 100% 활성**:
+   - `2026-12-01` 서버 측 `agy models`에서 단독 `gemini-4-argon-low|medium|high`, `gemini-3.8-flash-low|medium|high`, 및 `gpt-oss-120b-medium`(구 `AGY_CLI_EXTERNAL_MODELS` 포함분) 7종은 단독 CLI(`--model` / `swarm`) 카탈로그에서 정리되었으나, **`gemini-pro-orchestrator-argon`과 내장 서브에이전트 티어 `Model="pro"`(개념적 Gemini 4 Argon 슬롯 → 서버 Wire `gemini-4-hydrogen-tiered-xhigh`), `Model="flash"`(개념적 Gemini 3.8 Flash 슬롯 → 서버 Wire `gemini-4-hydrogen-tiered-high`), `Model="flash_lite"`(`gemini-3.5-flash-lite`)는 100% 활성 유지**된다.
 
-#### 1. Zero-Tax 2계층 모델 명세 계약, 4-Layer `PreToolUse` 물리 방패 & 서버 측 서브에이전트 Wire Tier 해석
+#### 1. Zero-Tax 2계층 모델 명세 계약, 4-Layer `PreToolUse` 물리 방패, 서버 측 Wire Tier 해석 & CLI `v1.5.19 ~ v1.5.20` 운영 규격
 
 * **Layer 1 — 내장 `TypeName="self"` 캐리어 · 9인 페르소나 템플릿 (`.agents/skills/terukirdo-roles/personas/<role>.md`) & 4-Layer 런타임 방패**:
-  - Antigravity CLI `v1.5.17+ / v1.5.18` Issue `#1890`에 의해 `.agents/agents/*` 및 `define_subagent`가 `agentScript=true` `4.00x` 쿼터 과세(서브에이전트 KV 캐시 단절 합산 `5.74x` 소모)를 유발하므로 `.agents/agents/`는 영구 퇴역(`docs/archive/legacy-custom-agents-v58/` 보관 및 `sync_harness.py` 자동 소거)되며 재작성을 절대 금지한다.
+  - Issue `#1890`에서 **`2026-11-30` 서버 측 `4.00x` 과세(`agentScript=true`)는 롤백**되었으나, 내장 `TypeName="self"`가 제공하는 **`86.8%` Turn-1 KV 프리픽스 캐시 적중(`13,506` 캐시 vs `2,062` 미캐시 = `.agents/agents/*` `13,223` 미캐시 대비 `6.4x` 미캐시 토큰 절감)**과 **향후 추가 어뷰징 제재 정책에 대한 구조적 면역**을 보존하기 위해 `.agents/agents/`는 영구 퇴역(`docs/archive/legacy-custom-agents-v58/` 보관 및 `sync_harness.py` 자동 소거)되며 재작성을 절대 금지한다.
   - 모든 9대 역할은 `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Role="...", Workspace="inherit|share|branch", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`로 실행하며, 페르소나 YAML frontmatter `model_tier`는 허용 4종 Enum인 **`inherit | pro | flash | flash_lite`**(`EXPECTED_AGENT_MODELS` 정렬)만 사용한다(원시 슬러그 직접 기입 금지).
-  - `.agents/hooks/pre_tool_use_policy.py`는 4계층 물리 방어를 강제한다: **(A)** `define_subagent` 무조건 `deny`, **(B)** 비내장 `TypeName`(`{"self", "research", "browser", "image-generator"}` 외) `deny` + `[TERUKIRDO_ROLE: <role>]` 교차 모델 `Model` 티어 일치 검증 + `/agent-legion` 3중 슬래시 검증, **(C)** 서브에이전트 `transcript.jsonl` 최초 `USER_INPUT`이 7대 Read-Only 역할일 때 파일 변이 도구 및 변이성 셸/Git 명령 물리 `deny`, **(D)** Issue `#1886` `sir_flash_lite` `HTTP 429` 재심사 방지를 위한 단일 셸 명령 규율(불필요한 `&&` / `;` 복합 체인 지양).
+  - `.agents/hooks/pre_tool_use_policy.py`는 4계층 물리 방어를 강제한다: **(A)** `define_subagent` 무조건 `deny`, **(B)** 비내장 `TypeName`(`{"self", "research", "browser", "image-generator"}` 외) `#1890` 방패 `deny` + `[TERUKIRDO_ROLE: <role>]` 교차 모델 `Model` 티어 일치 검증 + `/agent-legion` 3중 슬래시 검증, **(C)** 서브에이전트 `transcript.jsonl` 최초 `USER_INPUT`(및 부트스트랩 `SYSTEM_MESSAGE`)이 7대 Read-Only 역할일 때 파일 변이 도구 및 변이성 셸/Git 명령 물리 `deny`, **(D)** Issue `#1886` 3단계 클라이언트 안전 모니터(`agy_tool_safety` → `sir_flash_lite` `HTTP 429` → `severe_internal_risks_agy` / `gemini-4-hydrogen-sonar` ~300K 미캐시 궤적 재전송 감사) 에스컬레이션 방지를 위한 독립 단일 셸 명령·파이썬 배치 규율(불필요한 `&&` / `;` 복합 체인 지양).
   - 단일 파티션 Tier 2 과업에서는 Default Agent `Terukirdo`가 별도 `ralph-orchestrator` 서브에이전트 스폰 없이 직접 `Ralph Orchestrator` 역할을 수행(Single-Hop Direct Orchestration)할 수 있다.
-* **Layer 2 — 세션 CLI `--model` 및 인가된 Native `swarm` 27종 카탈로그**: 터미널 세션 기동(`agy --model <slug>`), 헤드리스 프린트(`agy -p --model <slug>`), 및 인가된 네이티브 스웜(`/swarm` 슬래시 세션 또는 `UltimateMake` Phase 2+3 기획 세션; Phase 4 진입 전 전원 `swarm{action:"kill"}` 의무 해체)에서는 위 27개 공식 슬러그(`AGY_CLI_V1516_CATALOG_MODELS`)를 직접 지정하여 운용한다 (`run_workflow`는 영구 하드 차단 `DENY`). 선택적 **8-Seat Grand Council**(`UltimateMake` Phase 3 / `multi-agent-conference` Mode A 확장)에서는 `gemini-4-hydrogen-low` 브리지 워커 3기가 `scripts/hermes_guest.py` Read-Only(`-t ""`) 샌드박스를 통해 외부 게스트 3석(`deepseek-v4.1-flash`, `qwen4-max`, `gpt-6-sol`)을 소환할 수 있으며, 이들 역시 Phase 4 진입 전 전원 `swarm{action:"kill"}`로 해체된다.
-* **실증된 CLI `v1.5.12` / `v1.5.16` / `v1.5.18` 서버 측 서브에이전트 Wire Tier 해석**: 라이브 L2 `transcript.jsonl` 검증 결과, `Model="inherit"`은 부모 세션의 정확한 모델 슬러그(20종 Gemini 및 7종 외부 슬러그 포함)를 그대로 유지하며, `Model="pro"`는 서버 측 Wire에서 `gemini-4-hydrogen-tiered-xhigh`로, `Model="flash"`는 `gemini-4-hydrogen-tiered-high`로, `Model="flash_lite"`는 `gemini-3.5-flash-lite`로 해석된다.
+* **Layer 2 — 세션 CLI `--model` 및 인가된 Native `swarm` 라이브 20종 카탈로그**: 터미널 세션 기동(`agy --model <slug>`), 헤드리스 프린트(`agy -p --model <slug>`), 및 인가된 네이티브 스웜(`/swarm` 슬래시 세션 또는 `UltimateMake` Phase 2+3 기획 세션; Phase 4 진입 전 전원 `swarm{action:"kill"}` 의무 해체)에서는 위 20개 활성 공식 슬러그(`AGY_CLI_V1520_CATALOG_MODELS`; 역사적 27종 `AGY_CLI_V1516_CATALOG_MODELS` 상수는 하위 호환 보존)를 직접 지정하여 운용한다 (`run_workflow`는 영구 하드 차단 `DENY`). 선택적 **8-Seat Grand Council**(`UltimateMake` Phase 3 / `multi-agent-conference` Mode A 확장)에서는 `gemini-4-hydrogen-low` 브리지 워커 3기가 `scripts/hermes_guest.py` Read-Only(`-t ""`) 샌드박스를 통해 외부 게스트 3석(`deepseek-v4.1-flash`, `qwen4-max`, `gpt-6-sol`)을 소환할 수 있으며, 이들 역시 Phase 4 진입 전 전원 `swarm{action:"kill"}`로 해체된다.
+* **실증된 CLI `v1.5.12` / `v1.5.16` / `v1.5.20` 서버 측 서브에이전트 Wire Tier 해석**: 라이브 L2 `transcript.jsonl` 검증 결과, `Model="inherit"`은 부모 세션의 정확한 모델 슬러그(활성 14종 Gemini 4 및 6종 외부 Claude 5.5 슬러그 포함)를 그대로 유지하며, `Model="pro"`는 서버 측 Wire에서 `gemini-4-hydrogen-tiered-xhigh`로, `Model="flash"`는 `gemini-4-hydrogen-tiered-high`로, `Model="flash_lite"`는 `gemini-3.5-flash-lite`로 해석된다.
+* **CLI `v1.5.19 ~ v1.5.20` 운영 프리미티브**:
+  - `agy conversations list | clean | compact`: 유휴 저장 대화 조회, 자식 서브에이전트 동반 삭제(`clean --dry-run|--older-than|--keep-recent|--min-size`), 및 백업 보존 기반 반복 턴 메타데이터 중복 제거 디스크 압축(`compact --dry-run|-y|--undo|--delete-backups`).
+  - `customModels` `--effort` & `thinkingLevel` (`xhigh`, `max`): 커스텀 모델 및 `gemini-api://...` URL의 고추론 강도 Gemini Developer API 코덱 직접 매핑.
+  - `agy acp` 교차 앱 세션 격리(`-32002`) 및 헤드리스 `-p` / `stream-json` 미존재 `--conversation <id>` 즉시 비정상 종료(non-zero fail-fast).
+  - `v1.5.19` 백그라운드 태스크·서브에이전트 구동 중 유휴 세션 자동 재개(quiet session auto-resume).
 
 #### 2. `inherit` 지휘 척추(Adaptive Session Spine)의 5대 전략 세션 모드
 
 * **`inherit` (5-Mode Adaptive Session Spine — Carbon / Neon / Orchestrator / Hydrogen / Multi-Provider Cross-AI)**: 최상위 오케스트레이터(`Terukirdo`), 마스터 기획 하네스(`UltimateMake`), 지휘 척추(`legion-commander`, `ralph-orchestrator`), 및 코어/군단 구현 워커(`agy-worker`, `legion-worker`)는 모두 `model_tier: inherit`(`Model="inherit"`)으로 연결된다.
-  - **부모-자식 모델 상속 체인 불변식 (Parent-Child `inherit` Chain Invariant)**: 지휘 척추에 위치한 `legion-commander`와 `ralph-orchestrator`는 반드시 `model_tier: inherit`(`Model="inherit"`)을 유지해야 한다. 이를 통해 주인님이 선택한 상위 세션 엔진이 하위 구현 워커(`agy-worker`, `legion-worker`, 필요 시 CLI `v1.5.16`의 `workspace: "share" | "branch"` 격리 워크트리 포함)까지 티어 변질 없이 그대로 무손실 전파된다:
+  - **부모-자식 모델 상속 체인 불변식 (Parent-Child `inherit` Chain Invariant)**: 지휘 척추에 위치한 `legion-commander`와 `ralph-orchestrator`는 반드시 `model_tier: inherit`(`Model="inherit"`)을 유지해야 한다. 이를 통해 주인님이 선택한 상위 세션 엔진이 하위 구현 워커(`agy-worker`, `legion-worker`, 필요 시 CLI `v1.5.16` / `v1.5.20`의 `workspace: "share" | "branch"` 격리 워크트리 포함)까지 티어 변질 없이 그대로 무손실 전파된다:
     1. **Flagship Precision Mode (`Gemini 4 Carbon`: `gemini-4-carbon-high|medium`)**: 최고 난이도 장문 아키텍처 설계(`UltimateMake`), 보안·동시성 핵심 코어 합성 모드.
     2. **Balanced Frontier Workhorse Mode (`Gemini 4 Neon`: `gemini-4-neon-high|xhigh|medium`)**: Coding Agent #1(`58.6`) 지능과 ~84 tok/s 처리량, `Carbon` 대비 약 32% 낮은 과업 비용을 결합한 프로덕션 소프트웨어 엔지니어링·복합 다중 파일 리팩터링·고정밀 `/agent-legion` Octa-Ralph 분대 주력 모드.
     3. **Dynamic Hybrid Mode (`Orchestrator`: `gemini-pro-orchestrator` [`Carbon`], `gemini-pro-orchestrator-neon` [`Neon`], `gemini-pro-orchestrator-argon` [`Argon`])**: 프론티어 플래너(`Carbon`, `Neon`, 또는 `Argon`)와 `Gemini 4 Hydrogen` 고속 실행기를 양방향 동적 라우팅(`--effort` 기본 `high`)하고 궤적 중 자동 복구를 수행하는 균형 하이브리드 모드.
@@ -259,6 +264,17 @@ Antigravity CLI (`v1.5.18` 기준, `v1.5.16` 27종 카탈로그 및 `v1.5.12` �
   - **교차 모델 분리 검증 및 세션 안티-바이어스 수칙**: `inherit` 지휘 척추가 `Carbon`, `Neon`, `Orchestrator (Carbon/Neon)`, 또는 외부 프로바이더(`Claude 5.5` / `GPT-OSS 120B`)로 구현한 코드를 `model_tier: pro`(`Model="pro"` 슬롯, 개념적 **Gemini 4 Argon**, 서버 측 Wire `gemini-4-hydrogen-tiered-xhigh`)이 1차·2차 교차 심사하여 동일 모델 자기합리화(Self-Justification) 편향을 원천 차단한다 (`Argon`이나 원시 `Hydrogen` 단독 메인 세션 구동은 지양한다).
 * **`flash` / `flash_lite` (Gemini 3.8 Flash 슬롯 / Wire `gemini-4-hydrogen-tiered-high` · `gemini-3.5-flash-lite`)**: 빌드/테스트 스위트 물리 검증(`universal-final-controller`), 원시 Git 인덱스 및 스테이징 게이트키핑(`final-approach-control`), 및 Tier 1 초고속 신속 보좌에 투입한다 (`flash_lite`는 서버 측 `gemini-3.5-flash-lite`로 해석되는 초경량 보조 서브태스크 예비 허용 티어로 지원).
 * **통합 Gemini 쿼터 풀 최적화**: 6대 Gemini 엔진은 단일 Gemini 쿼터 풀을 공유하므로, 주력 엔지니어링에는 `Neon (High/XHigh)` 또는 `Orchestrator (Neon/Carbon)`을, 초고속 병렬 실행에는 `Hydrogen (High/XHigh)`을, 최고 난이도 핵심 설계에는 `Carbon`을, 교차 심판에는 `Argon (pro)`을, 물리 검증에는 `3.8 Flash (flash)`를 배분하여 품질과 쿼터 수명을 동시에 극대화한다.
+
+#### 3. `google-antigravity` Python SDK `v0.1.24` Interoperability (Zero-Dependency Boundary)
+
+* **프로그래매틱 SDK 상호운용 표면 (`google-antigravity==0.1.24`, `Python >= 3.10`)**: 외부 서비스·자동화 러너가 Antigravity 에이전트를 Python으로 구동할 때는 `Agent`, `LocalAgentConfig` (Gemini Developer API + **Gemini Enterprise Agent Platform** `vertex=True` Express API-Key 및 Standard ADC 모드), `LiteRTAgentConfig` (로컬 LiteRT / OpenAI 호환 `Offrail-27B-12G` 연동), `CapabilitiesConfig`, `BudgetConfig` + `StopReason`, `RunCommandConfig`, `@pre_tool` (`PreToolHookDecision(modified_args=...)`), `@post_tool`, 및 `on_compaction` 콜백을 사용한다.
+* **코어 하네스 순수 표준 라이브러리(stdlib) 불변식**: SDK의 `@pre_tool` / `@post_tool` / `on_compaction` 계약은 테르키르도의 `.agents/hooks/*.py` 및 `agy conversations compact`와 1:1로 대응하되, 테르키르도 코어 하네스 스크립트(`scripts/`, `.agents/hooks/`, `.agents/skills/`)에는 외부 서드파티 Python 패키지 의존성을 절대 추가하지 않는다(100% Python stdlib 무결성 유지).
+
+#### 4. Differential Template Sync & `PROJECT-CUSTOM` Extension Seam (`.agents/state/harness_manifest.json`)
+
+* **매니페스트 기반 차분 템플릿 SDK 동기화 (`scripts/harness/sync_harness.py` / `update_harness.bat`)**:
+  - 코어 커널 미러 영역(`KERNEL_MIRROR_DIRS`: `.agents/hooks`, `agents`, `scripts/harness`, `scripts/self-evolution`, `tests/harness`, `docs/harness`, `docs/v2_specs`, `reference`)과 공유 확장 영역(`MANIFEST_MANAGED_DIRS`: `.agents/skills`, `.agents/rules`, `.agents/schemas`, `docs/archive`)을 분리하고, 템플릿이 배포한 파일의 SHA-256 해시를 `.agents/state/harness_manifest.json`에 기록하여 변경분(`added` / `updated` / `unchanged`)만 차분 반영한다.
+  - 파생 프로젝트 고유 스킬(`.agents/skills/<custom-skill>/**`), 고유 규칙(`.agents/rules/<custom>.md`), 고유 `.agents/*` 모듈(`.agents/mcp/**`, `.agents/memory/**`), 프로젝트 소스(`src/**`, `lib/**`, `scripts/<custom>*`, `tests/<custom>*`), `.agents/hooks.json`의 커스텀 최상위 훅 키, 및 `AGENTS.md` 내부의 인라인 확장 마커 구역(`PROJECT-CUSTOM:START` ~ `PROJECT-CUSTOM:END` HTML 주석 블록)은 반복적인 `update_harness.bat` 실행 시에도 **100% 무손실 보존**되며, 향후 템플릿에서 퇴역된 파일이라도 하위 프로젝트 사용자가 수정한 경우(`sha_dst != sha_old`) 삭제하지 않고 보호한다 (`skill_indexer.py --build` 실행 시 `20 + N` 전체 스킬 통합 인덱싱 및 `.agents/skills/self-evolution/scripts/index` 보호).
 
 기본 Ralph Loop 흐름:
 
@@ -324,6 +340,7 @@ Read-Only 에이전트는 코드나 SSOT를 수정할 수 없다.
 * Evidence Bundle 저장 경로
 * 검증 결과 append-only log
 * `.agents/state/stop_gate_state.json`
+* `.agents/state/harness_manifest.json` (`sync_harness.py` 차분 동기화 매니페스트 상태 파일)
 * `.agents/state/legion_radio.db` (및 SQLite WAL/SHM 전술 무전 런타임 상태 파일 — `legion_radio.py` 경유 전용)
 * harness가 명시적으로 승인한 상태 저장 경로
 

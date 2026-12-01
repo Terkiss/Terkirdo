@@ -65,6 +65,31 @@ AGY_CLI_V1516_CATALOG_MODELS = (
     | AGY_CLI_EXTERNAL_MODELS
 )
 
+# 2026-12-01 server-side agy models catalog pruning (7 standalone slugs retired from live RPC;
+# gemini-pro-orchestrator-argon and subagent Model="pro"/"flash" wire tiers remain active)
+AGY_CLI_V1520_RETIRED_STANDALONE_SLUGS = {
+    "gemini-4-argon-low",
+    "gemini-4-argon-medium",
+    "gemini-4-argon-high",
+    "gemini-3.8-flash-low",
+    "gemini-3.8-flash-medium",
+    "gemini-3.8-flash-high",
+    "gpt-oss-120b-medium",
+}
+
+AGY_CLI_V1520_GEMINI_MODELS = (
+    GEMINI_CLI_V1512_CATALOG_MODELS - AGY_CLI_V1520_RETIRED_STANDALONE_SLUGS
+)
+
+AGY_CLI_V1520_EXTERNAL_MODELS = (
+    AGY_CLI_EXTERNAL_MODELS - AGY_CLI_V1520_RETIRED_STANDALONE_SLUGS
+)
+
+# Antigravity CLI v1.5.20 live 20-slug catalog (14 Gemini 4 + 6 Claude 5.5)
+AGY_CLI_V1520_CATALOG_MODELS = (
+    AGY_CLI_V1520_GEMINI_MODELS | AGY_CLI_V1520_EXTERNAL_MODELS
+)
+
 FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}
 
 GROUPED_HOOK_EVENTS = {"PreToolUse", "PostToolUse"}
@@ -135,6 +160,17 @@ FORBIDDEN_SKILL_PATTERNS = (
     "model: gpt-oss",
     "run_workflow(",
 )
+
+IGNORED_SKILL_SCAN_DIRS = {
+    "skillopt-engine",
+    ".venv",
+    "venv",
+    "node_modules",
+    "site-packages",
+    "__pycache__",
+    ".git",
+    ".pytest_cache",
+}
 
 FENCE_RE = re.compile(r"^`{3,}")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
@@ -429,7 +465,7 @@ def validate_hooks_config(base_dir):
                         continue
                     for h_idx, handler in enumerate(nested_hooks):
                         _validate_hook_handler(handler, f"{ctx}.hooks[{h_idx}]", agents_root, errors)
-                if key == "PreToolUse" and has_valid_group_matcher:
+                if policy_name == "terukirdo-safety-policy" and key == "PreToolUse" and has_valid_group_matcher:
                     for req_pre_tool in ("invoke_subagent", "define_subagent", "run_workflow", "swarm"):
                         if req_pre_tool not in union_matcher_tokens:
                             errors.append(
@@ -462,7 +498,14 @@ def validate_skills_directory(base_dir, strict=False):
         errors.append(f"Directory not found: {skills_dir}")
         return errors
 
-    skill_folders = sorted([d for d in skills_dir.iterdir() if d.is_dir()], key=lambda p: p.name)
+    skill_folders = sorted(
+        [
+            d
+            for d in skills_dir.iterdir()
+            if d.is_dir() and d.name not in IGNORED_SKILL_SCAN_DIRS and not d.name.startswith(".")
+        ],
+        key=lambda p: p.name,
+    )
     if not skill_folders:
         errors.append("No skill directories found in .agents/skills")
         return errors
@@ -501,7 +544,10 @@ def validate_skills_directory(base_dir, strict=False):
 
     if strict:
         for md_path in sorted(skills_dir.rglob("*.md")):
-            if "skillopt-engine" in md_path.parts:
+            if any(
+                part in IGNORED_SKILL_SCAN_DIRS or part.startswith(".")
+                for part in md_path.relative_to(skills_dir).parts
+            ):
                 continue
             rel_md = md_path.relative_to(base_dir).as_posix()
             try:
@@ -549,7 +595,7 @@ def validate_harness(strict=False, base_dir=None):
     if (base_path / ".agents" / "agents").exists():
         errors.append(
             "Retired custom agents directory '.agents/agents' must not exist under Terukirdo Protocol v6.0 "
-            "(#1890 4x quota tax); migrate roles to '.agents/skills/terukirdo-roles/personas/'."
+            "(#1890 post-revert 86.8% Turn-1 KV cache & anti-abuse shield); migrate roles to '.agents/skills/terukirdo-roles/personas/'."
         )
 
     roles_skill_dir = base_path / ".agents" / "skills" / "terukirdo-roles"

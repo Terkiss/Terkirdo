@@ -14,6 +14,8 @@ from sync_harness import sync_harness  # noqa: E402
 from validate_harness import (  # noqa: E402
     AGY_CLI_EXTERNAL_MODELS,
     AGY_CLI_V1516_CATALOG_MODELS,
+    AGY_CLI_V1520_CATALOG_MODELS,
+    AGY_CLI_V1520_GEMINI_MODELS,
     EXPECTED_AGENT_MODELS,
     EXPECTED_AGENTS,
     FORBIDDEN_AGENT_TOOLS,
@@ -112,24 +114,24 @@ class TestCliV1516V58Alignment(unittest.TestCase):
                 if slug:
                     parsed_slugs.add(slug)
 
-        for gemini_slug in sorted(GEMINI_CLI_V1512_CATALOG_MODELS):
+        for gemini_slug in sorted(AGY_CLI_V1520_GEMINI_MODELS):
             self.assertIn(
                 gemini_slug,
                 res.stdout,
-                f"Expected Gemini slug '{gemini_slug}' missing from `agy models` output",
+                f"Expected active Gemini 4 slug '{gemini_slug}' missing from `agy models` output",
             )
 
-        for full_slug in sorted(AGY_CLI_V1516_CATALOG_MODELS):
+        for full_slug in sorted(AGY_CLI_V1520_CATALOG_MODELS):
             self.assertIn(
                 full_slug,
                 res.stdout,
-                f"Expected CLI v1.5.16 catalog slug '{full_slug}' missing from `agy models` output",
+                f"Expected active CLI v1.5.20 catalog slug '{full_slug}' missing from `agy models` output",
             )
 
         if parsed_slugs:
             self.assertTrue(
-                AGY_CLI_V1516_CATALOG_MODELS.issubset(parsed_slugs),
-                f"Catalog slugs missing in parsed output: {AGY_CLI_V1516_CATALOG_MODELS - parsed_slugs}",
+                AGY_CLI_V1520_CATALOG_MODELS.issubset(parsed_slugs),
+                f"Catalog slugs missing in parsed output: {AGY_CLI_V1520_CATALOG_MODELS - parsed_slugs}",
             )
 
     def test_run_workflow_unconditional_permanent_deny_in_hook(self):

@@ -39,7 +39,7 @@ def get_state_file(root: Path) -> Path:
 def get_git_status_porcelain(root: Path) -> list:
     try:
         out = subprocess.check_output(
-            ["git", "status", "--porcelain"],
+            ["git", "status", "--porcelain", "-uall"],
             cwd=root,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -133,13 +133,22 @@ def main() -> int:
         if len(parts) < 2:
             continue
         path_str = parts[1].strip()
-        p_lower = path_str.replace("\\", "/").lower()
+        if " -> " in path_str:
+            path_str = path_str.split(" -> ", 1)[1].strip()
+        path_str = path_str.strip('"')
+        p_norm = path_str.replace("\\", "/").strip("/")
+        p_lower = p_norm.lower()
 
-        if p_lower in [
-            ".agents/state/stop_gate_state.json",
-            ".terkirdo_pre_cache.md",
-            ".agents/skills/self-evolution/scripts/index/skills_meta.json",
-        ] or p_lower.startswith(".agents/state/legion_radio.db"):
+        if (
+            p_lower in {
+                ".agents/state/stop_gate_state.json",
+                ".agents/state/harness_manifest.json",
+                ".terkirdo_pre_cache.md",
+                ".agents/skills/self-evolution/scripts/index",
+            }
+            or p_lower.startswith(".agents/skills/self-evolution/scripts/index/")
+            or p_lower.startswith(".agents/state/legion_radio.db")
+        ):
             continue
 
         if p_lower in ["memory.md", "docs/terukirdo_trajectory.txt"]:

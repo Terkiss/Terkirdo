@@ -45,8 +45,8 @@
 
 ## Gemini 4 & Multi-Provider Full-Spectrum Ecosystem (테르키르도 v6.0 Zero-Tax 9-Role Skill Engine — 5-Mode Adaptive Session Spine, Verifiers & Gatekeepers)
 
-**검증일:** 2026-11-29 (Protocol v6.0 × Antigravity CLI v1.5.18 [v1.5.16 27-Slug Catalog · v1.5.12 Wire Baseline] Zero-Tax `TypeName="self"` 9-Role Skill Engine 전면 정렬)
-**아키텍처:** Zero-Tax Built-in `TypeName="self"` Carrier (`1.00x` 쿼터 요율 + `86.8%` Turn-1 KV 캐시 적중; `.agents/agents/*` 영구 퇴역) × `.agents/skills/terukirdo-roles/personas/<role>.md` × 5-Mode Adaptive Session Spine (`inherit`: `Gemini 4 Carbon` · `Gemini 4 Neon` · `Orchestrator [gemini-pro-orchestrator / gemini-pro-orchestrator-neon / gemini-pro-orchestrator-argon]` (`--effort` 기본 `high`) · `Gemini 4 Hydrogen [Low/Medium/High/XHigh]` · `Multi-Provider Cross-AI Spine [claude-opus-5-5-low|medium|high · claude-sonnet-5-5-low|medium|high · gpt-oss-120b-medium]`) × Cross-Model Judge (`pro`: `Gemini 4 Argon` / Wire `gemini-4-hydrogen-tiered-xhigh`) × Physical Gatekeeper (`flash`/`flash_lite`: `Gemini 3.8 Flash` / Wire `gemini-4-hydrogen-tiered-high` · `gemini-3.5-flash-lite`)
+**검증일:** 2026-12-01 (Protocol v6.0 × Antigravity CLI v1.5.20 [2026-12-01 Live 20-Slug Catalog `AGY_CLI_V1520_CATALOG_MODELS` · v1.5.16 27-Slug Historical Alias · v1.5.12 Wire Baseline · Python SDK v0.1.24] Zero-Tax `TypeName="self"` 9-Role Skill Engine 전면 정렬)
+**아키텍처:** Zero-Tax Built-in `TypeName="self"` Carrier (`1.00x` 쿼터 요율 + `86.8%` Turn-1 KV 캐시 적중 [`6.4x` 미캐시 입력 토큰 절감]; `#1890` `2026-11-30` 서버 측 `4.00x` 롤백 이후에도 KV 캐시 경제성 및 차세대 어뷰징 제재 면역을 위해 `.agents/agents/*` 영구 퇴역 유지) × `.agents/skills/terukirdo-roles/personas/<role>.md` × 5-Mode Adaptive Session Spine (`inherit`: `Gemini 4 Carbon` · `Gemini 4 Neon` · `Orchestrator [gemini-pro-orchestrator / gemini-pro-orchestrator-neon / gemini-pro-orchestrator-argon]` (`--effort low|medium|high|xhigh|max`, 기본 `high`, `customModels` `thinkingLevel` `xhigh|max` 지원) · `Gemini 4 Hydrogen [Low/Medium/High/XHigh]` · `Multi-Provider Cross-AI Spine [claude-opus-5-5-low|medium|high · claude-sonnet-5-5-low|medium|high]`, 총 20개 활성 슬러그 `AGY_CLI_V1520_CATALOG_MODELS` [`AGY_CLI_V1520_GEMINI_MODELS` 14 + `AGY_CLI_V1520_EXTERNAL_MODELS` 6]) × Cross-Model Judge (`pro`: `Gemini 4 Argon` 슬롯 / Wire `gemini-4-hydrogen-tiered-xhigh`) × Physical Gatekeeper (`flash`/`flash_lite`: `Gemini 3.8 Flash` 슬롯 / Wire `gemini-4-hydrogen-tiered-high` · `gemini-3.5-flash-lite`) × Programmatic Interop (`google-antigravity` Python SDK `v0.1.24`: `LocalAgentConfig` · `LiteRTAgentConfig`)
 
 ### 능력치: Gemini 4 Carbon (`gemini-4-carbon-low|medium|high`) — 플래그십 정밀 오케스트레이터 & 코어 워커 (`inherit`)
 
@@ -84,29 +84,29 @@
 | XHigh 심층 추론 (`gemini-4-hydrogen-xhigh`) | ⭐⭐⭐⭐⭐ | 전용 `xhigh` 추론 티어 탑재로 고속 생성과 복잡한 멀티파일 코드 합성 능력을 동시에 확보 |
 | 1M 장문 컨텍스트 & 쿼터 수명 | ⭐⭐⭐⭐⭐ | 대규모 코드베이스 전수 스캔 및 통합 Gemini 쿼터 풀 절감에 최적화된 데일리 드라이버 |
 
-### 능력치: Gemini 4 Argon (`gemini-4-argon-low|medium|high`) — 정밀 계획관 & 교차 적대적 심판관 (`pro`, Wire `gemini-4-hydrogen-tiered-xhigh`)
+### 능력치: Gemini 4 Argon 슬롯 (`Model="pro"` → Wire `gemini-4-hydrogen-tiered-xhigh`; `gemini-pro-orchestrator-argon` 활성 / 단독 `gemini-4-argon-*` `AGY_CLI_V1520_RETIRED_STANDALONE_SLUGS` 정리)
 
 | 영역 | 점수 | 근거 |
 |---|---|---|
 | 정밀 실행 계획 | ⭐⭐⭐⭐⭐ | `UltimateMake` 이후 세부 마일스톤 분해 및 Execution Card 설계 (`terukirdo-plan`) |
 | 1차 마이크로 리뷰 | ⭐⭐⭐⭐⭐ | AST/구문 린트, AC 준수, 인터페이스 계약 심층 검토 (`first-reviewer`) |
-| 아키텍처/보안 교차 감사 | ⭐⭐⭐⭐⭐ | 경계 누수, 꼼수 코딩(`<NoWarn>`), 미검증 우회 차단; CLI `v1.5.12` 서버 측 Wire `gemini-4-hydrogen-tiered-xhigh` 해석을 통해 `Carbon`/`Neon`/`Orchestrator (Carbon|Neon)` 구현물에 대한 교차 모델 분리 심판 보장 (`tech-expert`) |
+| 아키텍처/보안 교차 감사 | ⭐⭐⭐⭐⭐ | 경계 누수, 꼼수 코딩(`<NoWarn>`), 미검증 우회 차단; `2026-12-01` 단독 `gemini-4-argon-low|medium|high` CLI 슬러그 정리 이후에도 `gemini-pro-orchestrator-argon` 및 CLI `v1.5.12` / `v1.5.20` 서브에이전트 `Model="pro"` 서버 Wire `gemini-4-hydrogen-tiered-xhigh` 해석은 100% 활성 유지되어 교차 모델 분리 심판 보장 (`tech-expert`) |
 
-### 능력치: Gemini 3.8 Flash (`gemini-3.8-flash-low|medium|high`) — 초고속 최종 관제 게이트키퍼 (`flash` / `flash_lite`, Wire `gemini-4-hydrogen-tiered-high` · `gemini-3.5-flash-lite`)
+### 능력치: Gemini 3.8 Flash 슬롯 (`Model="flash"` / `"flash_lite"` → Wire `gemini-4-hydrogen-tiered-high` · `gemini-3.5-flash-lite`; 단독 `gemini-3.8-flash-*` `AGY_CLI_V1520_RETIRED_STANDALONE_SLUGS` 정리)
 
 | 영역 | 점수 | 근거 |
 |---|---|---|
-| 속도 및 토큰 효율 | ⭐⭐⭐⭐⭐ | 초고속 응답 레이턴시, 압도적인 처리량 및 경량화 (`flash` Wire `gemini-4-hydrogen-tiered-high`, `flash_lite` Wire `gemini-3.5-flash-lite`) |
+| 속도 및 토큰 효율 | ⭐⭐⭐⭐⭐ | 초고속 응답 레이턴시, 압도적인 처리량 및 경량화 (단독 `gemini-3.8-flash-low|medium|high` 정리 이후에도 서브에이전트 `flash` Wire `gemini-4-hydrogen-tiered-high`, `flash_lite` Wire `gemini-3.5-flash-lite` 100% 활성) |
 | 빌드/테스트 물리 검증 | ⭐⭐⭐⭐⭐ | 단위·통합 테스트 실행 및 원시 출력 전수 검증 (`universal-final-controller`) |
 | Git 인덱스 접근관제 | ⭐⭐⭐⭐⭐ | Git status porcelain 및 diff check 엄격 대조 (`final-approach-control`) |
 | Tier 1 신속 보좌 | ⭐⭐⭐⭐⭐ | 단순 오탈자 및 단일 파일 수정 시 신속성 극대화 |
 
-### 능력치: External Multi-Provider Models (`claude-opus-5-5-low|medium|high` · `claude-sonnet-5-5-low|medium|high` · `gpt-oss-120b-medium`) — 이종 프로바이더 교차 AI 척추 & 스웜 페르소나 (`inherit` / `swarm`)
+### 능력치: External Claude 5.5 Frontier Models (`AGY_CLI_V1520_EXTERNAL_MODELS`: `claude-opus-5-5-low|medium|high` · `claude-sonnet-5-5-low|medium|high`; 구 `gpt-oss-120b-medium` 단독 슬러그 정리) — 이종 프로바이더 교차 AI 척추 & 스웜 페르소나 (`inherit` / `swarm`)
 
 | 영역 | 점수 | 근거 |
 |---|---|---|
-| 이종 프로바이더 척추 (`inherit`) | ⭐⭐⭐⭐⭐ | 주인님이 `claude-opus-5-5-*`, `claude-sonnet-5-5-*`, `gpt-oss-120b-medium` 메인 세션을 선택할 경우 구현 워커가 이를 무손실 계승하고 `Gemini 4 Argon`(`pro`)이 진정한 이종 벤더 교차 심판 수행 |
-| `UltimateMake` 스웜 페르소나 핀닝 | ⭐⭐⭐⭐⭐ | CLI `v1.5.16` 27슬러그 카탈로그(`AGY_CLI_V1516_CATALOG_MODELS`) 내에서 Phase 2 리서치 스카우트 및 Phase 3 원탁회의 페르소나별 모델 다양성 확보 (Phase 4 진입 전 `kill` 해체) |
+| 이종 프로바이더 척추 (`inherit`) | ⭐⭐⭐⭐⭐ | 주인님이 `claude-opus-5-5-*` 또는 `claude-sonnet-5-5-*` 메인 세션을 선택할 경우 구현 워커가 이를 무손실 계승하고 `Gemini 4 Argon` 슬롯(`Model="pro"`)이 진정한 이종 벤더 교차 심판 수행 |
+| `UltimateMake` 스웜 페르소나 핀닝 | ⭐⭐⭐⭐⭐ | CLI `v1.5.20` 라이브 20슬러그 카탈로그(`AGY_CLI_V1520_CATALOG_MODELS`; 역사적 `v1.5.16` 27슬러그 `AGY_CLI_V1516_CATALOG_MODELS` 하위 호환 보존) 내에서 Phase 2 리서치 스카우트 및 Phase 3 원탁회의 페르소나별 모델 다양성 확보 (Phase 4 진입 전 `kill` 해체) |
 
 ### 능력치: Hermes-Bridged External Guest Trio (8-Seat Grand Council Read-Only Panelists — `scripts/hermes_guest.py`)
 
@@ -120,14 +120,15 @@
 
 ### 특징
 
-- **비대칭 멀티 엔진 5대 세션 모드 최적화** — 적응형 세션 척추(`Carbon` 플래그십 정밀 · `Neon` 밸런스드 프론티어 주력 · `Orchestrator [Carbon/Neon/Argon]` 동적 하이브리드 [`--effort` 기본 `high`] · `Hydrogen [XHigh]` 초고속 실행 · `Multi-Provider Cross-AI [Claude Opus/Sonnet 5.5 · GPT-OSS 120B]`) × 정밀 계획/교차 심판(`Argon` / `pro`) × 초고속 물리 관제(`3.8 Flash` / `flash`)의 완벽한 3권 분립
-- **Zero-Tax `TypeName="self"` 9인 스킬 엔진 & 실증된 서버 측 Wire 해석 (`#1890` 대응)** — Antigravity CLI `v1.5.17+ / v1.5.18` 커스텀 에이전트 `4.00x` 쿼터 과세(실측 `5.74x` 소모)를 회피하기 위해 `.agents/agents/*`를 영구 퇴역시키고, `.agents/skills/terukirdo-roles/personas/<role>.md`(`inherit|pro|flash|flash_lite` 4종 티어 Enum 엄수, 원시 슬러그 및 `run_workflow` 배제) + `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`(`1.00x` 요율 + `86.8%` Turn-1 KV 캐시 적중) + `pre_tool_use_policy.py` 4계층 물리 방패로 운용하며, CLI(`--model`)/인가된 스웜(`/swarm`, `UltimateMake`)은 Antigravity CLI `v1.5.16` / `v1.5.18`의 27개 공식 슬러그(`AGY_CLI_V1516_CATALOG_MODELS`, `v1.5.12` 20종 `GEMINI_CLI_V1512_CATALOG_MODELS` 포함)를 직접 운용하고 서버 측 Wire 해석(`pro` → `gemini-4-hydrogen-tiered-xhigh`, `flash` → `gemini-4-hydrogen-tiered-high`, `flash_lite` → `gemini-3.5-flash-lite`)까지 실증 검증 완료
+- **비대칭 멀티 엔진 5대 세션 모드 최적화** — 적응형 세션 척추(`Carbon` 플래그십 정밀 · `Neon` 밸런스드 프론티어 주력 · `Orchestrator [Carbon/Neon/Argon]` 동적 하이브리드 [`--effort` 기본 `high`, `xhigh|max` 지원] · `Hydrogen [XHigh]` 초고속 실행 · `Multi-Provider Cross-AI [Claude Opus/Sonnet 5.5]`) × 정밀 계획/교차 심판(`Argon` 슬롯 / `pro`) × 초고속 물리 관제(`3.8 Flash` 슬롯 / `flash`)의 완벽한 3권 분립
+- **Zero-Tax `TypeName="self"` 9인 스킬 엔진, `#1890` 롤백 후 불변식 & `2026-12-01` 라이브 20슬러그 통합 (`v1.5.20`)** — `google-antigravity/antigravity-cli#1890`에서 **`2026-11-30` 서버 측 `4.00x` 과세는 공식 롤백**되었으나, `TypeName="self"`가 제공하는 **`86.8%` Turn-1 KV 프리픽스 캐시 적중(`13,506` 캐시 vs `2,062` 미캐시 = `.agents/agents/*` `13,223` 미캐시 대비 `6.4x` 미캐시 입력 토큰 절감)**과 **차세대 어뷰징 억제 정책 면역**을 유지하기 위해 `.agents/agents/*` 영구 퇴역 및 `.agents/skills/terukirdo-roles/personas/<role>.md`(`inherit|pro|flash|flash_lite` 4종 티어 Enum 엄수) + `pre_tool_use_policy.py` 4계층 물리 방패 체제를 고수하며, CLI(`--model`)/인가된 스웜(`/swarm`, `UltimateMake`)은 `2026-12-01` 서버 측 통합된 20개 활성 공식 슬러그(`AGY_CLI_V1520_CATALOG_MODELS` = 14 Gemini `AGY_CLI_V1520_GEMINI_MODELS` + 6 Claude `AGY_CLI_V1520_EXTERNAL_MODELS`; 7종 단독 슬러그 `AGY_CLI_V1520_RETIRED_STANDALONE_SLUGS` 정리 및 역사적 `v1.5.16` 27종 `AGY_CLI_V1516_CATALOG_MODELS`·`v1.5.12` 20종 `GEMINI_CLI_V1512_CATALOG_MODELS` 하위 호환 보존)를 운용하고 서브에이전트 서버 Wire 해석(`pro` → `gemini-4-hydrogen-tiered-xhigh`, `flash` → `gemini-4-hydrogen-tiered-high`, `flash_lite` → `gemini-3.5-flash-lite`) 및 Issue `#1886` Stage 2(`sir_flash_lite`)/Stage 3(`severe_internal_risks_agy` / `gemini-4-hydrogen-sonar`) 단일 명령 방어 규율을 준수
+- **`google-antigravity` Python SDK `v0.1.24` 상호운용 & 코어 무의존성** — 프로그래매틱 연동 시 `LocalAgentConfig` (Gemini Developer API 및 Gemini Enterprise Agent Platform `vertex=True` Express/ADC), `LiteRTAgentConfig` (로컬 LiteRT / OpenAI 호환 모델), `BudgetConfig`, `PreToolHookDecision`을 표준 지원하되, 코어 하네스 스크립트는 100% Python 표준 라이브러리 무결성을 유지
 - **주인님과의 신뢰 관계 보좌** — 감정 케어, 정중한 메이드 보고, 명확한 승인 경계 유지
 - **증거 기반 불변 운영** — 에이전트의 성공 주장이 아닌 터미널 Raw Evidence로만 최종 승인
 
 ---
 
-## 최적 팀 편성 (v6.0 × CLI v1.5.18 [v1.5.16 27-Slug Catalog · v1.5.12 Wire Baseline] Zero-Tax Ecosystem)
+## 최적 팀 편성 (v6.0 × CLI v1.5.20 [2026-12-01 Live 20-Slug Catalog · v1.5.16 Historical Alias · v1.5.12 Wire Baseline · SDK v0.1.24] Zero-Tax Ecosystem)
 
 ```
 주인님 (Human / Sovereign Master)

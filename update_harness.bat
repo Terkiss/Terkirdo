@@ -2,14 +2,17 @@
 setlocal EnableDelayedExpansion
 
 :: ============================================================================
-:: Terukirdo v6.0 Harness Updater (Deterministic Mirror & Legacy Purger)
-:: - Synchronizes core harness directories (.agents, agents, scripts/harness,
-::   scripts/self-evolution, tests/harness, docs/harness, docs/archive,
-::   docs/v2_specs, reference) from the master template.
-:: - Purges deleted/moved template files (.agents/agents) and stale root protocols (v5.2~v5.8)
-::   that still linger in older target projects.
-:: - Preserves target project's .git, source code, README.md, MEMORY.md,
-::   docs/specs, docs/Terukirdo_Trajectory.txt, and .agents/state.
+:: Terukirdo v6.0 Harness Updater (Manifest-Tracked Differential SDK Synchronizer)
+:: - Mirrors internal harness kernel directories (.agents/hooks, agents,
+::   scripts/harness, scripts/self-evolution, tests/harness, docs/harness,
+::   docs/v2_specs, reference) and applies SHA-256 delta updates across
+::   shared namespaces (.agents/skills, .agents/rules, .agents/schemas,
+::   docs/archive) tracked in .agents/state/harness_manifest.json.
+:: - Purges unmodified retired template files and pre-manifest legacy artifacts
+::   (.agents/agents, stale root protocols v5.2~v5.8) safely.
+:: - Preserves downstream custom skills, custom rules, custom .agents/* subdirs,
+::   custom hooks.json policy keys, AGENTS.md PROJECT-CUSTOM blocks, .git,
+::   project source code, README.md, MEMORY.md, docs/specs, and .agents/state.
 :: ============================================================================
 
 set "SOURCE=D:\Project\codex-flutter\newAntigravity"
@@ -37,7 +40,7 @@ if not "!CLI_TARGET!"=="" (
 )
 
 echo ============================================================================
-echo  [Terukirdo v6.0] Harness Updater (Mirror ^& Purge Engine)
+echo  [Terukirdo v6.0] Harness Updater (Manifest-Tracked Differential SDK Sync)
 echo ============================================================================
 
 if not exist "%SOURCE%\scripts\harness\sync_harness.py" (
@@ -78,8 +81,9 @@ if not exist "%TARGET%" (
 echo.
 echo  * Source Template : "%SOURCE%"
 echo  * Target Project  : "%TARGET%"
-echo  * Sync Mode       : Mirror ^& Purge (deletes obsolete template files)
-echo  * Preserved       : .git, README.md, MEMORY.md, docs/specs, .agents/state
+echo  * Sync Mode       : Manifest-Tracked Differential SDK Sync (SHA-256 delta)
+echo  * Preserved       : Custom skills/rules/.agents subdirs, hooks.json custom keys,
+echo                      AGENTS.md PROJECT-CUSTOM, .git, sources, README/MEMORY/specs
 echo.
 
 python -X utf8 "%SOURCE%\scripts\harness\sync_harness.py" --source "%SOURCE%" --target "%TARGET%"
@@ -92,7 +96,7 @@ if !ERRORLEVEL! NEQ 0 (
 
 echo.
 echo ============================================================================
-echo  [SUCCESS] Terukirdo v6.0 harness synchronized, purged, and verified!
+echo  [SUCCESS] Terukirdo v6.0 harness differentially synchronized and verified!
 echo  Note: Restart any running 'agy' CLI session in the target project.
 echo ============================================================================
 if "!NO_PAUSE!"=="0" pause
