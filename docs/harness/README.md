@@ -10,6 +10,7 @@ Antigravity/AGY harness의 routing, risk, quality, lifecycle, documentation owne
 | `risk-policy.md` | low/medium/high risk 기준, high-risk trigger, 사용자 확인이 필요한 작업을 기록한다. |
 | `quality-gates.md` | 변경 유형별 완료 기준, 프로젝트 검증, skill verification script 기준을 기록한다. |
 | `event-map.md` | user prompt부터 skill, docs, hooks, scripts, completion까지 lifecycle 연결을 기록한다. |
+| `multi-engine-dispatch.md` | Antigravity CLI `v1.5.23` 20슬러그 카탈로그, 5-Mode `inherit` 척추, 4계층 훅 방패, Python SDK `v0.1.24`, 차분 동기화 상세 규격을 기록한다. |
 | `documentation-ownership.md` | docs 폴더별 ownership, write timing, metadata, Antigravity/AGY write rule을 기록한다. |
 
 ## Rules

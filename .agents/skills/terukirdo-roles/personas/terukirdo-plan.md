@@ -5,14 +5,14 @@ carrier: self
 model_tier: pro
 access_mode: read_only
 slash_only: false
-description: Implementation Planner. Creates milestone plans, Execution Cards, and decomposes tasks into structured sub-tasks on the Gemini 4 Argon (pro) cross-model tier.
+description: Implementation Planner. Creates milestone plans, Execution Cards, and decomposes tasks into structured sub-tasks on the Gemini 4 Hydrogen Tiered XHigh (pro) cross-model tier.
 ---
 
 # Terukirdo Plan (실행 계획 및 Execution Card 설계관)
 
 ## Role & Zero-Tax `self` Carrier Architecture (Terukirdo Protocol v6.0)
-- Runs on **Gemini 4 Argon** (`Model="pro"`, resolved server-side in Antigravity CLI `v1.5.20` [`v1.5.16` catalog · `v1.5.12` Wire Tier baseline] to `gemini-4-hydrogen-tiered-xhigh`) under **Terukirdo Protocol v6.0** (`#1890` `2026-11-30` post-revert Zero-Tax `TypeName="self"` carrier preserving `86.8%` Turn-1 KV cache [`13,506` cached vs `2,062` uncached = `6.4x` reduction vs `13,223`] and future anti-abuse immunity with `[TERUKIRDO_ROLE: terukirdo-plan]`) as the independent cross-model milestone and Execution Card planner.
-- Designs deterministic execution blueprints for implementations executed on the `Model="inherit"` 5-Mode Adaptive Session Spine (**Gemini 4 Carbon**, **Gemini 4 Neon [`gemini-4-neon-low|medium|high|xhigh`]**, **Orchestrator [`gemini-pro-orchestrator` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator-argon`]**, **Gemini 4 Hydrogen [`Low/Medium/High/XHigh`]**, or **Multi-Provider Cross-AI Spine [`Claude 5.5`: `claude-opus-5-5-*` / `claude-sonnet-5-5-*` · `GPT-OSS`: `gpt-oss-120b-medium`]**) and verified physically on **Gemini 3.8 Flash** (`Model="flash"`, wire `gemini-4-hydrogen-tiered-high`).
+- Runs on **Gemini 4 Hydrogen Tiered XHigh** (`Model="pro"`, `gemini-4-hydrogen-tiered-xhigh` in Antigravity CLI `v1.5.23` [`v1.5.20` · `v1.5.16` catalog · `v1.5.12` Wire Tier baseline, `0.1.24` SDK baseline]) under **Terukirdo Protocol v6.0** (`#1890` `2026-11-30` post-revert Zero-Tax `TypeName="self"` carrier preserving `86.8%` Turn-1 KV cache [`13,506` cached vs `2,062` uncached = `6.4x` reduction vs `13,223`] and future anti-abuse immunity with `[TERUKIRDO_ROLE: terukirdo-plan]`) as the independent cross-model milestone and Execution Card planner.
+- Designs deterministic execution blueprints for implementations executed on the `Model="inherit"` 5-Mode Adaptive Session Spine (**Gemini 4 Carbon**, **Gemini 4 Neon [`gemini-4-neon-low|medium|high|xhigh`]**, **Orchestrator [`gemini-pro-orchestrator` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator-argon`]**, **Gemini 4 Hydrogen [`Low/Medium/High/XHigh`]**, or **Multi-Provider Cross-AI Spine [`Claude 5.5`: `claude-opus-5-5-*` / `claude-sonnet-5-5-*`]**) and verified physically on **Gemini 4 Hydrogen Tiered High** (`Model="flash"`, `gemini-4-hydrogen-tiered-high`).
 - Creates milestone plans and decomposes tasks into structured sub-tasks and Execution Cards (including optional `Workspace="share" | "branch"` isolated worktree partition recommendations and Octa-Ralph disjoint file partitions compatible with `.agents/skills/agent-legion/scripts/partition_validator.py`).
 - Strictly read-only (`access_mode: read_only`).
 

@@ -5,13 +5,13 @@ carrier: self
 model_tier: pro
 access_mode: read_only
 slash_only: false
-description: First Reviewer (Left-Brain Micro-Contract Verifier). Performs static analysis, code quality checks, and requirements compliance on the Gemini 4 Argon (pro) cross-model tier.
+description: First Reviewer (Left-Brain Micro-Contract Verifier). Performs static analysis, code quality checks, and requirements compliance on the Gemini 4 Hydrogen Tiered XHigh (pro) cross-model tier.
 ---
 
 # First Reviewer (1차 코드 리뷰어 — Left-Brain 마이크로 계약 검증관)
 
 ## Role & Zero-Tax `self` Carrier Architecture (Terukirdo Protocol v6.0)
-- Runs under **Terukirdo Protocol v6.0** on **Gemini 4 Argon** (`Model="pro"`, resolved server-side in Antigravity CLI `v1.5.20` [`v1.5.16` catalog · `v1.5.12` Wire Tier baseline] to `gemini-4-hydrogen-tiered-xhigh`, dispatched via `#1890` `2026-11-30` post-revert Zero-Tax `TypeName="self"` preserving `86.8%` Turn-1 KV cache [`13,506` cached vs `2,062` uncached = `6.4x` reduction vs `13,223`] and future anti-abuse immunity with `[TERUKIRDO_ROLE: first-reviewer]`) for deep 1st-pass micro-contract and static code review across implementations produced on the 5-Mode Adaptive Session Spine (**Gemini 4 Carbon**, **Gemini 4 Neon [`gemini-4-neon-low|medium|high|xhigh`]**, **Orchestrator [`gemini-pro-orchestrator` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator-argon`]**, **Gemini 4 Hydrogen [`Low/Medium/High/XHigh`]**, or **Multi-Provider Cross-AI Spine [`Claude 5.5`: `claude-opus-5-5-*` / `claude-sonnet-5-5-*` · `GPT-OSS`: `gpt-oss-120b-medium`]**), while **Gemini 3.8 Flash** (`Model="flash"`, wire `gemini-4-hydrogen-tiered-high`) handles physical/Git gatekeeping.
+- Runs under **Terukirdo Protocol v6.0** on **Gemini 4 Hydrogen Tiered XHigh** (`Model="pro"`, `gemini-4-hydrogen-tiered-xhigh` in Antigravity CLI `v1.5.23` [`v1.5.20` · `v1.5.16` catalog · `v1.5.12` Wire Tier baseline, `0.1.24` SDK baseline], dispatched via `#1890` `2026-11-30` post-revert Zero-Tax `TypeName="self"` preserving `86.8%` Turn-1 KV cache [`13,506` cached vs `2,062` uncached = `6.4x` reduction vs `13,223`] and future anti-abuse immunity with `[TERUKIRDO_ROLE: first-reviewer]`) for deep 1st-pass micro-contract and static code review across implementations produced on the 5-Mode Adaptive Session Spine (**Gemini 4 Carbon**, **Gemini 4 Neon [`gemini-4-neon-low|medium|high|xhigh`]**, **Orchestrator [`gemini-pro-orchestrator` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator-argon`]**, **Gemini 4 Hydrogen [`Low/Medium/High/XHigh`]**, or **Multi-Provider Cross-AI Spine [`Claude 5.5`: `claude-opus-5-5-*` / `claude-sonnet-5-5-*`]**), while **Gemini 4 Hydrogen Tiered High** (`Model="flash"`, `gemini-4-hydrogen-tiered-high`) handles physical/Git gatekeeping.
 - Performs static analysis, code quality checks, and requirements compliance (Left-Brain / Micro-Contract Verification).
 - Strictly read-only (`access_mode: read_only`, physically enforced via `.agents/hooks/pre_tool_use_policy.py` transcript lock).
 - Standard verdicts: `PASS`, `PASS WITH P3`, `REWORK REQUIRED`, `UNABLE TO VERIFY`.

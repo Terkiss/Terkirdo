@@ -1,12 +1,12 @@
 ---
 name: ultimate-make
 description: >-
-  Master Planning Harness and Spec-Freeze Entry Point for Terukirdo v6.0. Ingests raw product ideas and executes a 3-Pillar Triangulation Engine powered by Antigravity CLI v1.5.20 (v1.5.16 Native swarm & v1.5.12 Wire baseline): (1) Socratic Master-Maid Dialogue & Roster Mode Selection, (2) Parallel Research Scouts on the Swarm Board (up to 1-hour deep research), and (3) 5-Persona Adversarial Conference on the Swarm Board (with mandatory pre-Phase-4 kill teardown and Zero-Tax invoke_subagent TypeName="self" fallback). After deterministic Python validation (validate_spec_lock.py), produces the final Frozen Spec Report for Master's review and approval. Never starts Ralph Loop implementation without Master's explicit permission.
+  Master Planning Harness and Spec-Freeze Entry Point for Terukirdo v6.0. Ingests raw product ideas and executes a 3-Pillar Triangulation Engine powered by Antigravity CLI v1.5.23 / v1.5.20 (v1.5.16 Native swarm & v1.5.12 Wire baseline): (1) Socratic Master-Maid Dialogue & Roster Mode Selection, (2) Parallel Research Scouts on the Swarm Board (up to 1-hour deep research), and (3) 5-Persona Adversarial Conference on the Swarm Board (with mandatory pre-Phase-4 kill teardown and Zero-Tax invoke_subagent TypeName="self" fallback). After deterministic Python validation (validate_spec_lock.py), produces the final Frozen Spec Report for Master's review and approval. Never starts Ralph Loop implementation without Master's explicit permission.
 ---
 
-# UltimateMake (마스터 기획 하네스 — Terukirdo v6.0 × CLI v1.5.20 Native Swarm & Zero-Tax Engine)
+# UltimateMake (마스터 기획 하네스 — Terukirdo v6.0 × CLI v1.5.23 / v1.5.20 Native Swarm & Zero-Tax Engine)
 
-**UltimateMake**는 주인님의 모호한 아이디어를 **"3각 지능 검증(Triangular Verification)"**과 **Antigravity CLI `v1.5.20` (라이브 20슬러그 `AGY_CLI_V1520_CATALOG_MODELS` · `v1.5.16` 27슬러그 이력 · `v1.5.12` Wire Tier 베이스라인 호환, `--effort xhigh|max` 심층 추론, `v1.5.19` Quiet 세션 자동 재개, 종료 후 `agy conversations compact` 스토리지 압축 지원) 네이티브 `swarm` 공용 보드 엔진**을 통해 **모호성 0%의 불변 기획서(Frozen Spec)**로 승화시키는 테르키르도 v6.0(`Terukirdo_Protocol_v6.0.md`)의 최상위 기획 하네스 진입점이다.
+**UltimateMake**는 주인님의 모호한 아이디어를 **"3각 지능 검증(Triangular Verification)"**과 **Antigravity CLI `v1.5.23` (`v1.5.20` 라이브 20슬러그 `AGY_CLI_V1523_CATALOG_MODELS == AGY_CLI_V1520_CATALOG_MODELS` · `v1.5.16` 27슬러그 이력 · `v1.5.12` Wire Tier 베이스라인 호환, `--effort xhigh|max` 심층 추론, `v1.5.21` Swarm `read_board` 10 KB 커서 수정, `v1.5.22` `agy usage` 및 `rootConversationId` 격리, `v1.5.19` Quiet 세션 자동 재개, 종료 후 `agy conversations compact` 스토리지 압축 지원) 네이티브 `swarm` 공용 보드 엔진**을 통해 **모호성 0%의 불변 기획서(Frozen Spec)**로 승화시키는 테르키르도 v6.0(`Terukirdo_Protocol_v6.0.md`)의 최상위 기획 하네스 진입점이다.
 
 > 👑 **Master's Prime Directives (주인님 2대 특명)**:
 > 1. **상류 정보 무결성의 원칙**: 초기 정보의 품질이 구현보다 훨씬 중요하다. Phase 2의 초심층 웹 탐색은 **최대 1시간까지 전면 허용**한다.
@@ -34,7 +34,7 @@ description: >-
 
 ## 🧭 UltimateMake 6-Phase Execution Workflow (`update_steps` 실시간 추적)
 
-`UltimateMake` 세션 시작 시 CLI `v1.5.16`의 `update_steps` 도구로 6단계 체크리스트를 등록하고 단계 전이마다 실시간 갱신한다. (`pre_tool_use_policy.py`는 주인님의 `USER_INPUT` 트리거 + `.agents/skills/ultimate-make/SKILL.md` 로드 이중 앵커가 성립된 세션에서만 `swarm` 호출을 허용한다.)
+`UltimateMake` 세션 시작 시 CLI `v1.5.23` (`v1.5.20` · `v1.5.16`)의 `update_steps` 도구로 6단계 체크리스트를 등록하고 단계 전이마다 실시간 갱신한다. (`pre_tool_use_policy.py`는 주인님의 `USER_INPUT` 트리거 + `.agents/skills/ultimate-make/SKILL.md` 로드 이중 앵커가 성립된 세션에서만 `swarm` 호출을 허용한다.)
 
 ```
 [Phase 1: Intent Ingestion, Socratic Grilling & Roster Selection] (0 workers)
@@ -63,7 +63,7 @@ description: >-
 5. **Security & Governance**: 인증, 권한, 토큰, 감사 규격은?
 6. **Swarm Model Roster Mode 선택**:
    - **Mode 1 — Session-Model Uniform Swarm**: 주인님의 현재 세션 모델을 스카우트·페르소나 전체에 균일 적용.
-   - **Mode 2 — Multi-Model Pinned Swarm (Live 20-Slug Catalog)**: CLI `v1.5.20` 활성 20슬러그 `AGY_CLI_V1520_CATALOG_MODELS`(**Gemini 4 Neon** `gemini-4-neon-xhigh`, `gemini-4-carbon-high`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-argon`, `gemini-4-hydrogen-high`, `gemini-4-hydrogen-low`, `claude-opus-5-5-high`, `claude-sonnet-5-5-high` 등; `2026-12-01` 서버 측 `agy models` 정비로 단독 `gemini-4-argon-*`, `gemini-3.8-flash-*`, `gpt-oss-120b-medium` 슬러그는 라이브 카탈로그에서 퇴역되었으나 `gemini-pro-orchestrator-argon` 및 서브에이전트 `Model="pro"` / `Model="flash"` Wire Tier는 그대로 활성 유지되며 커스텀 모델 `--effort xhigh|max` 지원; `v1.5.16` 이력 상수 호환)를 페르소나별로 핀닝하여 이종 모델 다양성 극대화.
+   - **Mode 2 — Multi-Model Pinned Swarm (Live 20-Slug Catalog)**: CLI `v1.5.23` / `v1.5.20` 활성 20슬러그 `AGY_CLI_V1523_CATALOG_MODELS == AGY_CLI_V1520_CATALOG_MODELS`(**Gemini 4 Neon** `gemini-4-neon-xhigh`, `gemini-4-carbon-high`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-argon`, `gemini-4-hydrogen-high`, `gemini-4-hydrogen-low`, `claude-opus-5-5-high`, `claude-sonnet-5-5-high` 등; 서버 측 `agy models` 정비로 단독 `gemini-4-argon-*`, `gemini-3.8-flash-*`, `gpt-oss-120b-medium` 슬러그는 라이브 카탈로그에서 퇴역되었으나 `gemini-pro-orchestrator-argon` 및 서브에이전트 `Model="pro"` [`Gemini 4 Hydrogen Tiered XHigh` / `gemini-4-hydrogen-tiered-xhigh`] · `Model="flash"` [`Gemini 4 Hydrogen Tiered High` / `gemini-4-hydrogen-tiered-high`] Wire Tier는 그대로 활성 유지되며 커스텀 모델 `--effort xhigh|max` 지원; `v1.5.16` 이력 상수 호환)를 페르소나별로 핀닝하여 이종 모델 다양성 극대화.
    - **Mode 2B — 8-Seat Grand Council (5 Native Personas + 3 Hydrogen-Bridged Hermes Guest AIs)**: 5인 네이티브 페르소나에 더해 `python -X utf8 scripts/hermes_guest.py --preflight --seats deepseek qwen gpt` 사전 점검(Pre-Flight)을 먼저 실행하여 `ready`로 통과한 좌석에 한해 `gemini-4-hydrogen-low` 브리지 워커(`guest-deepseek` [`deepseek-v4.1-flash`], `guest-qwen` [`qwen4-max`], `guest-gpt` [`gpt-6-sol`])를 투입하고 `python -X utf8 scripts/hermes_guest.py --seat <deepseek|qwen|gpt> --session um-<slug>-<seat> --prompt-file <file>`로 외부 게스트 프론티어 모델의 적대적 관점을 수합 (`quota_exceeded`/`unavailable` 좌석은 스폰 없이 자동 퇴출하고 1줄로 주인님께 보고).
    - **Mode 3 — Zero-Tax `invoke_subagent(TypeName="self")` Fallback**: 주인님이 저쿼터 실행을 요청할 경우 `swarm` 대신 내장 `1.00x` 캐리어 `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Role="...", Prompt=...)`(`#1890` `2026-11-30` 서버 측 `4.00x` 철회 이후에도 `86.8%` Turn-1 KV 캐시 공유·`6.4x` 미캐시 입력 절감 및 향후 안티어뷰징 면역을 보장, `v1.5.19` Quiet 서브에이전트 자동 재개 지원, 예: `[TERUKIRDO_ROLE: tech-expert]` + `Model="pro"` + `.agents/skills/terukirdo-roles/personas/tech-expert.md`)와 `send_message` 핸들 재사용으로 경량 수행 (대형 기획 세션 종료 후 유휴 궤적은 `agy conversations compact`로 압축 가능).
 
@@ -113,5 +113,5 @@ description: >-
 
 ### ⚡ Phase 6: Ralph Loop / Agent Legion 이관 (Zero-Tax Execution Hand-Off)
 주인님의 명시적 승인(`승인`, `진행해`, `시작해`)이 떨어진 순간 비로소 구현 단계로 이관한다:
-- **단일/일반 범위**: 표준 Zero-Tax `Ralph Loop`(`TypeName="self"` + `.agents/skills/terukirdo-roles/personas/agy-worker.md` [`Model="inherit"`, `[TERUKIRDO_ROLE: agy-worker]`] 구현 → Gemini 4 Argon [`Model="pro"`, `first-reviewer`/`tech-expert`] 교차 리뷰 → Gemini 3.8 Flash [`Model="flash"`, `universal-final-controller`/`final-approach-control`] 물리 검증, 기존 `tests/**` 임의 수정·약화 금지)로 Execution Card를 넘겨 무결점 구현에 착수한다.
+- **단일/일반 범위**: 표준 Zero-Tax `Ralph Loop`(`TypeName="self"` + `.agents/skills/terukirdo-roles/personas/agy-worker.md` [`Model="inherit"`, `[TERUKIRDO_ROLE: agy-worker]`] 구현 → Gemini 4 Hydrogen Tiered XHigh [`Model="pro"`, `gemini-4-hydrogen-tiered-xhigh`, `first-reviewer`/`tech-expert`] 교차 리뷰 → Gemini 4 Hydrogen Tiered High [`Model="flash"`, `gemini-4-hydrogen-tiered-high`, `universal-final-controller`/`final-approach-control`] 물리 검증, 기존 `tests/**` 임의 수정·약화 금지)로 Execution Card를 넘겨 무결점 구현에 착수한다.
 - **다중 비충돌 모듈 대규모 스펙**: 주인님이 `/agent-legion` 슬래시 명령을 명시적으로 발동·승인할 경우, **Zero-Tax Octa-Ralph(`TypeName="self"`, `[TERUKIRDO_ROLE: legion-commander]` → Wave당 최대 8분대 병렬 `MAX_CONCURRENT_RALPH = 8`) + `.agents/skills/agent-legion/scripts/legion_radio.py` 공용 무전망**으로 배타적 파티션(`allowed_files`) 및 공유 인터페이스를 시딩하여 병렬 이관할 수 있다.

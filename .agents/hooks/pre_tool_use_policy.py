@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import base64
 import sys
 import re
 import json
@@ -6,7 +7,16 @@ import shlex
 import os
 import subprocess
 from pathlib import Path
-from common import load_input, respond_json, log_stderr, normalize_path, find_repo_root, check_secret_in_content
+from common import (
+    load_input,
+    respond_json,
+    log_stderr,
+    normalize_path,
+    find_repo_root,
+    check_secret_in_content,
+    unwrap_customization_dir,
+    resolve_repo_root,
+)
 
 FILE_WRITE_TOOLS = {
     "write_file",
@@ -19,7 +29,7 @@ FILE_WRITE_TOOLS = {
 
 # Absolute Deny Command list
 DENY_CMD_REGEX = [
-    (r"\brm\s+-[^;\n]*r[^;\n]*f\s+/\b", "destructive root deletion (rm -rf /)"),
+    (r"\brm\s+-[^;\n]*(?:r[^;\n]*f|f[^;\n]*r)\s+/(?=$|\s|\*|\b)", "destructive root deletion (rm -rf /)"),
     (r"\bterraform\s+destroy\b", "destructive infrastructure destroy (terraform destroy)"),
     (r"(?i)\bFormat-Volume\b", "destructive disk formatting (Format-Volume)"),
     (r"\bdotnet\s+ef\s+database\s+drop\b", "destructive database drop (dotnet ef database drop)"),
@@ -33,6 +43,7 @@ FORCE_ASK_CMD_REGEX = [
     (r"\bfirebase\s+deploy\b", "Firebase production deploy"),
     (r"\bgcloud\s+app\s+deploy\b", "Google Cloud production deploy"),
     (r"\bfastlane\s+(deliver|supply|pilot|deploy)\b", "Fastlane mobile release action"),
+    (r"\bdotnet\s+ef\s+database\s+update\b", "EF Core database migration"),
     (r"\b(npm|yarn|pnpm)\s+install\b", "package dependency installation"),
     (r"\bpip\s+install\b", "python package installation"),
     (r"\bflutter\s+pub\s+(add|get)\b", "Flutter package dependency action"),
@@ -189,12 +200,12 @@ MUTATING_SHELL_VERBS = {
 }
 
 UNQUOTED_FILE_REDIRECT_RE = re.compile(
-    r"(?<![->0-9&=])(?:[0-9*]?>>?)(?![>&])\s*(?!(?:nul|\$null|/dev/null)(?=$|[\s;|&)]))(?=\S)",
+    r"(?<![->0-9=])(?:(?:[0-9*]|&)?>>?)(?![>&])\s*(?!(?:nul|\$null|/dev/null)(?=$|[\s;|&)]))(?=\S)",
     re.IGNORECASE,
 )
 
 SAFE_NULL_OR_FD_REDIRECT_STRIP_RE = re.compile(
-    r"(?:[0-9*]?>&[0-9]|[0-9*]?>>?\s*(?:nul|\$null|/dev/null)(?=$|[\s;|&)]))",
+    r"(?:[0-9*]?>&[0-9]|(?:[0-9*]|&)?>>?\s*(?:nul|\$null|/dev/null)(?=$|[\s;|&)]))",
     re.IGNORECASE,
 )
 
@@ -217,34 +228,39 @@ PYTHON_INLINE_WRITE_RE = re.compile(
 )
 
 BRAIN_APP_VARIANTS = ("antigravity-cli", "antigravity", "antigravity-ide")
+SAFE_CONV_ID_RE = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9._-]{0,127}\Z")
 
 
 def _is_safe_conversation_id(conv_id: object) -> bool:
-    if not isinstance(conv_id, str) or not conv_id.strip():
+    if not isinstance(conv_id, str):
         return False
-    return "/" not in conv_id and "\\" not in conv_id and ".." not in conv_id
+    if not conv_id or conv_id != conv_id.strip():
+        return False
+    return (
+        ".." not in conv_id
+        and not conv_id.endswith(".")
+        and bool(SAFE_CONV_ID_RE.fullmatch(conv_id))
+    )
 
 
-def resolve_repo_root(payload: dict) -> Path:
-    cwd_val = payload.get("cwd")
-    if isinstance(cwd_val, str) and cwd_val.strip():
-        cwd_path = Path(cwd_val)
-        if cwd_path.is_dir():
-            try:
-                out = subprocess.check_output(
-                    ["git", "rev-parse", "--show-toplevel"],
-                    cwd=cwd_path,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                ).strip()
-                if out:
-                    return Path(out)
-            except Exception:
-                pass
-    root = find_repo_root()
-    if root.name == ".agents":
-        return root.parent
-    return root
+def _resolve_transcript_for_conversation_id(conv_id: object) -> Path | None:
+    if not _is_safe_conversation_id(conv_id):
+        return None
+    assert isinstance(conv_id, str)
+    home_gemini = Path.home() / ".gemini"
+    for variant in BRAIN_APP_VARIANTS:
+        fallback = (
+            home_gemini
+            / variant
+            / "brain"
+            / conv_id
+            / ".system_generated"
+            / "logs"
+            / "transcript.jsonl"
+        )
+        if fallback.is_file():
+            return fallback
+    return None
 
 
 def _resolve_transcript_path(payload: dict) -> Path | None:
@@ -254,22 +270,28 @@ def _resolve_transcript_path(payload: dict) -> Path | None:
         if candidate.is_file():
             return candidate
 
-    conversation_id = payload.get("conversationId")
-    if _is_safe_conversation_id(conversation_id):
-        home_gemini = Path.home() / ".gemini"
-        for variant in BRAIN_APP_VARIANTS:
-            fallback = (
-                home_gemini
-                / variant
-                / "brain"
-                / conversation_id.strip()
-                / ".system_generated"
-                / "logs"
-                / "transcript.jsonl"
-            )
-            if fallback.is_file():
-                return fallback
-    return None
+    return _resolve_transcript_for_conversation_id(payload.get("conversationId"))
+
+
+def _resolve_root_transcript_path(payload: dict) -> Path | None:
+    """Resolve v1.5.22 rootConversationId strictly for read-only parent slash/session intent fallback."""
+    root_conv_id = payload.get("rootConversationId")
+    if not _is_safe_conversation_id(root_conv_id):
+        return None
+    conv_id = payload.get("conversationId")
+    if isinstance(conv_id, str) and conv_id.strip() == root_conv_id:
+        return None
+    root_tx = _resolve_transcript_for_conversation_id(root_conv_id)
+    if root_tx is None or not root_tx.is_file():
+        return None
+    local_tx = _resolve_transcript_path(payload)
+    if local_tx is not None:
+        try:
+            if root_tx.resolve() == local_tx.resolve():
+                return None
+        except OSError:
+            pass
+    return root_tx
 
 
 def _record_is_swarm_call(obj: dict, stripped: str) -> bool:
@@ -371,6 +393,7 @@ def _parse_transcript_signals(transcript_path: Path) -> dict:
     swarm_called_in_window = False
     any_um_user_trigger = False
     any_swarm_slash_trigger = False
+    saw_spec_lock = False
 
     try:
         with open(transcript_path, "r", encoding="utf-8", errors="replace") as f:
@@ -412,6 +435,7 @@ def _parse_transcript_signals(transcript_path: Path) -> dict:
                             swarm_called_in_window = True
                     if _record_executes_spec_lock(obj, norm_line):
                         um_window_open = False
+                        saw_spec_lock = True
     except OSError:
         pass
 
@@ -432,10 +456,12 @@ def _parse_transcript_signals(transcript_path: Path) -> dict:
         "swarm_called_in_window": swarm_called_in_window,
         "any_um_user_trigger": any_um_user_trigger,
         "any_swarm_slash_trigger": any_swarm_slash_trigger,
+        "saw_spec_lock": saw_spec_lock,
     }
 
 
 def _resolve_active_role(payload: dict) -> str | None:
+    # Security Invariant: NEVER consult rootConversationId here — active_role must strictly bind to local conversationId.
     transcript_path = _resolve_transcript_path(payload)
     if transcript_path is None or not transcript_path.is_file():
         return None
@@ -479,6 +505,7 @@ def check_swarm_invocation(args: dict, payload: dict) -> tuple[str, str]:
             "swarm_called_in_window": False,
             "any_um_user_trigger": False,
             "any_swarm_slash_trigger": False,
+            "saw_spec_lock": False,
         }
 
     user_inputs = signals["user_inputs"]
@@ -489,6 +516,23 @@ def check_swarm_invocation(args: dict, payload: dict) -> tuple[str, str]:
     swarm_called_in_window = signals["swarm_called_in_window"]
     any_um_user_trigger = signals["any_um_user_trigger"]
     any_swarm_slash_trigger = signals["any_swarm_slash_trigger"]
+    effective_user_inputs = user_inputs
+
+    if not has_last_input and not user_inputs:
+        root_tx = _resolve_root_transcript_path(payload)
+        if root_tx is not None:
+            root_signals = _parse_transcript_signals(root_tx)
+            effective_user_inputs = root_signals["user_inputs"]
+            swarm_window_open = root_signals["swarm_window_open"]
+            had_prior_swarm_call = had_prior_swarm_call or root_signals["had_prior_swarm_call"]
+            um_window_open = root_signals["um_window_open"] and not signals.get("saw_spec_lock", False)
+            ultimate_make_skill_loaded = (
+                ultimate_make_skill_loaded or root_signals["ultimate_make_skill_loaded"]
+            )
+            any_swarm_slash_trigger = (
+                any_swarm_slash_trigger or root_signals["any_swarm_slash_trigger"]
+            )
+            any_um_user_trigger = any_um_user_trigger or root_signals["any_um_user_trigger"]
 
     if has_last_input:
         if SWARM_SLASH_PATTERN.search(last_user_input):
@@ -502,7 +546,10 @@ def check_swarm_invocation(args: dict, payload: dict) -> tuple[str, str]:
     current_turn_is_swarm_slash = (
         bool(SWARM_SLASH_PATTERN.search(last_user_input))
         if has_last_input
-        else (bool(user_inputs) and bool(SWARM_SLASH_PATTERN.search(user_inputs[-1])))
+        else (
+            bool(effective_user_inputs)
+            and bool(SWARM_SLASH_PATTERN.search(effective_user_inputs[-1]))
+        )
     )
     if current_turn_is_swarm_slash:
         return "allow", ""
@@ -518,7 +565,11 @@ def check_swarm_invocation(args: dict, payload: dict) -> tuple[str, str]:
     current_turn_is_um_slash = (
         bool(ULTIMATE_MAKE_SLASH_PATTERN.search(last_user_input))
         if has_last_input
-        else (bool(user_inputs) and bool(ULTIMATE_MAKE_SLASH_PATTERN.search(user_inputs[-1])))
+        else (
+            bool(effective_user_inputs)
+            and bool(ULTIMATE_MAKE_SLASH_PATTERN.search(effective_user_inputs[-1]))
+            and not signals.get("saw_spec_lock", False)
+        )
     )
     has_um_skill_anchor = current_turn_is_um_slash or ultimate_make_skill_loaded
 
@@ -567,6 +618,15 @@ def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
         has_verified_user_source = has_last_input or has_tx_user_input
         last_input_ok = (not has_last_input) or bool(SLASH_TRIGGER_PATTERN.search(last_user_input))
         tx_input_ok = (not has_tx_user_input) or bool(SLASH_TRIGGER_PATTERN.search(user_inputs[-1]))
+
+        if not has_last_input and not has_tx_user_input:
+            root_tx = _resolve_root_transcript_path(payload)
+            if root_tx is not None:
+                root_user_inputs = _parse_transcript_signals(root_tx)["user_inputs"]
+                if root_user_inputs:
+                    has_verified_user_source = True
+                    tx_input_ok = bool(SLASH_TRIGGER_PATTERN.search(root_user_inputs[-1]))
+
         slash_ok = prompt_has_slash and has_verified_user_source and last_input_ok and tx_input_ok
 
         if not slash_ok:
@@ -639,7 +699,7 @@ def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
     return "allow", ""
 
 
-def _mask_quoted_and_split_segments(cmd: str) -> tuple[str, list[str]]:
+def _mask_quoted_and_split_segments(cmd: str, posix_quotes: bool = True) -> tuple[str, list[str]]:
     masked_chars: list[str] = []
     segments: list[str] = []
     cur_seg: list[str] = []
@@ -667,16 +727,48 @@ def _mask_quoted_and_split_segments(cmd: str) -> tuple[str, list[str]]:
             continue
 
         if in_double:
-            if ch == "`" and i + 1 < n:
-                masked_chars.append("__")
-                cur_seg.append(cmd[i : i + 2])
-                i += 2
-                continue
-            if ch == "\\" and i + 1 < n and cmd[i + 1] == '"':
-                masked_chars.append("__")
-                cur_seg.append('\\"')
-                i += 2
-                continue
+            if posix_quotes:
+                if ch == "\\" and i + 1 < n and cmd[i + 1] == "\\":
+                    masked_chars.append("__")
+                    cur_seg.append("\\\\")
+                    i += 2
+                    continue
+                if ch == "`" and i + 1 < n and cmd[i + 1] == "`":
+                    masked_chars.append("__")
+                    cur_seg.append("``")
+                    i += 2
+                    continue
+                if ch == "`" and i + 1 < n:
+                    masked_chars.append("__")
+                    cur_seg.append(cmd[i : i + 2])
+                    i += 2
+                    continue
+                if ch == "\\" and i + 1 < n and cmd[i + 1] == '"' and '"' in cmd[i + 2 :]:
+                    masked_chars.append("__")
+                    cur_seg.append('\\"')
+                    i += 2
+                    continue
+            else:
+                if ch == "`" and i + 1 < n and cmd[i + 1] == "`":
+                    masked_chars.append("__")
+                    cur_seg.append("``")
+                    i += 2
+                    continue
+                if ch == "`" and i + 1 < n and cmd[i + 1] == '"' and '"' in cmd[i + 2 :]:
+                    masked_chars.append("__")
+                    cur_seg.append('`"')
+                    i += 2
+                    continue
+                if ch == "`" and i + 1 < n and cmd[i + 1] != '"':
+                    masked_chars.append("__")
+                    cur_seg.append(cmd[i : i + 2])
+                    i += 2
+                    continue
+                if ch == '"' and i + 1 < n and cmd[i + 1] == '"' and '"' in cmd[i + 2 :]:
+                    masked_chars.append("__")
+                    cur_seg.append('""')
+                    i += 2
+                    continue
             if ch == '"':
                 in_double = False
                 masked_chars.append('"')
@@ -716,6 +808,16 @@ def _mask_quoted_and_split_segments(cmd: str) -> tuple[str, list[str]]:
             masked_chars.append("&&")
             i += 2
             continue
+        if ch == "&":
+            prev_is_redir = i > 0 and cmd[i - 1] in (">", "<")
+            next_is_redir = i + 1 < n and cmd[i + 1] == ">"
+            seg_str = "".join(cur_seg).strip()
+            if not prev_is_redir and not next_is_redir and seg_str:
+                segments.append(seg_str)
+                cur_seg = []
+                masked_chars.append("&")
+                i += 1
+                continue
         if ch == "|":
             if i + 1 < n and cmd[i + 1] == "|":
                 seg_str = "".join(cur_seg).strip()
@@ -744,8 +846,8 @@ def _mask_quoted_and_split_segments(cmd: str) -> tuple[str, list[str]]:
     return "".join(masked_chars), segments
 
 
-def _strip_unquoted_safe_redirects(seg: str) -> str:
-    seg_masked, _ = _mask_quoted_and_split_segments(seg)
+def _strip_unquoted_safe_redirects(seg: str, posix_quotes: bool = True) -> str:
+    seg_masked, _ = _mask_quoted_and_split_segments(seg, posix_quotes=posix_quotes)
     chars = list(seg)
     for match in SAFE_NULL_OR_FD_REDIRECT_STRIP_RE.finditer(seg_masked):
         for idx in range(match.start(), match.end()):
@@ -778,16 +880,23 @@ def _normalize_cmd_verb(token: str) -> str:
     return base
 
 
-def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> tuple[str, str]:
-    if not isinstance(cmd, str) or not cmd.strip():
-        return "allow", ""
-    if _depth > 5:
-        return (
-            "deny",
-            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' exceeded nested shell wrapper depth limit.",
-        )
+def _merge_hook_decisions(results: list[tuple[str, str]]) -> tuple[str, str]:
+    final_decision = "allow"
+    final_reason = ""
+    for dec, rsn in results:
+        if dec == "deny":
+            return "deny", rsn
+        if dec == "force_ask" and final_decision != "deny":
+            final_decision = "force_ask"
+            if not final_reason:
+                final_reason = rsn
+    return final_decision, final_reason
 
-    masked_cmd, segments = _mask_quoted_and_split_segments(cmd)
+
+def _check_readonly_role_command_mode(
+    cmd: str, active_role: str, _depth: int, posix_quotes: bool
+) -> tuple[str, str]:
+    masked_cmd, segments = _mask_quoted_and_split_segments(cmd, posix_quotes=posix_quotes)
 
     if re.search(r"`[A-Za-z]", masked_cmd):
         return (
@@ -814,8 +923,8 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
         )
 
     for seg_idx, seg in enumerate(segments):
-        clean_seg = _strip_unquoted_safe_redirects(seg)
-        tokens = _tokenize_segment(clean_seg)
+        clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
+        tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
         if not tokens:
             continue
 
@@ -827,6 +936,43 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                 continue
             if "=" in lead and not lead.startswith("-") and not ("/" in lead or "\\" in lead):
                 verb_idx += 1
+                continue
+            if _normalize_cmd_verb(lead) == "env":
+                verb_idx += 1
+                while verb_idx < len(tokens):
+                    etok = tokens[verb_idx]
+                    if etok == "--":
+                        verb_idx += 1
+                        break
+                    if etok in {"-u", "--unset", "-C", "--chdir", "-P", "--default-signal", "--ignore-signal", "--block-signal"}:
+                        verb_idx += 2
+                        continue
+                    if etok in {"-S", "--split-string"}:
+                        if verb_idx + 1 < len(tokens):
+                            ro_dec, ro_rsn = check_readonly_role_command(tokens[verb_idx + 1], active_role, _depth + 1)
+                            if ro_dec != "allow":
+                                return ro_dec, ro_rsn
+                        verb_idx += 2
+                        continue
+                    if etok.startswith("-S") and len(etok) > 2:
+                        ro_dec, ro_rsn = check_readonly_role_command(etok[2:], active_role, _depth + 1)
+                        if ro_dec != "allow":
+                            return ro_dec, ro_rsn
+                        verb_idx += 1
+                        continue
+                    if etok.startswith("--split-string="):
+                        ro_dec, ro_rsn = check_readonly_role_command(etok.split("=", 1)[1], active_role, _depth + 1)
+                        if ro_dec != "allow":
+                            return ro_dec, ro_rsn
+                        verb_idx += 1
+                        continue
+                    if etok.startswith("-"):
+                        verb_idx += 1
+                        continue
+                    if "=" in etok and not ("/" in etok or "\\" in etok):
+                        verb_idx += 1
+                        continue
+                    break
                 continue
             break
 
@@ -918,13 +1064,18 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                 )
 
             if git_subcmd == "clean":
-                lower_sub = [a.lower() for a in sub_args]
-                has_dry_run = "-n" in lower_sub or "--dry-run" in lower_sub
+                flag_sub = sub_args[: sub_args.index("--")] if "--" in sub_args else sub_args
+                lower_sub = [a.lower() for a in flag_sub]
+                has_dry_run = any(
+                    a == "--dry-run" or (a.startswith("-") and not a.startswith("--") and "n" in a[1:])
+                    for a in lower_sub
+                )
                 has_force = any(
                     a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a[1:])
                     for a in lower_sub
                 )
-                if not has_dry_run or has_force:
+                has_no_dry_run = "--no-dry-run" in lower_sub
+                if not has_dry_run or has_force or has_no_dry_run:
                     return (
                         "deny",
                         f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute mutating 'git clean' without dry-run.",
@@ -1027,7 +1178,9 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                             f"Read-Only Role Shell Mutation Violation: Missing command string after '{verb} {tok}'.",
                         )
                     inner_cmd = " ".join(rest[idx + 1 :])
-                    nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                    nested_dec, nested_reason = check_readonly_role_command(
+                        inner_cmd, active_role, _depth + 1, shell_mode="windows"
+                    )
                     if nested_dec != "allow":
                         return nested_dec, nested_reason
                     validated_inner = True
@@ -1038,7 +1191,9 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                         f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass unsupported flag '{tok}' to {verb}.",
                     )
                 inner_cmd = " ".join(rest[idx:])
-                nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                nested_dec, nested_reason = check_readonly_role_command(
+                    inner_cmd, active_role, _depth + 1, shell_mode="windows"
+                )
                 if nested_dec != "allow":
                     return nested_dec, nested_reason
                 validated_inner = True
@@ -1075,7 +1230,9 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                             "deny",
                             f"Read-Only Role Shell Mutation Violation: Missing command string after 'cmd /c'.",
                         )
-                    nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                    nested_dec, nested_reason = check_readonly_role_command(
+                        inner_cmd, active_role, _depth + 1, shell_mode="windows"
+                    )
                     if nested_dec != "allow":
                         return nested_dec, nested_reason
                     validated_inner = True
@@ -1107,7 +1264,9 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                             "deny",
                             f"Read-Only Role Shell Mutation Violation: Missing command string after '{verb} {tok}'.",
                         )
-                    nested_dec, nested_reason = check_readonly_role_command(rest[idx + 1], active_role, _depth + 1)
+                    nested_dec, nested_reason = check_readonly_role_command(
+                        rest[idx + 1], active_role, _depth + 1, shell_mode="posix"
+                    )
                     if nested_dec != "allow":
                         return nested_dec, nested_reason
                     validated_inner = True
@@ -1115,12 +1274,14 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                 m_attached = re.match(r"^-[A-Za-z]*c(.+)$", tok)
                 if m_attached:
                     inner_cmd = m_attached.group(1).strip().strip('"').strip("'")
-                    nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                    nested_dec, nested_reason = check_readonly_role_command(
+                        inner_cmd, active_role, _depth + 1, shell_mode="posix"
+                    )
                     if nested_dec != "allow":
                         return nested_dec, nested_reason
                     validated_inner = True
                     break
-                if tok == "-o":
+                if tok in {"-o", "+o", "-O", "+O"}:
                     idx += 2
                     continue
                 if re.match(r"^-[lixeuf]+$", tok):
@@ -1152,7 +1313,9 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                             "deny",
                             f"Read-Only Role Shell Mutation Violation: Missing command after 'wsl {tok}'.",
                         )
-                    nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                    nested_dec, nested_reason = check_readonly_role_command(
+                        inner_cmd, active_role, _depth + 1, shell_mode="posix"
+                    )
                     if nested_dec != "allow":
                         return nested_dec, nested_reason
                     validated_inner = True
@@ -1163,7 +1326,9 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
                         f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{tok}' to wsl.",
                     )
                 inner_cmd = " ".join(rest[idx:]).strip()
-                nested_dec, nested_reason = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                nested_dec, nested_reason = check_readonly_role_command(
+                    inner_cmd, active_role, _depth + 1, shell_mode="posix"
+                )
                 if nested_dec != "allow":
                     return nested_dec, nested_reason
                 validated_inner = True
@@ -1178,55 +1343,561 @@ def check_readonly_role_command(cmd: str, active_role: str, _depth: int = 0) -> 
     return "allow", ""
 
 
-def check_command_line(cmd: str, repo_root_str: str) -> tuple[str, str]:
+def check_readonly_role_command(
+    cmd: str, active_role: str, _depth: int = 0, shell_mode: str = "auto"
+) -> tuple[str, str]:
+    if not isinstance(cmd, str) or not cmd.strip():
+        return "allow", ""
+    if _depth > 5:
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' exceeded nested shell wrapper depth limit.",
+        )
+
+    if shell_mode == "windows":
+        return _check_readonly_role_command_mode(cmd, active_role, _depth, posix_quotes=False)
+    if shell_mode == "posix":
+        return _check_readonly_role_command_mode(cmd, active_role, _depth, posix_quotes=True)
+
+    win_res = _check_readonly_role_command_mode(cmd, active_role, _depth, posix_quotes=False)
+    if win_res[0] == "deny":
+        return win_res
+    posix_res = _check_readonly_role_command_mode(cmd, active_role, _depth, posix_quotes=True)
+    return _merge_hook_decisions([win_res, posix_res])
+
+
+def _tokenize_command_segment(seg: str, posix_quotes: bool = True) -> list[str]:
+    tokens: list[str] = []
+    cur: list[str] = []
+    in_single = False
+    in_double = False
+    has_token = False
+    i = 0
+    n = len(seg)
+    while i < n:
+        ch = seg[i]
+        if in_single:
+            if ch == "'":
+                if i + 1 < n and seg[i + 1] == "'":
+                    cur.append("'")
+                    i += 2
+                    continue
+                in_single = False
+            else:
+                cur.append(ch)
+            i += 1
+            continue
+        if in_double:
+            if posix_quotes:
+                if ch == "\\" and i + 1 < n and seg[i + 1] == "\\":
+                    cur.append("\\")
+                    i += 2
+                    continue
+                if ch == "`" and i + 1 < n and seg[i + 1] == "`":
+                    cur.append("`")
+                    i += 2
+                    continue
+                if ch == "\\" and i + 1 < n and seg[i + 1] == '"' and '"' in seg[i + 2 :]:
+                    cur.append('"')
+                    i += 2
+                    continue
+                if ch == "`" and i + 1 < n and seg[i + 1] == '"' and '"' in seg[i + 2 :]:
+                    cur.append('"')
+                    i += 2
+                    continue
+            else:
+                if ch == "`" and i + 1 < n and seg[i + 1] == "`":
+                    cur.append("`")
+                    i += 2
+                    continue
+                if ch == "`" and i + 1 < n and seg[i + 1] == '"' and '"' in seg[i + 2 :]:
+                    cur.append('"')
+                    i += 2
+                    continue
+                if ch == '"' and i + 1 < n and seg[i + 1] == '"' and '"' in seg[i + 2 :]:
+                    cur.append('"')
+                    i += 2
+                    continue
+            if ch == '"':
+                in_double = False
+            else:
+                cur.append(ch)
+            i += 1
+            continue
+        if ch.isspace():
+            if has_token:
+                tokens.append("".join(cur))
+                cur = []
+                has_token = False
+            i += 1
+            continue
+        if ch == "'":
+            in_single = True
+            has_token = True
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            has_token = True
+            i += 1
+            continue
+        cur.append(ch)
+        has_token = True
+        i += 1
+    if has_token:
+        tokens.append("".join(cur))
+    return tokens
+
+
+LEADING_GROUP_OPEN_RE = re.compile(r"^(?:&\s*)?(?:\$\(|\(|\{)\s*")
+
+
+def _unwrap_grouping_segment(clean_seg: str, posix_quotes: bool = True) -> str | None:
+    s = clean_seg.strip()
+    if not s:
+        return None
+    seg_masked, _ = _mask_quoted_and_split_segments(s, posix_quotes=posix_quotes)
+    changed = False
+
+    m_open = LEADING_GROUP_OPEN_RE.match(seg_masked)
+    if m_open:
+        s = s[m_open.end() :].strip()
+        seg_masked = seg_masked[m_open.end() :].strip()
+        changed = True
+        if s.endswith((")", "}")) and seg_masked.endswith((")", "}")):
+            s = s[:-1].strip()
+            seg_masked = seg_masked[:-1].strip()
+
+    while s and s[-1] in (")", "}") and seg_masked and seg_masked[-1] in (")", "}"):
+        close_ch = seg_masked[-1]
+        open_ch = "(" if close_ch == ")" else "{"
+        if seg_masked.count(close_ch) > seg_masked.count(open_ch):
+            s = s[:-1].strip()
+            seg_masked = seg_masked[:-1].strip()
+            changed = True
+        else:
+            break
+
+    return s if changed else None
+
+
+def _is_pwsh_command_flag(low_tok: str) -> bool:
+    return low_tok == "/c" or (
+        low_tok.startswith("-") and len(low_tok) >= 2 and "-command".startswith(low_tok)
+    )
+
+
+def _is_pwsh_encoded_flag(low_tok: str) -> bool:
+    return low_tok in {"/e", "/ec", "-ec"} or (
+        low_tok.startswith("-") and len(low_tok) >= 2 and "-encodedcommand".startswith(low_tok)
+    )
+
+
+def _check_command_segment(
+    seg: str, repo_root_str: str, _depth: int = 0, posix_quotes: bool = True
+) -> tuple[str, str]:
+    clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
+    if not clean_seg:
+        return "allow", ""
+
+    inherited_mode = "posix" if posix_quotes else "windows"
+    unwrapped = _unwrap_grouping_segment(clean_seg, posix_quotes=posix_quotes)
+    if unwrapped is not None:
+        if not unwrapped:
+            return "allow", ""
+        return check_command_line(unwrapped, repo_root_str, _depth + 1, shell_mode=inherited_mode)
+
+    seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
+
     for pattern, description in DENY_CMD_REGEX:
-        if re.search(pattern, cmd):
+        if re.search(pattern, seg_masked):
             return "deny", f"Destructive command detected: {description}"
 
-    try:
-        tokens = shlex.split(cmd)
-    except Exception:
-        tokens = cmd.split()
-
+    tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
     if not tokens:
         return "allow", ""
 
-    main_cmd = os.path.basename(tokens[0]).lower()
+    verb_idx = 0
+    while verb_idx < len(tokens):
+        lead = tokens[verb_idx]
+        if lead == "&":
+            verb_idx += 1
+            continue
+        if "=" in lead and not lead.startswith("-") and not ("/" in lead or "\\" in lead):
+            verb_idx += 1
+            continue
+        if _normalize_cmd_verb(lead) == "env":
+            verb_idx += 1
+            while verb_idx < len(tokens):
+                etok = tokens[verb_idx]
+                if etok == "--":
+                    verb_idx += 1
+                    break
+                if etok in {
+                    "-u",
+                    "--unset",
+                    "-C",
+                    "--chdir",
+                    "-P",
+                    "--default-signal",
+                    "--ignore-signal",
+                    "--block-signal",
+                }:
+                    verb_idx += 2
+                    continue
+                if etok in {"-S", "--split-string"}:
+                    if verb_idx + 1 < len(tokens):
+                        s_dec, s_rsn = check_command_line(tokens[verb_idx + 1], repo_root_str, _depth + 1)
+                        if s_dec != "allow":
+                            return s_dec, s_rsn
+                    verb_idx += 2
+                    continue
+                if etok.startswith("-S") and len(etok) > 2:
+                    s_dec, s_rsn = check_command_line(etok[2:], repo_root_str, _depth + 1)
+                    if s_dec != "allow":
+                        return s_dec, s_rsn
+                    verb_idx += 1
+                    continue
+                if etok.startswith("--split-string="):
+                    s_dec, s_rsn = check_command_line(etok.split("=", 1)[1], repo_root_str, _depth + 1)
+                    if s_dec != "allow":
+                        return s_dec, s_rsn
+                    verb_idx += 1
+                    continue
+                if etok.startswith("-"):
+                    verb_idx += 1
+                    continue
+                if "=" in etok and not ("/" in etok or "\\" in etok):
+                    verb_idx += 1
+                    continue
+                break
+            continue
+        break
 
-    if main_cmd == "git":
-        git_args = [t.lower() for t in tokens[1:]]
-        if "reset" in git_args and "--hard" in git_args:
-            return "deny", "Destructive git operation: git reset --hard is strictly denied."
-        if "clean" in git_args:
-            if "-n" in git_args or "--dry-run" in git_args:
-                return "allow", ""
-            if "-f" in git_args or "-fd" in git_args or "-fdx" in git_args or "-fx" in git_args:
-                return "deny", "Destructive git operation: git clean with force (-f) is strictly denied."
-        if "checkout" in git_args and "--" in git_args:
-            return "deny", "Destructive git operation: git checkout -- can discard uncommitted user changes and is denied."
-        if "commit" in git_args:
-            return "force_ask", "Commit operation requires user review and approval."
+    if verb_idx >= len(tokens):
+        return "allow", ""
 
-    if main_cmd == "rm" or main_cmd == "remove-item":
-        for token in tokens[1:]:
-            if token.startswith("-"):
+    verb = _normalize_cmd_verb(tokens[verb_idx])
+    rest = tokens[verb_idx + 1 :]
+
+    if verb in {"powershell", "pwsh"}:
+        # Scan ahead before any -File flag so explicit -Command / -EncodedCommand is never masked by preceding 2-arg flags
+        for scan_idx, scan_tok in enumerate(rest):
+            low_scan = scan_tok.lower()
+            if low_scan in {"-f", "-file", "/f"}:
+                break
+            if _is_pwsh_command_flag(low_scan):
+                inner_cmd = " ".join(rest[scan_idx + 1 :]).strip()
+                if inner_cmd:
+                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                break
+            if _is_pwsh_encoded_flag(low_scan):
+                if scan_idx + 1 < len(rest):
+                    try:
+                        decoded_bytes = base64.b64decode(rest[scan_idx + 1].strip(), validate=True)
+                        decoded_cmd = decoded_bytes.decode("utf-16-le")
+                    except Exception:
+                        return "deny", "Malformed or undecodable PowerShell -EncodedCommand payload."
+                    return check_command_line(decoded_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                return "deny", "Missing payload after PowerShell -EncodedCommand flag."
+
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            low_tok = tok.lower()
+            if low_tok in {
+                "-noprofile",
+                "-nop",
+                "-noninteractive",
+                "-noni",
+                "-nologo",
+                "-nol",
+                "-noexit",
+                "-noe",
+                "-sta",
+                "-mta",
+                "-login",
+                "-l",
+            }:
+                idx += 1
                 continue
-            normalized_target = normalize_path(token)
-            if normalized_target in ["/", "c:/", "d:/"]:
-                return "deny", "Attempted root filesystem deletion."
-            if normalized_target == normalize_path(repo_root_str):
-                return "deny", "Attempted deletion of the repository root directory."
-            if ".git" in normalized_target.split("/"):
-                return "deny", "Attempted deletion or modification of the .git system directory."
+            if low_tok in {
+                "-workingdirectory",
+                "-wd",
+                "-configurationfile",
+                "-settingsfile",
+                "-custompipename",
+                "-configurationname",
+                "-cn",
+                "-config",
+                "-version",
+                "-v",
+                "-executionpolicy",
+                "-ep",
+                "-windowstyle",
+                "-w",
+                "-inputformat",
+                "-if",
+                "-outputformat",
+                "-of",
+            }:
+                idx += 2
+                continue
+            if low_tok in {"-f", "-file", "/f"} or _is_pwsh_encoded_flag(low_tok):
+                break
+            if _is_pwsh_command_flag(low_tok):
+                inner_cmd = " ".join(rest[idx + 1 :]).strip()
+                if inner_cmd:
+                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                break
+            if not low_tok.startswith("-"):
+                inner_cmd = " ".join(rest[idx:]).strip()
+                if inner_cmd:
+                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                break
+            idx += 1
+    elif verb == "cmd":
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            low_tok = tok.lower()
+            if low_tok in {"/d", "/s", "/q", "/a", "/u"} or low_tok.startswith(("/e:", "/v:", "/f:")):
+                idx += 1
+                continue
+            if low_tok in {"/c", "/k"} or (low_tok.startswith(("/c", "/k")) and len(tok) > 2):
+                inner_parts = rest[idx + 1 :] if len(tok) == 2 else [tok[2:]] + rest[idx + 1 :]
+                inner_cmd = " ".join(inner_parts).strip()
+                if inner_cmd:
+                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                break
+            idx += 1
+    elif verb in {"bash", "sh", "zsh"}:
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            if re.match(r"^-[A-Za-z]*c$", tok):
+                if idx + 1 < len(rest):
+                    return check_command_line(rest[idx + 1], repo_root_str, _depth + 1, shell_mode="posix")
+                break
+            m_attached = re.match(r"^-[A-Za-z]*c(.+)$", tok)
+            if m_attached:
+                return check_command_line(m_attached.group(1).strip(), repo_root_str, _depth + 1, shell_mode="posix")
+            if tok in {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}:
+                idx += 2
+                continue
+            if tok.startswith(("-", "+")):
+                idx += 1
+                continue
+            break
+    elif verb == "wsl":
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            if tok in {"-d", "--distribution", "-u", "--user", "--cd"}:
+                idx += 2
+                continue
+            if tok in {"-e", "--exec", "--"}:
+                inner_cmd = " ".join(rest[idx + 1 :]).strip()
+                if inner_cmd:
+                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="posix")
+                break
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            inner_cmd = " ".join(rest[idx:]).strip()
+            if inner_cmd:
+                return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="posix")
+            break
 
-    if "supabase" in tokens and "db" in tokens and any(x in tokens for x in ["reset", "push"]):
+    if verb == "git":
+        idx = 0
+        git_subcmd = None
+        sub_args: list[str] = []
+        while idx < len(rest):
+            tok = rest[idx]
+            if git_subcmd is None:
+                if tok == "--":
+                    if idx + 1 < len(rest):
+                        git_subcmd = rest[idx + 1].lower()
+                        sub_args = rest[idx + 2 :]
+                    break
+                if tok in {
+                    "-C",
+                    "-c",
+                    "--git-dir",
+                    "--work-tree",
+                    "--namespace",
+                    "--super-prefix",
+                    "--config-env",
+                    "--exec-path",
+                }:
+                    idx += 2
+                    continue
+                if (tok.startswith("-C") or tok.startswith("-c")) and not tok.startswith("--") and len(tok) > 2:
+                    idx += 1
+                    continue
+                if tok.startswith("-"):
+                    idx += 1
+                    continue
+                git_subcmd = tok.lower()
+            else:
+                sub_args.append(tok)
+            idx += 1
+
+        if git_subcmd is not None:
+            flag_args = sub_args[: sub_args.index("--")] if "--" in sub_args else list(sub_args)
+            if git_subcmd == "reset":
+                if "--hard" in [a.lower() for a in flag_args]:
+                    return "deny", "Destructive git operation: git reset --hard is strictly denied."
+            elif git_subcmd == "clean":
+                has_force = any(
+                    a.lower() == "--force"
+                    or (a.startswith("-") and not a.startswith("--") and "f" in a[1:].lower())
+                    for a in flag_args
+                )
+                has_no_dry_run = any(a.lower() == "--no-dry-run" for a in flag_args)
+                has_dry_run = any(
+                    a.lower() == "--dry-run"
+                    or (a.startswith("-") and not a.startswith("--") and "n" in a[1:].lower())
+                    for a in flag_args
+                )
+                if not (has_dry_run and not has_force and not has_no_dry_run):
+                    return (
+                        "deny",
+                        "Destructive git operation: git clean is strictly denied unless pure dry-run (-n/--dry-run without -f/--force/--no-dry-run).",
+                    )
+            elif git_subcmd == "checkout":
+                if "--" in sub_args:
+                    return (
+                        "deny",
+                        "Destructive git operation: git checkout -- can discard uncommitted user changes and is denied.",
+                    )
+            elif git_subcmd == "commit":
+                return "force_ask", "Commit operation requires user review and approval."
+
+    if verb in {"rm", "remove-item", "ri", "del", "erase", "rd", "rmdir"}:
+        norm_root_low = normalize_path(repo_root_str).rstrip("/").lower()
+        idx = 0
+        after_double_dash = False
+        while idx < len(rest):
+            tok = rest[idx]
+            low_tok = tok.lower()
+            if not after_double_dash and tok == "--":
+                after_double_dash = True
+                idx += 1
+                continue
+            if not after_double_dash:
+                if low_tok in {"-path", "-literalpath"}:
+                    if idx + 1 < len(rest):
+                        candidate_tokens = [rest[idx + 1]]
+                        idx += 2
+                    else:
+                        idx += 1
+                        continue
+                elif low_tok.startswith(("-path:", "-literalpath:")):
+                    candidate_tokens = [tok.split(":", 1)[1]]
+                    idx += 1
+                elif low_tok in {"-filter", "-include", "-exclude", "-stream", "-credential"}:
+                    idx += 2
+                    continue
+                elif tok.startswith("-"):
+                    idx += 1
+                    continue
+                else:
+                    candidate_tokens = [tok]
+                    idx += 1
+            else:
+                candidate_tokens = [tok]
+                idx += 1
+
+            for cand in candidate_tokens:
+                cand_clean = cand.strip().strip('"').strip("'")
+                if not cand_clean:
+                    continue
+                normalized_target = normalize_path(cand_clean)
+                low_target = normalized_target.lower()
+                if low_target == "/" or re.match(r"^[a-z]:/?$", low_target) or re.match(r"^/\*+$", low_target):
+                    return "deny", "Attempted root filesystem deletion."
+                if low_target.rstrip("/") == norm_root_low:
+                    return "deny", "Attempted deletion of the repository root directory."
+                if ".git" in [seg_p.lower() for seg_p in normalized_target.split("/")]:
+                    return "deny", "Attempted deletion or modification of the .git system directory."
+
+    lower_tokens = [t.lower() for t in tokens[verb_idx:]]
+    if verb != "echo" and "supabase" in lower_tokens and "db" in lower_tokens and any(
+        x in lower_tokens for x in ("reset", "push")
+    ):
         return "force_ask", "Database mutation (supabase db reset/push) requires user approval."
 
     for pattern, description in FORCE_ASK_CMD_REGEX:
-        if re.search(pattern, cmd):
+        if re.search(pattern, seg_masked):
             return "force_ask", f"Production-impacting command: {description} requires explicit confirmation."
 
     return "allow", ""
+
+
+def _check_command_line_mode(
+    cmd: str, repo_root_str: str, _depth: int, posix_quotes: bool
+) -> tuple[str, str]:
+    _, segments = _mask_quoted_and_split_segments(cmd, posix_quotes=posix_quotes)
+    seg_results: list[tuple[str, str]] = []
+    for seg in segments:
+        seg_dec, seg_reason = _check_command_segment(
+            seg, repo_root_str, _depth, posix_quotes=posix_quotes
+        )
+        if seg_dec == "deny":
+            return "deny", seg_reason
+        seg_results.append((seg_dec, seg_reason))
+    return _merge_hook_decisions(seg_results)
+
+
+def check_command_line(
+    cmd: str, repo_root_str: str, _depth: int = 0, shell_mode: str = "auto"
+) -> tuple[str, str]:
+    if not isinstance(cmd, str) or not cmd.strip():
+        return "allow", ""
+    if _depth > 5:
+        return "deny", "Nested shell command wrapper depth limit exceeded."
+
+    if shell_mode == "windows":
+        return _check_command_line_mode(cmd, repo_root_str, _depth, posix_quotes=False)
+    if shell_mode == "posix":
+        return _check_command_line_mode(cmd, repo_root_str, _depth, posix_quotes=True)
+
+    win_res = _check_command_line_mode(cmd, repo_root_str, _depth, posix_quotes=False)
+    if win_res[0] == "deny":
+        return win_res
+    posix_res = _check_command_line_mode(cmd, repo_root_str, _depth, posix_quotes=True)
+    return _merge_hook_decisions([win_res, posix_res])
+
+
+def _extract_target_content(args: dict) -> str:
+    parts = []
+    for key in ("Target", "TargetContent", "OldSource"):
+        val = args.get(key)
+        if isinstance(val, str) and val:
+            parts.append(val)
+
+    chunks = args.get("ReplacementChunks")
+    if isinstance(chunks, list):
+        for chunk in chunks:
+            if isinstance(chunk, dict):
+                for ckey in ("TargetContent", "Target"):
+                    cval = chunk.get(ckey)
+                    if isinstance(cval, str) and cval:
+                        parts.append(cval)
+
+    for list_key in ("Edits", "Cells"):
+        items = args.get(list_key)
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict):
+                    for ikey in ("Target", "TargetContent", "OldSource"):
+                        ival = item.get(ikey)
+                        if isinstance(ival, str) and ival:
+                            parts.append(ival)
+
+    return "\n".join(parts)
 
 
 def _extract_written_content(args: dict) -> str:
@@ -1400,6 +2071,12 @@ def check_file_write(
         reason = check_secret_in_content(content)
         if reason:
             return "deny", f"Literal secret detected in code content: {reason}."
+        target_reason = check_secret_in_content(_extract_target_content(args))
+        if target_reason:
+            return (
+                "force_ask",
+                f"Removing or modifying existing hardcoded secret ({target_reason}) requires explicit user approval.",
+            )
 
     return "allow", ""
 
@@ -1440,11 +2117,13 @@ def build_allowed_prefixes(payload: dict, repo_root_str: str) -> list[str]:
         _append_unique_prefix(allowed_prefixes, normalize_path(os.path.abspath(artifact_dir.strip())))
         _append_unique_prefix(allowed_prefixes, _clean_resolved_path(Path(artifact_dir.strip())))
 
+    # Security Invariant: NEVER consult rootConversationId here — brain write prefixes bind strictly to local conversationId.
     conversation_id = payload.get("conversationId")
     if _is_safe_conversation_id(conversation_id):
+        assert isinstance(conversation_id, str)
         home_gemini = Path.home() / ".gemini"
         for variant in BRAIN_APP_VARIANTS:
-            brain_dir = home_gemini / variant / "brain" / conversation_id.strip()
+            brain_dir = home_gemini / variant / "brain" / conversation_id
             _append_unique_prefix(allowed_prefixes, normalize_path(str(brain_dir)))
             _append_unique_prefix(allowed_prefixes, _clean_resolved_path(brain_dir))
 

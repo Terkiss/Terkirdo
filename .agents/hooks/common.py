@@ -2,11 +2,15 @@ import sys
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, Dict
 
 SECRET_PATTERNS = [
-    (r"(?i)(api[_-]?key|secret_key|auth_token|access_token|password)\s*[:=]\s*['\"]?[A-Za-z0-9_\-\.]{10,}", "possible secret literal"),
+    (
+        r"(?i)(api[_-]?key|secret_key|auth_token|access_token|password)\s*[:=]\s*(?:['\"][A-Za-z0-9_\-\.]{10,}|[A-Za-z0-9_\-]{10,}(?![A-Za-z0-9_\-\.\(\[]))",
+        "possible secret literal",
+    ),
     (r"AIza[0-9A-Za-z\-_]{10,}", "possible Google API key"),
     (r"sk-[A-Za-z0-9_\-]{10,}", "possible OpenAI/API key"),
     (r"ghp_[A-Za-z0-9]{10,}", "possible GitHub personal access token"),
@@ -44,8 +48,18 @@ def normalize_path(path_str: str) -> str:
     norm = os.path.normpath(path_str)
     return norm.replace('\\', '/')
 
+def unwrap_customization_dir(path: Path) -> Path:
+    p = Path(path)
+    if not p.is_absolute():
+        p = Path(os.path.abspath(str(p)))
+    if p.name.lower() == "hooks" and p.parent.name.lower() in {".agents", ".agent"}:
+        return p.parent.parent
+    if p.name.lower() in {".agents", ".agent"}:
+        return p.parent
+    return p
+
+
 def find_repo_root() -> Path:
-    import subprocess
     try:
         out = subprocess.check_output(
             ["git", "rev-parse", "--show-toplevel"],
@@ -57,6 +71,29 @@ def find_repo_root() -> Path:
     except Exception:
         pass
     return Path.cwd()
+
+
+def resolve_repo_root(payload: Dict[str, Any]) -> Path:
+    if isinstance(payload, dict):
+        cwd_val = payload.get("cwd")
+        if isinstance(cwd_val, str) and cwd_val.strip():
+            cwd_path = Path(cwd_val.strip())
+            if not cwd_path.is_absolute():
+                cwd_path = Path(os.path.abspath(str(cwd_path)))
+            if cwd_path.is_dir():
+                try:
+                    out = subprocess.check_output(
+                        ["git", "rev-parse", "--show-toplevel"],
+                        cwd=cwd_path,
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                    ).strip()
+                    if out:
+                        return unwrap_customization_dir(Path(out))
+                except Exception:
+                    pass
+                return unwrap_customization_dir(cwd_path)
+    return unwrap_customization_dir(find_repo_root())
 
 def check_secret_in_content(content: str) -> str:
     for pattern, reason in SECRET_PATTERNS:

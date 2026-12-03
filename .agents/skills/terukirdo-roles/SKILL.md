@@ -12,7 +12,7 @@ description: >-
 
 ## 1. `.agents/agents/*` 영구 퇴역 배경 및 `2026-11-30` 서버 측 Revert 이후 유지 근거 (`google-antigravity/antigravity-cli#1890`)
 
-Antigravity CLI `v1.5.17+`~`v1.5.19` 당시 `.agents/agents/*`, 플러그인 에이전트, 또는 `define_subagent`로 정의된 커스텀 에이전트는 서버 측 궤적에 `agentScript=true` 플래그가 부여되어 토큰당 `4.00x`의 Gemini 쿼터 배수(KV 캐시 단절 합산 실측 `5.74x` 소모 — `google-antigravity/antigravity-cli#1890`)가 차감되었다. 비록 Google이 **`2026-11-30` (`2026-11-30T06:00:32Z`) 서버 측 `4.00x` 과금 배수를 공식 철회(Revert)**하였으나, 업스트림이 *"We will look into additional ways to curtail abuse"*라고 명시한 점과 구조적 캐시 효율 격차로 인해 **Antigravity CLI `v1.5.20` 하에서도 내장 `invoke_subagent(TypeName="self", ...)` 아키텍처를 영구 유지**한다:
+Antigravity CLI `v1.5.17+`~`v1.5.19` 당시 `.agents/agents/*`, 플러그인 에이전트, 또는 `define_subagent`로 정의된 커스텀 에이전트는 서버 측 궤적에 `agentScript=true` 플래그가 부여되어 토큰당 `4.00x`의 Gemini 쿼터 배수(KV 캐시 단절 합산 실측 `5.74x` 소모 — `google-antigravity/antigravity-cli#1890`)가 차감되었다. 비록 Google이 **`2026-11-30` (`2026-11-30T06:00:32Z`) 서버 측 `4.00x` 과금 배수를 공식 철회(Revert)**하였으나, 업스트림이 *"We will look into additional ways to curtail abuse"*라고 명시한 점과 구조적 캐시 효율 격차로 인해 **Antigravity CLI `v1.5.20` ~ `v1.5.23` (`google-antigravity` Python SDK `0.1.24` 정합) 하에서도 내장 `invoke_subagent(TypeName="self", ...)` 아키텍처를 영구 유지**한다:
 
 1. **`86.8%` Turn-1 KV 프리픽스 캐시 적중 (`6.4x` 미캐시 입력 토큰 절감)**: `1.00x` 동일 요율 하에서도 내장 `TypeName="self"`는 부모 기본 에이전트의 시스템 프롬프트와 도구 스키마 프리픽스를 100% 공유하여 첫 턴부터 **`13,506` cached tokens (`86.8%` 적중, `$0.15/1M`) 대비 단 `2,062` uncached input tokens**만 발생시키는 반면, `.agents/agents/*` 커스텀 에이전트는 KV 프리픽스 불일치로 **`13,223` uncached input tokens (`6.4x` 더 많은 미캐시 프롬프트 비용)**를 유발한다.
 2. **향후 어뷰징 억제 정책 재도입 면역 (Future Anti-Abuse Immunity)**: 모든 9인 역할을 온디맨드 스킬(`.agents/skills/terukirdo-roles/personas/<role>.md`) + 내장 `TypeName="self"` 캐리어 위에 유지함으로써 향후 서버 측 커스텀 에이전트 과금·속도 제한 정책 변화로부터 영구 격리된다.
@@ -51,21 +51,21 @@ invoke_subagent(
 
 ---
 
-## 4. 9-Role Operational Persona Matrix (Antigravity CLI `v1.5.12` / `v1.5.16` / `v1.5.20` Wire Baseline)
+## 4. 9-Role Operational Persona Matrix (Antigravity CLI `v1.5.23` · `v1.5.20` · `v1.5.16` · `v1.5.12` Wire Baseline)
 
-| Role ID (`role_id`) | Display Name | Carrier | `Model` Tier & Server Wire Resolution | Access Mode | Slash-Only | Persona Template |
+| Role ID (`role_id`) | Display Name | Carrier | `Model` Tier & Active Runtime Engine (`#2194`) | Access Mode | Slash-Only | Persona Template |
 |---|---|---|---|---|---|---|
-| `legion-commander` | Legion Commander | `self` | `inherit` (5-Mode Spine: `Gemini 4 Carbon` / `Gemini 4 Neon` / `Orchestrator` [`gemini-pro-orchestrator-neon`] / `Gemini 4 Hydrogen` / `Claude 5.5` · `GPT-OSS`) | `read_only` | `true` (`/agent-legion`, `/legion`) | [legion-commander.md](./personas/legion-commander.md) |
+| `legion-commander` | Legion Commander | `self` | `inherit` (5-Mode Spine: `Gemini 4 Carbon` / `Gemini 4 Neon` / `Orchestrator` [`gemini-pro-orchestrator-neon`] / `Gemini 4 Hydrogen` / `Claude 5.5`) | `read_only` | `true` (`/agent-legion`, `/legion`) | [legion-commander.md](./personas/legion-commander.md) |
 | `ralph-orchestrator` | Ralph Orchestrator | `self` | `inherit` (5-Mode Spine: parent session engine lossless propagation) | `read_only` | `false` | [ralph-orchestrator.md](./personas/ralph-orchestrator.md) |
-| `terukirdo-plan` | Terukirdo Plan | `self` | `pro` (`Gemini 4 Argon` — wire `gemini-4-hydrogen-tiered-xhigh`) | `read_only` | `false` | [terukirdo-plan.md](./personas/terukirdo-plan.md) |
+| `terukirdo-plan` | Terukirdo Plan | `self` | `pro` (`Gemini 4 Hydrogen Tiered XHigh` — `gemini-4-hydrogen-tiered-xhigh`) | `read_only` | `false` | [terukirdo-plan.md](./personas/terukirdo-plan.md) |
 | `agy-worker` | AGY Worker | `self` | `inherit` (5-Mode Spine implementation engine) | `write` | `false` | [agy-worker.md](./personas/agy-worker.md) |
 | `legion-worker` | Legion Worker | `self` | `inherit` (5-Mode Spine Octa-Ralph partition worker) | `write` | `false` | [legion-worker.md](./personas/legion-worker.md) |
-| `first-reviewer` | First Reviewer | `self` | `pro` (`Gemini 4 Argon` — wire `gemini-4-hydrogen-tiered-xhigh`) | `read_only` | `false` | [first-reviewer.md](./personas/first-reviewer.md) |
-| `tech-expert` | Tech Expert | `self` | `pro` (`Gemini 4 Argon` — wire `gemini-4-hydrogen-tiered-xhigh`) | `read_only` | `false` | [tech-expert.md](./personas/tech-expert.md) |
-| `universal-final-controller` | Universal Final Controller | `self` | `flash` (`Gemini 3.8 Flash` — wire `gemini-4-hydrogen-tiered-high`) | `read_only` | `false` | [universal-final-controller.md](./personas/universal-final-controller.md) |
-| `final-approach-control` | Final Approach Control | `self` | `flash` (`Gemini 3.8 Flash` — wire `gemini-4-hydrogen-tiered-high`) | `read_only` | `false` | [final-approach-control.md](./personas/final-approach-control.md) |
+| `first-reviewer` | First Reviewer | `self` | `pro` (`Gemini 4 Hydrogen Tiered XHigh` — `gemini-4-hydrogen-tiered-xhigh`) | `read_only` | `false` | [first-reviewer.md](./personas/first-reviewer.md) |
+| `tech-expert` | Tech Expert | `self` | `pro` (`Gemini 4 Hydrogen Tiered XHigh` — `gemini-4-hydrogen-tiered-xhigh`) | `read_only` | `false` | [tech-expert.md](./personas/tech-expert.md) |
+| `universal-final-controller` | Universal Final Controller | `self` | `flash` (`Gemini 4 Hydrogen Tiered High` — `gemini-4-hydrogen-tiered-high`) | `read_only` | `false` | [universal-final-controller.md](./personas/universal-final-controller.md) |
+| `final-approach-control` | Final Approach Control | `self` | `flash` (`Gemini 4 Hydrogen Tiered High` — `gemini-4-hydrogen-tiered-high`) | `read_only` | `false` | [final-approach-control.md](./personas/final-approach-control.md) |
 
-> **Multi-Provider Cross-AI Spine Reference**: 상위 세션이 외부 카탈로그 모델(`Claude 5.5` [`claude-opus-5-5-*` / `claude-sonnet-5-5-*`] 또는 `GPT-OSS` [`gpt-oss-120b-medium`])로 기동된 경우, `Model="inherit"` 역할들이 해당 엔진을 그대로 계승하고 `Model="pro"`(`Gemini 4 Argon`) 및 `Model="flash"`(`Gemini 3.8 Flash`)가 이종 프로바이더 교차 검증을 수행한다.
+> **Multi-Provider Cross-AI Spine Reference**: 상위 세션이 외부 카탈로그 모델(`Claude 5.5` [`claude-opus-5-5-*` / `claude-sonnet-5-5-*`]; 단독 `gemini-4-argon-*`, `gemini-3.8-flash-*`, `gpt-oss-120b-medium` 슬러그는 퇴역)로 기동된 경우, `Model="inherit"` 역할들이 해당 엔진을 그대로 계승하고 `Model="pro"`(`Gemini 4 Hydrogen Tiered XHigh`, `gemini-4-hydrogen-tiered-xhigh`) 및 `Model="flash"`(`Gemini 4 Hydrogen Tiered High`, `gemini-4-hydrogen-tiered-high`)가 이종 프로바이더 교차 검증을 수행한다.
 
 ---
 
@@ -78,13 +78,15 @@ invoke_subagent(
 
 ---
 
-## 6. Issue `#1886` 3-Stage Safety Monitor Defense & CLI `v1.5.19 ~ v1.5.20` Operational Primitives
+## 6. Issue `#1886`·`#2185` Defense & CLI `v1.5.19 ~ v1.5.23` Operational Primitives
 
-1. **Issue `#1886` 3단계 클라이언트 안전 모니터 방어 (Single-Command Shell Discipline)**:
-   - Antigravity CLI `v1.5.20`에서도 복합 셸 파이프라인이나 과도한 연속 도구 호출 시 사용자 쿼터로 동기 청구되는 3단계 클라이언트 안전 점검 파이프라인 — **Stage 1 (`agy_tool_safety` 로컬 매처) -> Stage 2 (`sir_flash_lite` 사전 점검, 버스트 시 `HTTP 429` 발생) -> Stage 3 (`severe_internal_risks_agy` / `gemini-4-hydrogen-sonar` 최대 약 300K 미캐시 궤적 문자 재전송 심사)** — 이 작동한다 (`google-antigravity/antigravity-cli#1886`).
-   - 모든 9인 역할은 `run_command` 호출 시 불필요한 복합 셸 체이닝(`&&`, `;`) 남발을 지양하고 **독립 단일 명령(Standalone Command) 또는 전용 Python 검증 스크립트 1회 호출** 규율을 준수한다.
-2. **CLI `v1.5.19 ~ v1.5.20` 운영 프리미티브 정합성**:
-   - **Quiet Subagent Auto-Resume (`v1.5.19+`)**: 백그라운드 태스크나 하위 서브에이전트가 실행 중인 동안 유휴(Quiet) 상태가 된 세션이 무기한 멈추지 않고 자동 재개(Auto-Resume)되어 다단계 Ralph Loop 및 `/agent-legion` Octa-Ralph 웨이브 안정성을 보장한다.
+1. **Issue `#1886` & `#1892` 3단계 클라이언트 안전 모니터 방어 (Atomic Multi-Edit `Edits` & Single-Command Shell Discipline)**:
+   - Antigravity CLI `v1.5.20` ~ `v1.5.23`에서도 복합 셸 파이프라인이나 과도한 연속 파일 편집·도구 호출 시 사용자 쿼터로 동기 청구되는 3단계 클라이언트 안전 점검 파이프라인 — **Stage 1 (`agy_tool_safety` 로컬 매처) -> Stage 2 (`sir_flash_lite` 사전 점검, 버스트 시 `HTTP 429` 및 `+3.5–3.8s` 지연 발생) -> Stage 3 (`severe_internal_risks_agy` / `gemini-4-hydrogen-sonar` 최대 약 300K 미캐시 궤적 문자 재전송 심사)** — 이 작동한다 (`google-antigravity/antigravity-cli#1886`).
+   - Write 역할(`agy-worker`, `legion-worker`)은 다중 헝크 파일 수정 시 `v1.5.22` 원자적 `edit_file(Path=..., Edits=[...])` 배치를 우선하여 파일당 안전 모니터 평가 횟수를 `N - 1`회 절감하고, 모든 9인 역할은 `run_command` 호출 시 불필요한 복합 셸 체이닝(`&&`, `;`) 남발을 지양하고 **독립 단일 명령(Standalone Command) 또는 전용 Python 검증 스크립트 1회 호출** 규율을 준수한다.
+2. **CLI `v1.5.19 ~ v1.5.23` 운영 프리미티브 정합성**:
+   - **Quota Inspection (`agy usage`, `v1.5.22`)**: 대화 개설 없이 `agy usage [--json] [--output-format text|json|stream-json]`으로 주간·5시간 쿼터를 즉시 조회한다.
+   - **Quiet Auto-Resume (`v1.5.19+`) & Post-`send_message` Wakeup (`v1.5.22`)**: 백그라운드 태스크·서브에이전트 구동 및 `send_message` 전송 이후 유휴 정지 없이 자동 재개되며, `Model` 티어는 `inherit | pro | flash | flash_lite` 4종으로 고정된다(`#2194`).
+   - **`rootConversationId` Read-Only Isolation & `PostToolUse` `overwriteResult` (`v1.5.21`~`v1.5.23`)**: `pre_tool_use_policy.py`는 자식 로컬 사용자 입력 부재 시에만 `rootConversationId`를 읽기 전용 부모 슬래시/세션 의도 폴백으로 참조하고(`_resolve_active_role`·쓰기 경로 확장 절대 금지), 복합 명령 세그먼트별 `deny > force_ask > allow` 검증 및 `edit_file` 기존 시크릿 `force_ask`를 강제하며, `post_tool_use_review.py`는 `run_command` 원시 어셈블리 출력을 `overwriteResult`로 마스킹(`#2185`)한다.
    - **Conversation Lifecycle & Storage Compaction (`agy conversations list | clean | compact`)**: 유휴 저장 대화 및 자식 서브에이전트 궤적 조회·정리(`list`, `clean`)와 백업 보존형 턴 메타데이터 중복 제거 압축(`compact`)을 지원한다.
    - **Custom Model High-Effort Reasoning (`--effort xhigh | max`)**: `customModels` 및 `gemini-api://` 엔드포인트에서 `--effort` / `thinkingLevel`의 `xhigh` 및 `max` 추론 강도가 Gemini Developer API 코덱에 직접 매핑된다.
-   - **ACP Cross-App Session Isolation (`agy acp` JSON-RPC `-32002`) & Headless `--conversation` Fail-Fast**: `agy acp`는 타 앱 세션을 목록에서 숨기고 로드/재개 시 즉시 `-32002` 에러로 격리하며, 헤드리스 `-p` / `stream-json` 실행 시 존재하지 않는 `--conversation <id>`에 대해 새 세션을 암묵 생성하지 않고 즉시 비-0 종료 코드(Non-Zero Fail-Fast)로 실패한다.
+   - **ACP `session/fork` & Cross-App Session Isolation (`agy acp` JSON-RPC `-32002`, `v1.5.20`~`v1.5.23`) + Headless `--conversation` Fail-Fast**: `agy acp`는 최상위 세션 `session/fork`를 지원하고 미존재/타 앱 세션 요청 시 즉시 `-32002` 에러로 격리하며, 헤드리스 `-p` / `stream-json` 실행 시 존재하지 않는 `--conversation <id>`에 대해 즉시 비-0 종료 코드(Non-Zero Fail-Fast)로 실패한다.

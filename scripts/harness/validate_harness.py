@@ -90,6 +90,14 @@ AGY_CLI_V1520_CATALOG_MODELS = (
     AGY_CLI_V1520_GEMINI_MODELS | AGY_CLI_V1520_EXTERNAL_MODELS
 )
 
+# Antigravity CLI v1.5.23 live 20-slug catalog (2026-12-03; 100% parity with v1.5.20)
+AGY_CLI_V1523_RETIRED_STANDALONE_SLUGS = frozenset(AGY_CLI_V1520_RETIRED_STANDALONE_SLUGS)
+AGY_CLI_V1523_GEMINI_MODELS = frozenset(AGY_CLI_V1520_GEMINI_MODELS)
+AGY_CLI_V1523_EXTERNAL_MODELS = frozenset(AGY_CLI_V1520_EXTERNAL_MODELS)
+AGY_CLI_V1523_CATALOG_MODELS = AGY_CLI_V1523_GEMINI_MODELS | AGY_CLI_V1523_EXTERNAL_MODELS
+
+AGENTS_MD_TEMPLATE_BUDGET_BYTES = 20000
+
 FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}
 
 GROUPED_HOOK_EVENTS = {"PreToolUse", "PostToolUse"}
@@ -176,6 +184,10 @@ FENCE_RE = re.compile(r"^`{3,}")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 MD_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)")
 SKILL_REL_PATH_RE = re.compile(r"\.agents/skills/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+")
+PROJECT_CUSTOM_BLOCK_RE = re.compile(
+    r"<!--\s*PROJECT-CUSTOM:START\s*-->[\s\S]*?(?:<!--\s*PROJECT-CUSTOM:END\s*-->|\Z)",
+    re.IGNORECASE,
+)
 
 
 def strip_code_blocks_and_inline(markdown_text):
@@ -583,6 +595,89 @@ def validate_skills_directory(base_dir, strict=False):
     return errors
 
 
+def validate_agents_md(base_dir: Path | str, strict: bool = False) -> list[str]:
+    agents_md_path = Path(base_dir) / "AGENTS.md"
+    if not agents_md_path.is_file():
+        return []
+
+    errors: list[str] = []
+    try:
+        raw = agents_md_path.read_bytes()
+    except Exception as e:
+        return [f"Failed to read AGENTS.md: {e}"]
+
+    if raw.startswith(b"\xef\xbb\xbf"):
+        errors.append("UTF-8 BOM detected in AGENTS.md (must be UTF-8 without BOM)")
+        raw = raw[3:]
+
+    try:
+        text = raw.decode("utf-8")
+    except Exception as e:
+        errors.append(f"Invalid UTF-8 encoding in AGENTS.md: {e}")
+        return errors
+
+    stripped = PROJECT_CUSTOM_BLOCK_RE.sub("", text)
+    template_bytes = len(stripped.encode("utf-8"))
+    if template_bytes > AGENTS_MD_TEMPLATE_BUDGET_BYTES:
+        errors.append(
+            f"AGENTS.md template size {template_bytes} bytes exceeds "
+            f"{AGENTS_MD_TEMPLATE_BUDGET_BYTES}-byte template budget"
+        )
+
+    if strict and len(raw) > MAX_RULE_FILE_BYTES:
+        errors.append(
+            f"AGENTS.md total size {len(raw)} bytes exceeds {MAX_RULE_FILE_BYTES}-byte CLI inline rule limit"
+        )
+
+    has_leading_fm = text.startswith("---") or text.lstrip().startswith("---")
+    if has_leading_fm or strict:
+        if not text.startswith("---"):
+            errors.append("AGENTS.md missing leading YAML frontmatter delimiter '---' at byte 0")
+        else:
+            fm_match = re.match(r"\A---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*)|\Z)", text)
+            if fm_match is None:
+                errors.append(
+                    "Invalid YAML frontmatter in AGENTS.md: File does not contain closing line-anchored '---' delimiter"
+                )
+            else:
+                fm_block = fm_match.group(1)
+                if "---" in fm_block:
+                    errors.append("AGENTS.md frontmatter 'description' must not contain '---'")
+                sanitized_text = text if "---" not in fm_block else (
+                    "---\n" + fm_block.replace("---", "___") + "\n---\n" + (fm_match.group(2) or "")
+                )
+                meta, body = parse_frontmatter(sanitized_text)
+                if not isinstance(meta, dict):
+                    errors.append(f"Invalid YAML frontmatter in AGENTS.md: {meta}")
+                else:
+                    raw_fm_lines = [
+                        ln for ln in fm_block.splitlines() if ln.strip() and not ln.strip().startswith("#")
+                    ]
+                    has_multiline_raw = any(
+                        ln.startswith((" ", "\t"))
+                        or ln.split(":", 1)[-1].strip() in (">", "|", ">-", "|-")
+                        for ln in raw_fm_lines
+                    )
+                    raw_desc = meta.get("description") if "description" in meta else meta.get("summary")
+                    if not isinstance(raw_desc, str) or not raw_desc.strip():
+                        errors.append(
+                            "AGENTS.md frontmatter must define a non-empty string 'description' (or 'summary')"
+                        )
+                    else:
+                        if "\n" in raw_desc or "\r" in raw_desc or has_multiline_raw:
+                            errors.append("AGENTS.md frontmatter 'description' must be a single-line string")
+                        if len(raw_desc.encode("utf-8")) > 1024:
+                            errors.append(
+                                f"AGENTS.md frontmatter 'description' exceeds 1024 UTF-8 bytes ({len(raw_desc.encode('utf-8'))} B)"
+                            )
+                        if "PROJECT-CUSTOM" in raw_desc.upper():
+                            errors.append("AGENTS.md frontmatter 'description' must not contain 'PROJECT-CUSTOM'")
+                    if not isinstance(body, str) or not body.strip():
+                        errors.append("Empty body in AGENTS.md")
+
+    return errors
+
+
 def validate_harness(strict=False, base_dir=None):
     if base_dir is None:
         base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -725,6 +820,7 @@ def validate_harness(strict=False, base_dir=None):
             if not os.path.isfile(full_script):
                 errors.append(f"Missing required harness script: {rel_script.replace(os.sep, '/')}")
 
+    errors.extend(validate_agents_md(base_path, strict=strict))
     errors.extend(validate_rules_directory(base_dir))
     errors.extend(validate_hooks_config(base_dir))
     errors.extend(validate_skills_directory(base_dir, strict=strict))

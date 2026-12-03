@@ -4,35 +4,15 @@ import os
 import json
 import subprocess
 from pathlib import Path
-from common import load_input, respond_json, log_stderr, find_repo_root
+from common import load_input, respond_json, log_stderr, find_repo_root, unwrap_customization_dir, resolve_repo_root
 
 MAX_ATTEMPTS = 2
 BYPASS_TERMINATION_REASONS = {"USER_CANCELED", "ERROR", "TERMINAL_CUSTOM_HOOK"}
 
 
-def resolve_repo_root(payload: dict) -> Path:
-    cwd_val = payload.get("cwd")
-    if isinstance(cwd_val, str) and cwd_val.strip():
-        cwd_path = Path(cwd_val)
-        if cwd_path.is_dir():
-            try:
-                out = subprocess.check_output(
-                    ["git", "rev-parse", "--show-toplevel"],
-                    cwd=cwd_path,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                ).strip()
-                if out:
-                    return Path(out)
-            except Exception:
-                pass
-    root = find_repo_root()
-    if root.name == ".agents":
-        return root.parent
-    return root
-
-
 def get_state_file(root: Path) -> Path:
+    if (root / ".agent").is_dir() and not (root / ".agents").exists():
+        return root / ".agent" / "state" / "stop_gate_state.json"
     return root / ".agents" / "state" / "stop_gate_state.json"
 
 
@@ -142,12 +122,20 @@ def main() -> int:
         if (
             p_lower in {
                 ".agents/state/stop_gate_state.json",
+                ".agent/state/stop_gate_state.json",
                 ".agents/state/harness_manifest.json",
+                ".agent/state/harness_manifest.json",
                 ".terkirdo_pre_cache.md",
                 ".agents/skills/self-evolution/scripts/index",
+                ".agent/skills/self-evolution/scripts/index",
             }
-            or p_lower.startswith(".agents/skills/self-evolution/scripts/index/")
-            or p_lower.startswith(".agents/state/legion_radio.db")
+            or p_lower.startswith(
+                (
+                    ".agents/skills/self-evolution/scripts/index/",
+                    ".agent/skills/self-evolution/scripts/index/",
+                )
+            )
+            or p_lower.startswith((".agents/state/legion_radio.db", ".agent/state/legion_radio.db"))
         ):
             continue
 
@@ -158,10 +146,23 @@ def main() -> int:
         meaningful_work = True
 
         # Harness files prefixes
-        is_harness = any(p_lower.startswith(pref) for pref in [
-            ".agents/", "scripts/", "tests/", "docs/", "agents/", "reference/",
-            "terukirdo_protocol_", "agents.md", "readme.md", "테르키르도.zip", ".gitignore"
-        ])
+        is_harness = p_lower in {".agents", ".agent"} or any(
+            p_lower.startswith(pref)
+            for pref in [
+                ".agents/",
+                ".agent/",
+                "scripts/",
+                "tests/",
+                "docs/",
+                "agents/",
+                "reference/",
+                "terukirdo_protocol_",
+                "agents.md",
+                "readme.md",
+                "테르키르도.zip",
+                ".gitignore",
+            ]
+        )
         if not is_harness and not path_str.endswith(".md"):
             code_modified = True
 
