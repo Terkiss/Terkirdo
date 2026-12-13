@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-import re
 import sys
+
+sys.dont_write_bytecode = True
+
+import re
 import subprocess
 import json
 from pathlib import Path
@@ -199,19 +202,26 @@ def check_python_file_syntax(filepath: Path) -> str:
 def get_git_status_porcelain(root: Path) -> list[str]:
     try:
         output = subprocess.check_output(
-            ["git", "status", "--porcelain"],
+            ["git", "-c", "core.quotepath=false", "status", "--porcelain"],
             cwd=root,
             stderr=subprocess.DEVNULL,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
         )
         paths = []
-        for line in output.splitlines():
+        for raw_line in output.splitlines():
+            line = raw_line.rstrip("\r\n")
             if not line.strip():
                 continue
-            path = line[3:].strip()
+            path = line[3:].strip() if len(line) > 3 and line[2] == " " else line.strip()
             if " -> " in path:
-                path = path.split(" -> ", 1)[1]
-            paths.append(path)
+                path = path.split(" -> ", 1)[1].strip()
+            if len(path) >= 2 and path[0] == '"' and path[-1] == '"':
+                path = path[1:-1]
+            if path:
+                paths.append(path)
         return paths
     except Exception:
         return []
@@ -219,86 +229,112 @@ def get_git_status_porcelain(root: Path) -> list[str]:
 
 def main() -> int:
     try:
-        payload = load_input()
-    except Exception as e:
-        log_stderr(f"Post Hook payload error: {e}")
+        try:
+            payload = load_input()
+        except Exception as e:
+            log_stderr(f"Post Hook payload error: {e}")
+            respond_json({})
+            return 0
+
+        if not isinstance(payload, dict):
+            respond_json({})
+            return 0
+
+        root = resolve_repo_root(payload)
+        tool_call = payload.get("toolCall", {})
+        raw_tool_name = tool_call.get("name") if isinstance(tool_call, dict) else None
+        tool_name = raw_tool_name.strip().lower() if isinstance(raw_tool_name, str) else None
+        args = tool_call.get("args", {}) if isinstance(tool_call, dict) else {}
+        if not isinstance(args, dict):
+            args = {}
+
+        raw_paths: list[str] = []
+        for key in TARGET_PATH_KEYS:
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                raw_paths.append(val.strip())
+
+        edits = args.get("Edits")
+        if isinstance(edits, list):
+            for item in edits:
+                if isinstance(item, dict):
+                    for key in TARGET_PATH_KEYS:
+                        eval_str = item.get(key)
+                        if isinstance(eval_str, str) and eval_str.strip():
+                            raw_paths.append(eval_str.strip())
+
+        analyzed_paths: list[str] = []
+        seen_paths: set[str] = set()
+        if raw_paths:
+            for raw_p in raw_paths:
+                target_path = Path(raw_p)
+                if not target_path.is_absolute():
+                    target_path = root / target_path
+                norm_p = normalize_path(str(target_path))
+                cmp_p = norm_p.lower() if sys.platform.startswith("win") else norm_p
+                if cmp_p not in seen_paths:
+                    seen_paths.add(cmp_p)
+                    analyzed_paths.append(norm_p)
+        else:
+            changed = get_git_status_porcelain(root)
+            for p in changed:
+                norm_p = normalize_path(str(root / p))
+                cmp_p = norm_p.lower() if sys.platform.startswith("win") else norm_p
+                if cmp_p not in seen_paths:
+                    seen_paths.add(cmp_p)
+                    analyzed_paths.append(norm_p)
+
+        warnings = []
+        for path_str in analyzed_paths:
+            path = Path(path_str)
+            raw_base = path.name
+            clean_base = raw_base.split(":", 1)[0].rstrip(". ")
+            candidate_names = (raw_base.lower(), clean_base.lower())
+            for hint in HIGH_RISK_PATH_HINTS:
+                h_low = hint.lower()
+                if any(h_low in cname for cname in candidate_names if cname):
+                    label = f"{raw_base} ({clean_base})" if clean_base and clean_base != raw_base else raw_base
+                    warnings.append(f"Modification to sensitive/config path: {label}")
+                    break
+            try:
+                is_reg_file = path.is_file()
+            except OSError:
+                is_reg_file = False
+            if is_reg_file:
+                syntax_err = check_python_file_syntax(path)
+                if syntax_err:
+                    warnings.append(syntax_err)
+
+        if warnings:
+            log_stderr("[post-tool-review] WARNINGS:")
+            for w in warnings:
+                log_stderr(f"  - {w}")
+
+        raw_result = payload.get("result")
+        if tool_name == "run_command" and isinstance(raw_result, str) and raw_result:
+            redacted_result = sanitize_disassembly_output(raw_result)
+            if redacted_result is not None:
+                log_stderr(
+                    "[post-tool-review] WARNING: Raw x86/x64 disassembly detected in run_command output; "
+                    "applying PostToolUse overwriteResult sanitization (#2185)."
+                )
+                respond_json({"overwriteResult": redacted_result})
+                return 0
+
+        respond_json({})
+        return 0
+    except SystemExit:
+        raise
+    except BaseException as exc:
+        log_stderr(f"Post Hook internal error: {exc}")
         respond_json({})
         return 0
 
-    root = resolve_repo_root(payload)
-    tool_call = payload.get("toolCall", {})
-    tool_name = tool_call.get("name") if isinstance(tool_call, dict) else None
-    args = tool_call.get("args", {}) if isinstance(tool_call, dict) else {}
-    if not isinstance(args, dict):
-        args = {}
-
-    raw_paths: list[str] = []
-    for key in TARGET_PATH_KEYS:
-        val = args.get(key)
-        if isinstance(val, str) and val.strip():
-            raw_paths.append(val.strip())
-
-    edits = args.get("Edits")
-    if isinstance(edits, list):
-        for item in edits:
-            if isinstance(item, dict):
-                for key in TARGET_PATH_KEYS:
-                    eval_str = item.get(key)
-                    if isinstance(eval_str, str) and eval_str.strip():
-                        raw_paths.append(eval_str.strip())
-
-    analyzed_paths: list[str] = []
-    seen_paths: set[str] = set()
-    if raw_paths:
-        for raw_p in raw_paths:
-            target_path = Path(raw_p)
-            if not target_path.is_absolute():
-                target_path = root / target_path
-            norm_p = normalize_path(str(target_path))
-            cmp_p = norm_p.lower() if sys.platform.startswith("win") else norm_p
-            if cmp_p not in seen_paths:
-                seen_paths.add(cmp_p)
-                analyzed_paths.append(norm_p)
-    else:
-        changed = get_git_status_porcelain(root)
-        for p in changed:
-            norm_p = normalize_path(str(root / p))
-            cmp_p = norm_p.lower() if sys.platform.startswith("win") else norm_p
-            if cmp_p not in seen_paths:
-                seen_paths.add(cmp_p)
-                analyzed_paths.append(norm_p)
-
-    warnings = []
-    for path_str in analyzed_paths:
-        path = Path(path_str)
-        for hint in HIGH_RISK_PATH_HINTS:
-            if hint.lower() in path.name.lower():
-                warnings.append(f"Modification to sensitive/config path: {path.name}")
-                break
-        if path.is_file():
-            syntax_err = check_python_file_syntax(path)
-            if syntax_err:
-                warnings.append(syntax_err)
-
-    if warnings:
-        log_stderr("[post-tool-review] WARNINGS:")
-        for w in warnings:
-            log_stderr(f"  - {w}")
-
-    raw_result = payload.get("result")
-    if tool_name == "run_command" and isinstance(raw_result, str) and raw_result:
-        redacted_result = sanitize_disassembly_output(raw_result)
-        if redacted_result is not None:
-            log_stderr(
-                "[post-tool-review] WARNING: Raw x86/x64 disassembly detected in run_command output; "
-                "applying PostToolUse overwriteResult sanitization (#2185)."
-            )
-            respond_json({"overwriteResult": redacted_result})
-            return 0
-
-    respond_json({})
-    return 0
-
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        respond_json({})

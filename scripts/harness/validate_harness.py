@@ -96,6 +96,18 @@ AGY_CLI_V1523_GEMINI_MODELS = frozenset(AGY_CLI_V1520_GEMINI_MODELS)
 AGY_CLI_V1523_EXTERNAL_MODELS = frozenset(AGY_CLI_V1520_EXTERNAL_MODELS)
 AGY_CLI_V1523_CATALOG_MODELS = AGY_CLI_V1523_GEMINI_MODELS | AGY_CLI_V1523_EXTERNAL_MODELS
 
+# Antigravity CLI v1.5.28 live 20-slug catalog (100% parity with v1.5.23 & v1.5.20)
+AGY_CLI_V1528_RETIRED_STANDALONE_SLUGS = frozenset(AGY_CLI_V1523_RETIRED_STANDALONE_SLUGS)
+AGY_CLI_V1528_GEMINI_MODELS = frozenset(AGY_CLI_V1523_GEMINI_MODELS)
+AGY_CLI_V1528_EXTERNAL_MODELS = frozenset(AGY_CLI_V1523_EXTERNAL_MODELS)
+AGY_CLI_V1528_CATALOG_MODELS = AGY_CLI_V1528_GEMINI_MODELS | AGY_CLI_V1528_EXTERNAL_MODELS
+
+# Antigravity CLI v1.5.29 live 20-slug catalog (2026-12-12; 100% parity with v1.5.28, v1.5.23 & v1.5.20)
+AGY_CLI_V1529_RETIRED_STANDALONE_SLUGS = frozenset(AGY_CLI_V1523_RETIRED_STANDALONE_SLUGS)
+AGY_CLI_V1529_GEMINI_MODELS = frozenset(AGY_CLI_V1523_GEMINI_MODELS)
+AGY_CLI_V1529_EXTERNAL_MODELS = frozenset(AGY_CLI_V1523_EXTERNAL_MODELS)
+AGY_CLI_V1529_CATALOG_MODELS = AGY_CLI_V1529_GEMINI_MODELS | AGY_CLI_V1529_EXTERNAL_MODELS
+
 AGENTS_MD_TEMPLATE_BUDGET_BYTES = 20000
 
 FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}
@@ -358,6 +370,19 @@ def validate_rules_directory(base_dir):
     return errors
 
 
+_HOOK_PYTHON_EXES = {"python", "python3", "py", "python.exe", "python3.exe", "py.exe"}
+_HOOK_PYTHON_VERSIONED_RE = re.compile(r"^python3\.\d+(?:\.exe)?$", re.IGNORECASE)
+_HOOK_SHELL_EXES = {"sh", "bash", "zsh", "pwsh", "pwsh.exe", "powershell", "powershell.exe"}
+_HOOK_DIRECT_SCRIPT_EXTS = (".py", ".pyc", ".pyo", ".pyw", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd")
+_WINDOWS_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+
+
+def _strip_outer_quotes(token: str) -> str:
+    if len(token) >= 2 and ((token[0] == '"' and token[-1] == '"') or (token[0] == "'" and token[-1] == "'")):
+        return token[1:-1]
+    return token
+
+
 def _validate_hook_handler(handler, ctx_label, agents_root, errors):
     if not isinstance(handler, dict):
         errors.append(f"Hook handler in {ctx_label} must be a JSON object")
@@ -373,17 +398,41 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors):
         return
 
     try:
-        tokens = shlex.split(cmd, posix=True)
-    except Exception:
-        tokens = cmd.split()
+        raw_tokens = shlex.split(cmd, posix=False)
+    except ValueError:
+        raw_tokens = cmd.split()
 
-    if tokens and os.path.basename(tokens[0]).lower() in ("python", "python3", "py", "python.exe", "python3.exe"):
-        script_arg = None
+    tokens = [_strip_outer_quotes(tok) for tok in raw_tokens]
+    if not tokens or not tokens[0]:
+        errors.append(f"Hook handler in {ctx_label} missing executable token in 'command'")
+        return
+
+    first_tok = tokens[0]
+    exe_base = first_tok.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    is_python_exe = exe_base in _HOOK_PYTHON_EXES or bool(_HOOK_PYTHON_VERSIONED_RE.match(exe_base))
+
+    script_arg = None
+    if is_python_exe:
         i = 1
         while i < len(tokens):
             tok = tokens[i]
-            if tok == "-X" and i + 1 < len(tokens):
-                i += 2
+            if not tok:
+                i += 1
+                continue
+            if tok == "--":
+                if i + 1 < len(tokens) and tokens[i + 1]:
+                    script_arg = tokens[i + 1]
+                break
+            if tok in ("-c", "-m") or (
+                not tok.startswith("--") and (tok.startswith("-c") or tok.startswith("-m"))
+            ):
+                errors.append(
+                    f"Hook command in {ctx_label} must invoke a relative hook script under .agents/, "
+                    f"not inline '{tok}'"
+                )
+                return
+            if tok in ("-X", "-W", "--check-hash-based-pycs"):
+                i += 2 if i + 1 < len(tokens) else 1
                 continue
             if tok.startswith("-"):
                 i += 1
@@ -391,13 +440,94 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors):
             script_arg = tok
             break
 
-        if script_arg:
-            resolved_script = agents_root / script_arg
-            if not resolved_script.is_file():
-                errors.append(
-                    f"Hook command script '{script_arg}' in {ctx_label} does not exist relative to .agents/ "
-                    f"(expected {resolved_script.as_posix()})"
-                )
+        if not script_arg:
+            errors.append(f"Hook command in {ctx_label} missing target hook script path after '{first_tok}'")
+            return
+    elif exe_base in _HOOK_SHELL_EXES:
+        i = 1
+        while i < len(tokens):
+            tok = tokens[i]
+            if not tok:
+                i += 1
+                continue
+            tok_low = tok.lower()
+            if tok_low in ("-c", "-command", "-encodedcommand", "-e", "-enc"):
+                script_arg = None
+                break
+            if tok_low in ("-file", "-f"):
+                if i + 1 < len(tokens) and tokens[i + 1]:
+                    script_arg = tokens[i + 1]
+                break
+            if tok_low in ("-executionpolicy", "-ep", "-o", "-workingdirectory"):
+                i += 2 if i + 1 < len(tokens) else 1
+                continue
+            if tok.startswith("-"):
+                i += 1
+                continue
+            script_arg = tok
+            break
+    elif (
+        exe_base.endswith(_HOOK_DIRECT_SCRIPT_EXTS)
+        or first_tok.lower().startswith("file:")
+        or first_tok.startswith((".", "\\\\", "//"))
+        or "/" in first_tok
+        or "\\" in first_tok
+        or bool(_WINDOWS_DRIVE_PREFIX_RE.match(first_tok))
+    ):
+        script_arg = first_tok
+
+    if script_arg is None:
+        return
+
+    # Rule 1 (Relative-Only): reject absolute, root (/ or \), Windows drive, UNC, or file:// paths.
+    if (
+        script_arg.lower().startswith("file:")
+        or script_arg.startswith(("\\\\", "//", "/", "\\"))
+        or bool(_WINDOWS_DRIVE_PREFIX_RE.match(script_arg))
+        or os.path.isabs(script_arg)
+    ):
+        errors.append(
+            f"Hook command script '{script_arg}' in {ctx_label} must be a relative path under .agents/ "
+            "(absolute, Windows drive, UNC, and file:// paths are forbidden)"
+        )
+        return
+
+    # Rule 2 ('..' Traversal & Symlink Escape): keep resolved target strictly inside .agents/.
+    norm_rel = script_arg.replace("\\", "/")
+    segments = [seg for seg in norm_rel.split("/") if seg != ""]
+    if not segments or ".." in segments:
+        errors.append(
+            f"Hook command script '{script_arg}' in {ctx_label} escapes .agents/ via '..' parent traversal"
+        )
+        return
+
+    agents_root_path = Path(agents_root)
+    candidate_path = agents_root_path.joinpath(*segments)
+    try:
+        resolved_agents_root = agents_root_path.resolve(strict=False)
+        resolved_script = candidate_path.resolve(strict=False)
+        resolved_script.relative_to(resolved_agents_root)
+    except (OSError, RuntimeError, ValueError):
+        errors.append(
+            f"Hook command script '{script_arg}' in {ctx_label} resolves outside .agents/ boundary"
+        )
+        return
+
+    # Rule 3 (CLI v1.5.28+ Bundle Hygiene): flag dot-prefixed and __pycache__ segments WITHOUT early return
+    # so Rule 4 still appends "does not exist relative to .agents/" when the target file is missing.
+    hygiene_segments = [seg for seg in segments if seg.startswith(".") or seg.lower() == "__pycache__"]
+    if hygiene_segments:
+        errors.append(
+            f"Hook command script '{script_arg}' in {ctx_label} contains dot-prefixed or '__pycache__' "
+            f"segment(s) {hygiene_segments} rejected by CLI v1.5.28+ plugin bundle hygiene"
+        )
+
+    # Rule 4 (Existence relative to .agents/):
+    if not candidate_path.is_file():
+        errors.append(
+            f"Hook command script '{script_arg}' in {ctx_label} does not exist relative to .agents/ "
+            f"(expected {candidate_path.as_posix()})"
+        )
 
 
 def validate_hooks_config(base_dir):

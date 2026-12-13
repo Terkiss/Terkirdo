@@ -1,5 +1,5 @@
 ---
-description: "Terukirdo v6.0 harness SSOT: Tier 0-3 routing, Mode x Skill map, 9-role Zero-Tax TypeName=self engine (inherit/pro/flash), Rework handle reuse, 4-element defect contract, slash-only /agent-legion and /swarm, Approval Binding, and Read-Only Final Control (aligned to agy v1.5.23 and Python SDK v0.1.24; details in docs/harness/multi-engine-dispatch.md)."
+description: "Terukirdo v6.0 harness SSOT: Tier 0-3 routing, Mode x Skill map, 9-role Zero-Tax TypeName=self engine (inherit/pro/flash), Rework handle reuse, 4-element defect contract, slash-only /agent-legion and /swarm, Approval Binding, and Read-Only Final Control (aligned to agy v1.5.29 / v1.5.23 baseline and Python SDK v0.1.24; details in docs/harness/multi-engine-dispatch.md)."
 ---
 
 # Project Instructions
@@ -68,7 +68,7 @@ description: "Terukirdo v6.0 harness SSOT: Tier 0-3 routing, Mode x Skill map, 9
 
 ## Ralph Loop 에이전트 (Zero-Tax 9-Role Skill Engine — `TypeName="self"` × `.agents/skills/terukirdo-roles/`)
 
-Antigravity CLI `v1.5.23` (`v1.5.20`·`v1.5.16` 카탈로그 · `v1.5.12` Wire 베이스라인 · SDK `0.1.24`) 환경에서 Issue `#1890`(`2026-11-30` 서버 측 `4.00x` 과세 롤백 이후에도 유효한 **`86.8%` Turn-1 KV 프리픽스 캐시 적중 [`6.4x` 미캐시 입력 토큰 절감]** 및 향후 어뷰징 제재 면역)을 보존하기 위해 `.agents/agents/*`는 영구 퇴역되며, 내장 `1.00x` 캐리어 `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`와 `.agents/hooks/pre_tool_use_policy.py` 물리 방패로 9대 역할을 조율한다.
+Antigravity CLI `v1.5.29` (`v1.5.23`·`v1.5.20`·`v1.5.16` 카탈로그 · `v1.5.12` Wire 베이스라인 · SDK `0.1.24`) 환경에서 Issue `#1890`(`2026-11-30` 서버 측 `4.00x` 과세 롤백 이후에도 유효한 **`86.8%` Turn-1 KV 프리픽스 캐시 적중 [`6.4x` 미캐시 입력 토큰 절감]** 및 향후 어뷰징 제재 면역)을 보존하기 위해 `.agents/agents/*`는 영구 퇴역되며, 내장 `1.00x` 캐리어 `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`와 `.agents/hooks/pre_tool_use_policy.py` 물리 방패로 9대 역할을 조율한다.
 
 | 역할 | Role ID (`[TERUKIRDO_ROLE: ...]`) | 페르소나 실무 템플릿 | 내장 캐리어 & 엔진 (`TypeName="self"`, `Model`) | 권한 (`PreToolUse` 강제) |
 | --- | --- | --- | --- | --- |
@@ -136,19 +136,20 @@ git diff --cached --check
 
 ---
 
-## Multi-Engine Dispatch, CLI v1.5.23 & Python SDK v0.1.24 Digest
+## Multi-Engine Dispatch, CLI v1.5.29 (v1.5.23 Baseline) & Python SDK v0.1.24 Digest
 
 상세 카탈로그·훅·SDK 명세는 `docs/harness/multi-engine-dispatch.md`에 수록되어 있으며 핵심 불변식은 다음과 같다:
 
-* **라이브 20슬러그 카탈로그 (`AGY_CLI_V1523_CATALOG_MODELS` == `AGY_CLI_V1520_CATALOG_MODELS`, 역사적 `v1.5.16` 27종·`v1.5.12` 20종 하위 호환)**:
-  - **Gemini 4 (14종)**: `Gemini 4 Carbon` (`gemini-4-carbon-low` · `gemini-4-carbon-medium` · `gemini-4-carbon-high`), `Gemini 4 Neon` (`gemini-4-neon-low` · `gemini-4-neon-medium` · `gemini-4-neon-high` · `gemini-4-neon-xhigh`), `Orchestrator` (`gemini-pro-orchestrator` · `gemini-pro-orchestrator-neon` · `gemini-pro-orchestrator-argon`; `--effort` / `thinkingLevel` `low|medium|high|xhigh|max`), `Gemini 4 Hydrogen` (`gemini-4-hydrogen-low` · `gemini-4-hydrogen-medium` · `gemini-4-hydrogen-high` · `gemini-4-hydrogen-xhigh`).
+* **라이브 20슬러그 카탈로그 (`AGY_CLI_V1529_CATALOG_MODELS` == `AGY_CLI_V1528_CATALOG_MODELS` == `AGY_CLI_V1523_CATALOG_MODELS` == `AGY_CLI_V1520_CATALOG_MODELS`, 역사적 `v1.5.16` 27종·`v1.5.12` 20종 하위 호환)**:
+  - **Gemini 4 (14종)**: `Gemini 4 Carbon` (`gemini-4-carbon-low` · `gemini-4-carbon-medium` · `gemini-4-carbon-high`), `Gemini 4 Neon` (`gemini-4-neon-low` · `gemini-4-neon-medium` · `gemini-4-neon-high` · `gemini-4-neon-xhigh`), `Orchestrator` (`gemini-pro-orchestrator` · `gemini-pro-orchestrator-neon` · `gemini-pro-orchestrator-argon`; `--effort` / `thinkingLevel` `none|low|medium|high|xhigh|max`), `Gemini 4 Hydrogen` (`gemini-4-hydrogen-low` · `gemini-4-hydrogen-medium` · `gemini-4-hydrogen-high` · `gemini-4-hydrogen-xhigh`).
   - **External Claude 5.5 (6종)**: `claude-opus-5-5-low` · `claude-opus-5-5-medium` · `claude-opus-5-5-high` · `claude-sonnet-5-5-low` · `claude-sonnet-5-5-medium` · `claude-sonnet-5-5-high` (단독 `gemini-4-argon-*`, `gemini-3.8-flash-*`, `gpt-oss-120b-medium` 7종은 단독 CLI 카탈로그에서 정리됨).
   - **서브에이전트 Wire Tier (`#2194`)**: 페르소나 `model_tier`는 `inherit | pro | flash | flash_lite` 4종만 허용하며, 라이브 텔레메트리 기준 `inherit`은 부모 모델 슬러그 그대로, `pro`는 **Gemini 4 Hydrogen Tiered XHigh**(`gemini-4-hydrogen-tiered-xhigh`), `flash`는 **Gemini 4 Hydrogen Tiered High**(`gemini-4-hydrogen-tiered-high`), `flash_lite`는 **Gemini 3.5 Flash-Lite**(`gemini-3.5-flash-lite`)로 구동된다.
-* **4-Layer 훅 방패 & CLI `v1.5.19`~`v1.5.23` 운영 규격**:
+* **4-Layer 훅 방패 & CLI `v1.5.19`~`v1.5.29` 운영 규격**:
   - `define_subagent` 및 `run_workflow` 영구 `deny`; `/swarm` 슬래시 및 이중 앵커 `UltimateMake` 외 `swarm` 차단(Phase 4 전 전원 `kill`); `v1.5.22` `rootConversationId`는 로컬 사용자 입력 부재 시 부모 슬래시/세션 의도 읽기 전용 폴백으로만 사용(`_resolve_active_role`·쓰기 경로 확장 절대 금지).
-  - `v1.5.23` `force_ask` 단일 호출 스코핑, OS 무관 이중 패스 복합 셸 세그먼트별 `deny > force_ask > allow` 검증, 순수 dry-run `git clean`(`-n`/`--dry-run` 단독) 외 전면 차단, 비-`.md` `edit_file` `Target`/`Edits[*].Target` 기존 시크릿 제거·수정 `force_ask`, `.agent`/`.agents` 루트 해석.
+  - `v1.5.23`·`v1.5.28` 1회성(one-time) `force_ask` 단일 호출 스코핑, OS 무관 이중 패스 복합 셸 세그먼트별 `deny > force_ask > allow` 검증, 순수 dry-run `git clean`(`-n`/`--dry-run` 단독) 외 전면 차단, 비-`.md` `edit_file` `Target`/`Edits[*].Target` 기존 시크릿 제거·수정 `force_ask`, `.agent`/`.agents` 루트 해석.
+  - **`v1.5.24`~`v1.5.29` Fail-Closed 방패 & 경로·역할 하드닝**: `v1.5.25` `PreToolUse` fail-open 대비 최상위 예외 트랩(`exit 0` ASCII JSON `deny`)·`load_input_strict()`·`sys.dont_write_bytecode = True`(`__pycache__` 자동 소거); 라이브 `Stop` 훅 `StopHookResult` protojson(`{"decision", "reason"}`, 비인자 픽스처만 레거시 `"status"` 유지) 및 fail-closed UTF-8 Git 검사; NTFS ADS(`:stream`), 예약 디바이스(`COM0`–`LPT9`), RFC 8089 `file://` URI, `cwd`-resolved `rm`/`.git`(`GIT~1`) 삭제 정규화; Read-Only 역할 루프백 `ConversationService`·포매터·HTTP-write `deny`.
   - **Issue `#1886`·`#1892` & `#2185` 방어**: 3단계 안전 모니터(`agy_tool_safety` → `sir_flash_lite` → `severe_internal_risks_agy` / `gemini-4-hydrogen-sonar`) 호출 절감을 위해 다중 헝크 편집은 `v1.5.22` 원자적 `edit_file(Path, Edits=[...])`로 배치하고 `run_command`는 독립 단일 명령으로 실행한다. `post_tool_use_review.py`는 `run_command` 원시 디스어셈블리 유출 시 `v1.5.21` `overwriteResult`로 즉시 마스킹한다.
-  - **CLI 운영 명령**: `agy usage [--json] [--output-format ...]` 쿼터 점검, `agy conversations list | clean | compact`, `agy acp` `session/fork` 및 `-32002` 교차 세션 격리(최상위 ACP 전용), 헤드리스 `--conversation` fail-fast, `agy plugin validate` Agent Plugins `1.1.0`.
+  - **CLI 운영 명령**: `agy login [--no-browser|--status]`·`agy logout`, `agy changelog`, `agy usage [--json] [--output-format ...]`, `agy conversations list | clean | compact`, `usageIndicators`·`AGY_CLI_GRAPHICS`, `mcp_config.json` `0600`, `agy acp` `session/fork`·`_meta.jetbrains.air.fork` 및 `-32002` 교차 세션 격리(최상위 ACP 전용), 헤드리스 `--conversation` fail-fast, `agy plugin validate` Agent Plugins `1.1.0`(점 접두·`__pycache__` 번들 위생).
 * **`google-antigravity` Python SDK `0.1.24` & 차분 동기화 (`sync_harness.py`)**:
   - 외부 Python 러너는 `google-antigravity` (`0.1.24`)의 `LocalAgentConfig`(`vertex=True`), `LiteRTAgentConfig`, `BudgetConfig`, `PreToolHookDecision` 등을 사용하되, 코어 하네스·훅·스킬 스크립트는 100% Python stdlib 무결성을 유지한다.
   - `scripts/harness/sync_harness.py`는 `.agents/state/harness_manifest.json` 기반으로 차분 동기화하며, 파생 프로젝트 커스텀 자산·수정된 퇴역 파일(`sha_dst != sha_old`) 및 하위 `AGENTS.md`의 `PROJECT-CUSTOM:START` ~ `PROJECT-CUSTOM:END` 구역을 무손실 보존한다.

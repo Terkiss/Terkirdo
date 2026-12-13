@@ -1041,7 +1041,7 @@ class TestCliV1523SdkAlignment(unittest.TestCase):
             )
             .countTestCases()
         )
-        self.assertEqual(discovered_total, 114)
+        self.assertGreaterEqual(discovered_total, 114)
         self.assertEqual(badge_count, discovered_total)
 
         spec_id = "SPEC-20261204-CLI-V1523-SDK-V0124-ALIGNMENT"

@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-import base64
 import sys
+
+sys.dont_write_bytecode = True
+
+import base64
+import fnmatch
+import ipaddress
 import re
 import json
+import posixpath
 import shlex
 import os
 import subprocess
+import urllib.parse
 from pathlib import Path
 from common import (
+    HookPayloadError,
     load_input,
+    load_input_strict,
     respond_json,
     log_stderr,
     normalize_path,
@@ -197,6 +206,26 @@ MUTATING_SHELL_VERBS = {
     "invoke-wmimethod",
     "invoke-cimmethod",
     "new-object",
+    "export-csv",
+    "epcsv",
+    "export-clixml",
+    "epx",
+    "start-transcript",
+    "compress-archive",
+    "expand-archive",
+    "unzip",
+    "zip",
+    "new-itemproperty",
+    "set-acl",
+    "mklink",
+    "fsutil",
+    "ln",
+    "dd",
+    "rsync",
+    "scp",
+    "sftp",
+    "bitsadmin",
+    "start-bitstransfer",
 }
 
 UNQUOTED_FILE_REDIRECT_RE = re.compile(
@@ -221,11 +250,97 @@ READONLY_PYTHON_MODULES = {"unittest", "pytest", "py_compile", "ast", "json.tool
 PYTHON_INLINE_WRITE_RE = re.compile(
     r"(?:\bopen\s*\("
     r"|\.\s*(?:open|write_text|write_bytes|touch|unlink|rmdir|mkdir|rename|replace)\s*\("
-    r"|\b(?:shutil|tempfile|subprocess)\b"
+    r"|\b(?:shutil|tempfile|subprocess|urllib|socket|requests|httpx|aiohttp|ctypes|importlib|builtins)\b"
+    r"|\bhttp\s*\.\s*client\b"
+    r"|\bio\s*\.\s*(?:open|FileIO)\b"
+    r"|\bcodecs\s*\.\s*open\b"
     r"|\bos\s*\.\s*(?:remove|unlink|rmdir|removedirs|rename|replace|makedirs|mkdir|open|system|popen|spawn\w*|exec\w*)\b"
     r"|\b(?:eval|exec|__import__|compile)\s*\()",
     re.IGNORECASE,
 )
+
+LS_CONTROL_PLANE_RO_RE = re.compile(
+    r"(?:ANTIGRAVITY_LS_ADDRESS|ANTIGRAVITY_CSRF_TOKEN|x-antigravity-csrf-token"
+    r"|ConversationService|LanguageServerService"
+    r"|DeleteConversation|CreateConversation|UpdateConversation)",
+    re.IGNORECASE,
+)
+CONVERSATION_MUTATION_WRITE_RE = re.compile(
+    r"(?:ConversationService|DeleteConversation|CreateConversation|UpdateConversation)",
+    re.IGNORECASE,
+)
+CWD_MUTATING_VERBS = {
+    "cd",
+    "chdir",
+    "pushd",
+    "popd",
+    "set-location",
+    "sl",
+    "push-location",
+    "pop-location",
+}
+DELETION_VERBS = {"rm", "remove-item", "ri", "del", "erase", "rd", "rmdir"}
+WINDOWS_RESERVED_DEVICE_STEMS = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        "conin$",
+        "conout$",
+        "clock$",
+        *(f"com{i}" for i in range(0, 10)),
+        *(f"lpt{i}" for i in range(0, 10)),
+        "com\u00b9",
+        "com\u00b2",
+        "com\u00b3",
+        "lpt\u00b9",
+        "lpt\u00b2",
+        "lpt\u00b3",
+    }
+)
+NT_DEVICE_PREFIX_RE = re.compile(r"^(?:\\\\[?.]\\|//[?.]/|\\\?\?\\|/\?\?/)")
+ADMIN_SHARE_NAME_RE = re.compile(r"^(?:[a-z]\$|admin\$|ipc\$)$", re.IGNORECASE)
+GIT_SHORTNAME_RE = re.compile(r"^git~\d+$", re.IGNORECASE)
+BLANKET_WILDCARD_SEGMENTS = {"*", "*.*", "**", ".*", "?"}
+NPM_MUTATING_SUBCOMMANDS = {
+    "exec",
+    "x",
+    "dlx",
+    "install",
+    "i",
+    "add",
+    "ci",
+    "clean-install",
+    "install-test",
+    "it",
+    "install-ci-test",
+    "cit",
+    "uninstall",
+    "unlink",
+    "remove",
+    "rm",
+    "r",
+    "un",
+    "update",
+    "up",
+    "upgrade",
+    "link",
+    "ln",
+    "publish",
+    "pack",
+    "version",
+    "init",
+    "create",
+    "pkg",
+    "dedupe",
+    "ddp",
+    "prune",
+    "rebuild",
+    "rb",
+    "set",
+    "edit",
+}
 
 BRAIN_APP_VARIANTS = ("antigravity-cli", "antigravity", "antigravity-ide")
 SAFE_CONV_ID_RE = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9._-]{0,127}\Z")
@@ -893,6 +1008,316 @@ def _merge_hook_decisions(results: list[tuple[str, str]]) -> tuple[str, str]:
     return final_decision, final_reason
 
 
+def _extract_git_subcommand(rest: list[str]) -> str | None:
+    idx = 0
+    while idx < len(rest):
+        tok = rest[idx]
+        if tok == "--":
+            return rest[idx + 1].lower() if idx + 1 < len(rest) else None
+        if tok in {
+            "-C",
+            "-c",
+            "--git-dir",
+            "--work-tree",
+            "--namespace",
+            "--super-prefix",
+            "--config-env",
+            "--exec-path",
+        }:
+            idx += 2
+            continue
+        if (tok.startswith("-C") or tok.startswith("-c")) and not tok.startswith("--") and len(tok) > 2:
+            idx += 1
+            continue
+        if tok.startswith(("--git-dir=", "--work-tree=", "--namespace=", "--config-env=", "--exec-path=")):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        return tok.lower()
+    return None
+
+
+def _is_exempt_search_or_echo_or_radio_segment(verb: str, rest: list[str]) -> bool:
+    if verb in {"echo", "write-output", "write-host", "printf"}:
+        return True
+    if verb in {"rg", "grep", "egrep", "fgrep", "findstr", "select-string", "sls"}:
+        if any(a.lower() == "--pre" or a.lower().startswith("--pre=") for a in rest):
+            return False
+        return True
+    if verb == "git":
+        sub = _extract_git_subcommand(rest)
+        return sub in {"grep", "log", "diff", "show", "status"}
+    if PYTHON_EXEC_RE.match(verb):
+        idx = 0
+        while idx < len(rest):
+            tok = rest[idx]
+            if tok == "-" or tok in {"-c", "-m"} or tok.startswith(("-c", "-m")):
+                return False
+            if tok in {"-X", "-W"}:
+                idx += 2
+                continue
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            return os.path.basename(tok.replace("\\", "/")).lower() == "legion_radio.py"
+        return False
+    return False
+
+
+def _extract_xargs_command(rest: list[str]) -> list[str]:
+    idx = 0
+    two_arg_opts = {
+        "-a",
+        "--arg-file",
+        "-d",
+        "--delimiter",
+        "-E",
+        "--eof",
+        "-I",
+        "--replace",
+        "-L",
+        "--max-lines",
+        "-n",
+        "--max-args",
+        "-P",
+        "--max-procs",
+        "-s",
+        "--max-chars",
+        "-J",
+        "-R",
+        "-S",
+    }
+    while idx < len(rest):
+        tok = rest[idx]
+        if tok == "--":
+            return rest[idx + 1 :]
+        if tok in two_arg_opts:
+            idx += 2
+            continue
+        if tok.startswith("--"):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        return rest[idx:]
+    return []
+
+
+def _check_readonly_tool_or_formatter(
+    tool_verb: str, tool_args: list[str], active_role: str
+) -> tuple[str, str]:
+    low_args = [a.lower() for a in tool_args]
+
+    for la in low_args:
+        if (
+            la in {"--snapshot-update", "--update-goldens", "--updatesnapshot"}
+            or la.startswith(("--snapshot-update=", "--update-goldens=", "--updatesnapshot="))
+        ):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot update test snapshots or golden baselines.",
+            )
+
+    if tool_verb in {"node", "nodejs"}:
+        if not tool_args:
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive '{tool_verb}' REPL.",
+            )
+        saw_target = False
+        i_n = 0
+        while i_n < len(tool_args):
+            ntok = tool_args[i_n]
+            nlow = ntok.lower()
+            if ntok == "--":
+                if i_n + 1 < len(tool_args):
+                    saw_target = True
+                break
+            if ntok == "-":
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute '{tool_verb} -' from stdin.",
+                )
+            if (
+                nlow in {"-e", "--eval", "-p", "--print", "--input-type", "-i", "--interactive"}
+                or nlow.startswith(("--eval=", "--print=", "--input-type="))
+                or (
+                    ntok.startswith("-")
+                    and not ntok.startswith("--")
+                    and any(ch in ntok[1:] for ch in ("e", "p", "i"))
+                )
+            ):
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute inline or interactive JavaScript via '{tool_verb} {ntok}'.",
+                )
+            if nlow == "--import" or nlow.startswith("--import="):
+                imp_val = (
+                    ntok.split("=", 1)[1]
+                    if "=" in ntok
+                    else (tool_args[i_n + 1] if i_n + 1 < len(tool_args) else "")
+                )
+                if imp_val.strip().lower().startswith(("data:", "http:", "https:")):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot load inline/remote module '{imp_val}' via '{tool_verb} --import'.",
+                    )
+                if "=" not in ntok:
+                    i_n += 2
+                    continue
+            if nlow in {"--test", "--check", "-c", "-v", "--version", "-h", "--help"} or nlow.startswith("--test="):
+                saw_target = True
+                i_n += 1
+                continue
+            if nlow in {"-r", "--require", "--loader", "--experimental-loader"} or ntok == "-C" or nlow == "--conditions":
+                i_n += 2
+                continue
+            if ntok.startswith("-"):
+                i_n += 1
+                continue
+            saw_target = True
+            break
+        if not saw_target:
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch '{tool_verb}' REPL without a script or '--test'.",
+            )
+        return "allow", ""
+
+    if tool_verb in {"jest", "vitest"}:
+        if any(a == "-u" or (a.startswith("-") and not a.startswith("--") and "u" in a[1:]) for a in tool_args):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot update snapshots via '{tool_verb} -u'.",
+            )
+        if tool_verb == "vitest" and any(la == "--update" or la.startswith("--update=") for la in low_args):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot update snapshots via 'vitest --update'.",
+            )
+        return "allow", ""
+
+    if tool_verb == "ruff":
+        non_flag = [la for la in low_args if not la.startswith("-")]
+        sub = non_flag[0] if non_flag else ""
+        if sub == "format" and not any(la in {"--check", "--diff", "-h", "--help", "--version"} for la in low_args):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run in-place 'ruff format'.",
+            )
+        if any(
+            la in {"--fix", "--fix-only", "--unsafe-fixes"} or la.startswith(("--fix=", "--fix-only="))
+            for la in low_args
+        ):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run 'ruff' with '--fix'.",
+            )
+        return "allow", ""
+
+    if tool_verb == "prettier":
+        if any(
+            la == "--write"
+            or la.startswith("--write=")
+            or (a.startswith("-") and not a.startswith("--") and "w" in a[1:])
+            for a, la in zip(tool_args, low_args)
+        ):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run in-place 'prettier --write'.",
+            )
+        return "allow", ""
+
+    if tool_verb == "eslint":
+        if any(la == "--fix" or la.startswith("--fix=") for la in low_args):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run in-place 'eslint --fix'.",
+            )
+        return "allow", ""
+
+    if tool_verb == "black":
+        if not any(la in {"--check", "--diff", "--version", "-h", "--help"} for la in low_args):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run in-place 'black' without '--check' or '--diff'.",
+            )
+        return "allow", ""
+
+    if tool_verb in {"dart", "flutter"}:
+        sub_idx = -1
+        sub = ""
+        for idx_a, la in enumerate(low_args):
+            if not la.startswith("-"):
+                sub_idx = idx_a
+                sub = la
+                break
+        if sub == "pub":
+            pub_rest = [la for la in low_args[sub_idx + 1 :] if not la.startswith("-")]
+            if not pub_rest or pub_rest[0] in {
+                "get",
+                "add",
+                "upgrade",
+                "remove",
+                "downgrade",
+                "global",
+                "publish",
+                "cache",
+                "unpack",
+            }:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot mutate packages via '{tool_verb} pub'.",
+                )
+        elif sub == "fix":
+            if "--apply" in low_args:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run '{tool_verb} fix --apply'.",
+                )
+        elif sub == "format":
+            has_write_out = False
+            has_none_out = False
+            has_exit_if_changed = "--set-exit-if-changed" in low_args
+            for rel_i, la in enumerate(low_args[sub_idx + 1 :]):
+                abs_i = sub_idx + 1 + rel_i
+                if la in {"-o", "--output"}:
+                    nxt = low_args[abs_i + 1] if abs_i + 1 < len(low_args) else ""
+                    if nxt == "none":
+                        has_none_out = True
+                    elif nxt == "write":
+                        has_write_out = True
+                elif la == "--output=none":
+                    has_none_out = True
+                elif la == "--output=write":
+                    has_write_out = True
+            if has_write_out or not (
+                has_none_out or has_exit_if_changed or "-h" in low_args or "--help" in low_args
+            ):
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run in-place '{tool_verb} format'.",
+                )
+        return "allow", ""
+
+    if tool_verb == "dotnet":
+        non_flag = [la for la in low_args if not la.startswith("-")]
+        sub = non_flag[0] if non_flag else ""
+        if sub == "format" and not any(
+            la in {"--verify-no-changes", "-h", "--help", "-?", "--version"} for la in low_args
+        ):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run in-place 'dotnet format' without '--verify-no-changes'.",
+            )
+        return "allow", ""
+
+    return "allow", ""
+
+
 def _check_readonly_role_command_mode(
     cmd: str, active_role: str, _depth: int, posix_quotes: bool
 ) -> tuple[str, str]:
@@ -924,6 +1349,27 @@ def _check_readonly_role_command_mode(
 
     for seg_idx, seg in enumerate(segments):
         clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
+        if not clean_seg:
+            continue
+
+        inherited_mode = "posix" if posix_quotes else "windows"
+        unwrapped = _unwrap_grouping_segment(clean_seg, posix_quotes=posix_quotes)
+        if unwrapped is not None:
+            if unwrapped:
+                uw_dec, uw_rsn = check_readonly_role_command(
+                    unwrapped, active_role, _depth + 1, shell_mode=inherited_mode
+                )
+                if uw_dec != "allow":
+                    return uw_dec, uw_rsn
+            continue
+
+        for sub_expr in _extract_command_substitutions(clean_seg, posix_quotes=posix_quotes):
+            sub_dec, sub_rsn = check_readonly_role_command(
+                sub_expr, active_role, _depth + 1, shell_mode=inherited_mode
+            )
+            if sub_dec != "allow":
+                return sub_dec, sub_rsn
+
         tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
         if not tokens:
             continue
@@ -988,6 +1434,16 @@ def _check_readonly_role_command_mode(
 
         verb = _normalize_cmd_verb(raw_verb_tok)
         rest = tokens[verb_idx + 1 :]
+
+        if (
+            not verb
+            or "$(" in raw_verb_tok
+            or raw_verb_tok.lstrip("$@&.").startswith(("(", "{", ")", "}"))
+        ):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute unparsed subshell or dynamic command token '{raw_verb_tok}'.",
+            )
 
         if verb in MUTATING_SHELL_VERBS:
             return (
@@ -1126,13 +1582,18 @@ def _check_readonly_role_command_mode(
                 if tok == "-m" or (tok.startswith("-m") and len(tok) > 2):
                     if tok == "-m":
                         mod_name = rest[idx + 1].strip().lower() if idx + 1 < len(rest) else ""
+                        mod_args = rest[idx + 2 :] if idx + 1 < len(rest) else []
                     else:
                         mod_name = tok[2:].strip().strip('"').strip("'").lower()
+                        mod_args = rest[idx + 1 :]
                     if mod_name not in READONLY_PYTHON_MODULES:
                         return (
                             "deny",
                             f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute non-allowlisted Python module '-m {mod_name}'.",
                         )
+                    mod_dec, mod_rsn = _check_readonly_tool_or_formatter(mod_name, mod_args, active_role)
+                    if mod_dec != "allow":
+                        return mod_dec, mod_rsn
                     ran_explicit_target = True
                     break
                 if tok in {"-V", "--version", "-h", "--help"}:
@@ -1340,6 +1801,463 @@ def _check_readonly_role_command_mode(
                     f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive 'wsl'.",
                 )
 
+        elif verb == "npx":
+            if not rest:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke bare 'npx'.",
+                )
+            sub_idx = 0
+            while sub_idx < len(rest):
+                ntok = rest[sub_idx]
+                nlow = ntok.lower()
+                if (
+                    nlow in {"-y", "--yes", "-p", "--package", "-c", "--call"}
+                    or nlow.startswith(("--yes=", "--package=", "--call="))
+                    or (ntok.startswith("-") and not ntok.startswith("--") and any(ch in ntok[1:] for ch in ("y", "p", "c")))
+                ):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{ntok}' to npx.",
+                    )
+                if ntok.startswith("-"):
+                    sub_idx += 1
+                    continue
+                break
+            if sub_idx >= len(rest):
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke 'npx' without an explicit local tool.",
+                )
+            npx_tool = _normalize_cmd_verb(rest[sub_idx])
+            npx_args = rest[sub_idx + 1 :]
+            for tail_tok in npx_args:
+                tlow = tail_tok.lower()
+                if tlow in {"-y", "--yes", "--package", "-c", "--call"} or tlow.startswith(("--yes=", "--package=", "--call=")):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{tail_tok}' to npx.",
+                    )
+            sub_dec, sub_rsn = _check_readonly_tool_or_formatter(npx_tool, npx_args, active_role)
+            if sub_dec != "allow":
+                return sub_dec, sub_rsn
+
+        elif verb in {"npm", "pnpm", "yarn"}:
+            low_rest = [a.lower() for a in rest]
+            sub_idx = 0
+            saw_info = False
+            while sub_idx < len(rest):
+                tok = rest[sub_idx]
+                low_t = tok.lower()
+                if low_t in {"-v", "--version", "-h", "--help"}:
+                    saw_info = True
+                    sub_idx += 1
+                    continue
+                if low_t in {"--prefix", "-c", "--dir", "--cwd", "--workspace", "-w", "--loglevel"} and tok != "-c":
+                    sub_idx += 2
+                    continue
+                if tok in {"-C", "-w"}:
+                    sub_idx += 2
+                    continue
+                if tok.startswith("-"):
+                    sub_idx += 1
+                    continue
+                break
+            if sub_idx < len(rest):
+                npm_sub = rest[sub_idx].lower()
+                npm_tail = rest[sub_idx + 1 :]
+                low_tail = [a.lower() for a in npm_tail]
+                if npm_sub in NPM_MUTATING_SUBCOMMANDS:
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run mutating '{verb} {npm_sub}'.",
+                    )
+                if npm_sub == "audit" and "fix" in low_tail:
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run '{verb} audit fix'.",
+                    )
+                if npm_sub == "cache" and any(x in low_tail for x in ("clean", "clear", "add", "rm", "delete")):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot mutate package cache via '{verb} cache'.",
+                    )
+                if npm_sub == "config" and any(x in low_tail for x in ("set", "delete", "edit", "fix")):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot mutate config via '{verb} config'.",
+                    )
+                if "--" in npm_tail:
+                    forwarded = [a.lower() for a in npm_tail[npm_tail.index("--") + 1 :]]
+                    if any(
+                        fa in {"-u", "--update", "--updatesnapshot", "--snapshot-update", "--update-goldens", "-w", "--write", "--fix"}
+                        for fa in forwarded
+                    ):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot forward mutating/snapshot flags via '{verb}'.",
+                        )
+            elif not saw_info and verb == "yarn":
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run bare 'yarn' install.",
+                )
+            t_dec, t_rsn = _check_readonly_tool_or_formatter(verb, rest, active_role)
+            if t_dec != "allow":
+                return t_dec, t_rsn
+
+        elif verb == "curl":
+            idx_c = 0
+            while idx_c < len(rest):
+                ctok = rest[idx_c]
+                clow = ctok.lower()
+                if ctok == "--":
+                    break
+                if ctok.startswith("-") and not ctok.startswith("--") and len(ctok) > 1:
+                    if clow.startswith("-outf") or clow == "-of" or clow.startswith("-of:"):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot write files via 'curl {ctok}'.",
+                        )
+                    if clow in {"-method", "-m"} and idx_c + 1 < len(rest) and rest[idx_c + 1].upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot send mutating HTTP method via 'curl'.",
+                        )
+                    if clow.startswith("-method:") and clow.split(":", 1)[1].upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot send mutating HTTP method via 'curl'.",
+                        )
+                    bundle = ctok[1:]
+                    if any(ch in bundle for ch in ("o", "O", "J", "D", "c", "T", "K", "d", "F")):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass output/upload/data flag '{ctok}' to curl.",
+                        )
+                    if ctok == "-X" or bundle.startswith("X"):
+                        method_val = bundle[1:] if len(bundle) > 1 else (rest[idx_c + 1] if idx_c + 1 < len(rest) else "")
+                        if method_val.strip().upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+                            return (
+                                "deny",
+                                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'curl -X {method_val}'.",
+                            )
+                elif ctok.startswith("--"):
+                    if clow.startswith(
+                        (
+                            "--output",
+                            "--remote-name",
+                            "--remote-header-name",
+                            "--create-dirs",
+                            "--dump-header",
+                            "--cookie-jar",
+                            "--trace",
+                            "--upload-file",
+                            "--config",
+                            "--data",
+                            "--form",
+                            "--json",
+                        )
+                    ):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{ctok}' to curl.",
+                        )
+                    if clow == "--request" or clow.startswith("--request="):
+                        m_val = ctok.split("=", 1)[1] if "=" in ctok else (rest[idx_c + 1] if idx_c + 1 < len(rest) else "")
+                        if m_val.strip().upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+                            return (
+                                "deny",
+                                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'curl --request {m_val}'.",
+                            )
+                idx_c += 1
+
+        elif verb == "wget":
+            has_spider = False
+            has_stdout_o = False
+            has_other_o = False
+            idx_w = 0
+            while idx_w < len(rest):
+                wtok = rest[idx_w]
+                wlow = wtok.lower()
+                if wlow.startswith("-outf") or wlow == "-of" or wlow.startswith("-of:"):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot write files via 'wget {wtok}'.",
+                    )
+                if wlow.startswith(("--post-data", "--post-file", "--body-data", "--body-file", "--directory-prefix")) or wtok == "-P":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{wtok}' to wget.",
+                    )
+                if wlow == "--method" or wlow.startswith("--method="):
+                    mv = wtok.split("=", 1)[1] if "=" in wtok else (rest[idx_w + 1] if idx_w + 1 < len(rest) else "")
+                    if mv.strip().upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass mutating method to wget.",
+                        )
+                if wlow == "--spider":
+                    has_spider = True
+                elif wtok == "-O" or wlow == "--output-document":
+                    nxt = rest[idx_w + 1] if idx_w + 1 < len(rest) else ""
+                    if nxt == "-":
+                        has_stdout_o = True
+                    else:
+                        has_other_o = True
+                    idx_w += 2
+                    continue
+                elif wtok == "-O-" or wlow == "--output-document=-":
+                    has_stdout_o = True
+                elif wlow.startswith("--output-document="):
+                    has_other_o = True
+                elif wtok.startswith("-") and not wtok.startswith("--") and "O" in wtok[1:]:
+                    o_pos = wtok.find("O", 1)
+                    after_o = wtok[o_pos + 1 :]
+                    if after_o == "-":
+                        has_stdout_o = True
+                    elif after_o == "":
+                        nxt = rest[idx_w + 1] if idx_w + 1 < len(rest) else ""
+                        if nxt == "-":
+                            has_stdout_o = True
+                        else:
+                            has_other_o = True
+                        idx_w += 2
+                        continue
+                    else:
+                        has_other_o = True
+                idx_w += 1
+            if has_other_o or not (has_spider or has_stdout_o):
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot download files to disk with 'wget' (require '--spider' or '-O -').",
+                )
+
+        elif verb in {"invoke-webrequest", "iwr", "invoke-restmethod", "irm"}:
+            idx_i = 0
+            while idx_i < len(rest):
+                itok = rest[idx_i]
+                ilow = itok.lower()
+                if ilow.startswith("-outf") or ilow == "-of" or ilow.startswith("-of:"):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot write files via '{verb} {itok}'.",
+                    )
+                if ilow in {"-body", "-b", "-form", "-in", "-infile"} or ilow.startswith(("-body:", "-form:", "-inf")):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot send request body/upload via '{verb} {itok}'.",
+                    )
+                if ilow in {"-method", "-m"}:
+                    mv = rest[idx_i + 1].strip().upper() if idx_i + 1 < len(rest) else ""
+                    if mv in {"POST", "PUT", "PATCH", "DELETE"}:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute '{verb} -Method {mv}'.",
+                        )
+                    idx_i += 2
+                    continue
+                if ilow.startswith(("-method:", "-m:")):
+                    mv = ilow.split(":", 1)[1].strip().upper()
+                    if mv in {"POST", "PUT", "PATCH", "DELETE"}:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute '{verb} {itok}'.",
+                        )
+                idx_i += 1
+
+        elif verb == "agy":
+            if not rest:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive 'agy'.",
+                )
+            for atok in rest:
+                alow = atok.lower()
+                if (
+                    atok in {"-p", "-i"}
+                    or alow in {"--prompt", "--prompt-interactive", "--yolo", "--auto", "--approval-mode"}
+                    or alow.startswith(("--prompt=", "--prompt-interactive=", "--approval-mode="))
+                    or (atok.startswith(("-p", "-i")) and not atok.startswith("--") and len(atok) > 2)
+                ):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot spawn agent turns via 'agy {atok}'.",
+                    )
+            if all(a in {"--version", "-v", "-V", "--help", "-h"} for a in rest):
+                pass
+            else:
+                agy_sub = rest[0].lower()
+                agy_tail = [a.lower() for a in rest[1:]]
+                if agy_sub in {"version", "help", "models", "usage", "changelog"}:
+                    pass
+                elif agy_sub == "conversations":
+                    if not (agy_tail in (["--help"], ["-h"]) or (agy_tail and agy_tail[0] == "list")):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy conversations list'.",
+                        )
+                elif agy_sub == "plugin":
+                    if not (agy_tail in (["--help"], ["-h"]) or (agy_tail and agy_tail[0] == "validate")):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy plugin validate'.",
+                        )
+                elif agy_sub == "login":
+                    if "--status" not in agy_tail and agy_tail not in (["--help"], ["-h"]):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy login --status'.",
+                        )
+                elif agy_sub == "acp" and agy_tail in (["--help"], ["-h"]):
+                    pass
+                else:
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'agy {rest[0]}'.",
+                    )
+
+        elif verb == "tar":
+            if not rest:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run bare 'tar'.",
+                )
+            saw_list = False
+            idx_t = 0
+            while idx_t < len(rest):
+                ttok = rest[idx_t]
+                tlow = ttok.lower()
+                if ttok == "--":
+                    break
+                if (
+                    ttok == "-I"
+                    or (ttok.startswith("-I") and not ttok.startswith("--"))
+                    or tlow.startswith(
+                        (
+                            "--to-command",
+                            "--checkpoint-action",
+                            "--use-compress-program",
+                            "--extract",
+                            "--get",
+                            "--create",
+                            "--append",
+                            "--update",
+                            "--delete",
+                            "--catenate",
+                            "--concatenate",
+                        )
+                    )
+                ):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{ttok}' to tar.",
+                    )
+                if tlow == "--list":
+                    saw_list = True
+                    idx_t += 1
+                    continue
+                if ttok.startswith("-") and not ttok.startswith("--"):
+                    cluster = ttok[1:]
+                    if any(ch in cluster for ch in ("x", "c", "r", "u", "A", "I")):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot extract or modify archives via 'tar {ttok}'.",
+                        )
+                    if "t" in cluster:
+                        saw_list = True
+                    if cluster.endswith("f"):
+                        idx_t += 2
+                        continue
+                elif idx_t == 0:
+                    if "t" in ttok and not any(ch in ttok for ch in ("x", "c", "r", "u", "A", "I")):
+                        saw_list = True
+                        if "f" in ttok:
+                            idx_t += 2
+                            continue
+                    else:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'tar' in list mode ('-t'/'--list').",
+                        )
+                idx_t += 1
+            if not saw_list:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'tar' in list mode ('-t'/'--list').",
+                )
+
+        elif verb == "certutil":
+            if len(rest) < 2 or rest[0].lower() not in {"-hashfile", "/hashfile"}:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'certutil -hashfile'.",
+                )
+            for c_arg in rest[1:]:
+                cl = c_arg.lower()
+                if cl.startswith(
+                    (
+                        "-urlcache",
+                        "/urlcache",
+                        "-decode",
+                        "/decode",
+                        "-encode",
+                        "/encode",
+                        "-f",
+                        "/f",
+                        "-split",
+                        "/split",
+                        "-addstore",
+                        "/addstore",
+                        "-delstore",
+                        "/delstore",
+                    )
+                ):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{c_arg}' to certutil.",
+                    )
+
+        elif verb == "find":
+            for ftok in rest:
+                if ftok.lower() in {
+                    "-delete",
+                    "-exec",
+                    "-execdir",
+                    "-ok",
+                    "-okdir",
+                    "-fprint",
+                    "-fprint0",
+                    "-fprintf",
+                    "-fls",
+                }:
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{ftok}' to find.",
+                    )
+
+        elif verb == "xargs":
+            inner_tokens = _extract_xargs_command(rest)
+            if inner_tokens:
+                inner_cmd = " ".join(f'"{t}"' if any(c.isspace() for c in t) else t for t in inner_tokens)
+                x_dec, x_rsn = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                if x_dec != "allow":
+                    return x_dec, x_rsn
+
+        else:
+            fmt_dec, fmt_rsn = _check_readonly_tool_or_formatter(verb, rest, active_role)
+            if fmt_dec != "allow":
+                return fmt_dec, fmt_rsn
+
+        if verb not in {"powershell", "pwsh", "cmd", "bash", "sh", "zsh", "wsl"}:
+            if not _is_exempt_search_or_echo_or_radio_segment(verb, rest):
+                for dtok in tokens:
+                    if LS_CONTROL_PLANE_RO_RE.search(dtok):
+                        return (
+                            "deny",
+                            f"Read-Only Role Control-Plane Isolation Violation: Active subagent role '{active_role}' cannot access Antigravity LanguageServer/ConversationService control plane.",
+                        )
+
     return "allow", ""
 
 
@@ -1449,7 +2367,106 @@ def _tokenize_command_segment(seg: str, posix_quotes: bool = True) -> list[str]:
     return tokens
 
 
-LEADING_GROUP_OPEN_RE = re.compile(r"^(?:&\s*)?(?:\$\(|\(|\{)\s*")
+LEADING_GROUP_OPEN_RE = re.compile(r"^(?:[&.@]\s*)?(?:\$\(|\(|\{)\s*")
+
+
+def _scan_dollar_paren_end(seg: str, start_inner: int, posix_quotes: bool, _nest: int = 0) -> int:
+    n = len(seg)
+    if _nest > 12:
+        return n
+    j = start_inner
+    p_depth = 1
+    sub_single = False
+    sub_double = False
+    while j < n:
+        sch = seg[j]
+        if sub_single:
+            if sch == "'":
+                if not posix_quotes and j + 1 < n and seg[j + 1] == "'":
+                    j += 2
+                    continue
+                sub_single = False
+            j += 1
+            continue
+        if posix_quotes and sch == "\\" and j + 1 < n:
+            if not sub_double or seg[j + 1] in ("$", "`", '"', "\\", "\n"):
+                j += 2
+                continue
+        elif not posix_quotes and sch == "`" and j + 1 < n:
+            j += 2
+            continue
+        if not sub_double and sch == "'":
+            sub_single = True
+            j += 1
+            continue
+        if sch == '"':
+            if sub_double and not posix_quotes and j + 1 < n and seg[j + 1] == '"':
+                j += 2
+                continue
+            sub_double = not sub_double
+            j += 1
+            continue
+        if sch == "$" and j + 1 < n and seg[j + 1] == "(":
+            nested_end = _scan_dollar_paren_end(seg, j + 2, posix_quotes, _nest + 1)
+            j = (nested_end + 1) if nested_end < n else n
+            continue
+        if not sub_double:
+            if sch == "(":
+                p_depth += 1
+            elif sch == ")":
+                p_depth -= 1
+                if p_depth == 0:
+                    return j
+        j += 1
+    return n
+
+
+def _extract_command_substitutions(seg: str, posix_quotes: bool = True) -> list[str]:
+    if "$(" not in seg:
+        return []
+    extracted: list[str] = []
+    in_single = False
+    in_double = False
+    i = 0
+    n = len(seg)
+    while i < n:
+        ch = seg[i]
+        if in_single:
+            if ch == "'":
+                if not posix_quotes and i + 1 < n and seg[i + 1] == "'":
+                    i += 2
+                    continue
+                in_single = False
+            i += 1
+            continue
+        if posix_quotes and ch == "\\" and i + 1 < n:
+            if not in_double or seg[i + 1] in ("$", "`", '"', "\\", "\n"):
+                i += 2
+                continue
+        elif not posix_quotes and ch == "`" and i + 1 < n:
+            i += 2
+            continue
+        if not in_double and ch == "'":
+            in_single = True
+            i += 1
+            continue
+        if ch == '"':
+            if in_double and not posix_quotes and i + 1 < n and seg[i + 1] == '"':
+                i += 2
+                continue
+            in_double = not in_double
+            i += 1
+            continue
+        if ch == "$" and i + 1 < n and seg[i + 1] == "(":
+            start_inner = i + 2
+            end_idx = _scan_dollar_paren_end(seg, start_inner, posix_quotes)
+            inner_expr = seg[start_inner:end_idx].strip()
+            if inner_expr:
+                extracted.append(inner_expr)
+            i = (end_idx + 1) if end_idx < n else n
+            continue
+        i += 1
+    return extracted
 
 
 def _unwrap_grouping_segment(clean_seg: str, posix_quotes: bool = True) -> str | None:
@@ -1461,12 +2478,28 @@ def _unwrap_grouping_segment(clean_seg: str, posix_quotes: bool = True) -> str |
 
     m_open = LEADING_GROUP_OPEN_RE.match(seg_masked)
     if m_open:
-        s = s[m_open.end() :].strip()
-        seg_masked = seg_masked[m_open.end() :].strip()
-        changed = True
-        if s.endswith((")", "}")) and seg_masked.endswith((")", "}")):
-            s = s[:-1].strip()
-            seg_masked = seg_masked[:-1].strip()
+        matched_prefix = seg_masked[: m_open.end()]
+        open_ch = "{" if "{" in matched_prefix else "("
+        close_ch = "}" if open_ch == "{" else ")"
+        open_pos = matched_prefix.index(open_ch)
+        depth = 1
+        match_close_pos: int | None = None
+        for k in range(open_pos + 1, len(seg_masked)):
+            if seg_masked[k] == open_ch:
+                depth += 1
+            elif seg_masked[k] == close_ch:
+                depth -= 1
+                if depth == 0:
+                    match_close_pos = k
+                    break
+        if match_close_pos == len(seg_masked) - 1:
+            s = s[m_open.end() : -1].strip()
+            seg_masked = seg_masked[m_open.end() : -1].strip()
+            changed = True
+        elif match_close_pos is None:
+            s = s[m_open.end() :].strip()
+            seg_masked = seg_masked[m_open.end() :].strip()
+            changed = True
 
     while s and s[-1] in (")", "}") and seg_masked and seg_masked[-1] in (")", "}"):
         close_ch = seg_masked[-1]
@@ -1493,9 +2526,240 @@ def _is_pwsh_encoded_flag(low_tok: str) -> bool:
     )
 
 
-def _check_command_segment(
-    seg: str, repo_root_str: str, _depth: int = 0, posix_quotes: bool = True
+def _is_loopback_host(host: str) -> bool:
+    h = host.strip()
+    if not h:
+        return False
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1].strip()
+    if "%" in h:
+        h = h.split("%", 1)[0].strip()
+    h_nodot = h[:-1] if h.endswith(".") else h
+    h_low = h_nodot.lower()
+    if h_low == "localhost" or h_low.endswith(".localhost"):
+        return True
+    if h_low.endswith(".ipv6-literal.net"):
+        v6_part = h_low[: -len(".ipv6-literal.net")].split("s", 1)[0].replace("-", ":")
+        try:
+            ip_lit = ipaddress.ip_address(v6_part)
+            return bool(
+                ip_lit.is_loopback
+                or (
+                    isinstance(ip_lit, ipaddress.IPv6Address)
+                    and ip_lit.ipv4_mapped is not None
+                    and ip_lit.ipv4_mapped.is_loopback
+                )
+            )
+        except ValueError:
+            return False
+    try:
+        ip_obj = ipaddress.ip_address(h_nodot)
+        return bool(
+            ip_obj.is_loopback
+            or (
+                isinstance(ip_obj, ipaddress.IPv6Address)
+                and ip_obj.ipv4_mapped is not None
+                and ip_obj.ipv4_mapped.is_loopback
+            )
+        )
+    except ValueError:
+        return False
+
+
+def _is_loopback_admin_share(path_str: str) -> bool:
+    if not isinstance(path_str, str) or not path_str.strip():
+        return False
+    s = path_str.strip()
+    if s.lower().startswith(("file://", "file:/")):
+        try:
+            parsed = urllib.parse.urlsplit(s)
+            netloc = urllib.parse.unquote(parsed.netloc)
+            upath = urllib.parse.unquote(parsed.path)
+        except Exception:
+            return False
+        segs = [seg for seg in upath.replace("\\", "/").split("/") if seg]
+        if not segs or not netloc:
+            return False
+        share_clean = segs[0].split(":", 1)[0].rstrip(". ")
+        return _is_loopback_host(netloc) and bool(ADMIN_SHARE_NAME_RE.fullmatch(share_clean))
+
+    norm = s.replace("\\", "/")
+    low_norm = norm.lower()
+    if low_norm.startswith(("//?/unc/", "//./unc/", "/??/unc/")):
+        rem = norm[8:]
+    elif norm.startswith("//") and not norm.startswith("///"):
+        rem = norm[2:]
+    else:
+        return False
+
+    parts = [p for p in rem.split("/") if p]
+    if len(parts) < 2:
+        return False
+    host, share = parts[0], parts[1]
+    share_clean = share.split(":", 1)[0].rstrip(". ")
+    return _is_loopback_host(host) and bool(ADMIN_SHARE_NAME_RE.fullmatch(share_clean))
+
+
+def _canonical_segment_name(seg: str) -> str:
+    return seg.split(":", 1)[0].rstrip(". ").lower()
+
+
+def _is_git_internal_segment(seg: str) -> bool:
+    clean = _canonical_segment_name(seg)
+    return clean == ".git" or bool(GIT_SHORTNAME_RE.fullmatch(clean))
+
+
+def _clean_win_nav_segment(seg: str, idx: int) -> str:
+    if not seg:
+        return ""
+    if idx == 0 and re.fullmatch(r"[A-Za-z]:", seg):
+        return seg
+    if seg in {".", ".."}:
+        return seg
+    no_ads = seg.split(":", 1)[0]
+    if no_ads.rstrip(" ") in {".", ".."}:
+        return no_ads.rstrip(" ")
+    return no_ads.rstrip(". ")
+
+
+def _is_root_or_repo_or_ancestor(target_norm: str, repo_norm: str) -> tuple[bool, str]:
+    t_raw = target_norm.replace("\\", "/")
+    r_raw = repo_norm.replace("\\", "/")
+    t_cmp = t_raw.rstrip("/").lower() if os.name == "nt" else t_raw.rstrip("/")
+    r_cmp = r_raw.rstrip("/").lower() if os.name == "nt" else r_raw.rstrip("/")
+    if t_raw == "/" or t_cmp == "" or re.fullmatch(r"[A-Za-z]:", t_cmp):
+        return True, "Attempted root filesystem deletion."
+    if t_cmp == r_cmp:
+        return True, "Attempted deletion of the repository root directory."
+    if r_cmp.startswith(t_cmp + "/"):
+        return True, "Attempted deletion of an ancestor directory of the repository root."
+    return False, ""
+
+
+def _evaluate_single_deletion_target(
+    cand_raw: str,
+    repo_root_str: str,
+    effective_cwd: str,
+    cwd_mutated: bool,
 ) -> tuple[str, str]:
+    if _is_loopback_admin_share(cand_raw):
+        return "deny", f"Destructive deletion via loopback administrative share '{cand_raw}' is strictly denied."
+
+    if NT_DEVICE_PREFIX_RE.match(cand_raw):
+        return "deny", f"Destructive deletion via NT device path '{cand_raw}' is strictly denied."
+
+    if re.match(r"^[A-Za-z]:(?![/\\])", cand_raw):
+        return "deny", f"Destructive deletion via drive-relative path '{cand_raw}' is strictly denied."
+
+    for raw_seg in re.split(r"[/\\]+", cand_raw):
+        if raw_seg and _is_git_internal_segment(raw_seg):
+            return "deny", "Attempted deletion or modification of the .git system directory."
+
+    cand_slash = cand_raw.replace("\\", "/")
+    if (
+        re.fullmatch(r"/+", cand_slash)
+        or re.fullmatch(r"/+\*+", cand_slash)
+        or re.fullmatch(r"[A-Za-z]:/*", cand_slash)
+        or re.fullmatch(r"[A-Za-z]:/+\*+", cand_slash)
+    ):
+        return "deny", "Attempted root filesystem deletion."
+
+    if cand_slash == "~" or cand_slash.startswith("~/"):
+        return "force_ask", f"Deletion target '{cand_raw}' uses home expansion (~) and requires confirmation."
+    if re.search(r"\$(?:\(|\{|[A-Za-z_][A-Za-z0-9_:]*)", cand_raw) or re.search(
+        r"%[A-Za-z_][A-Za-z0-9_]*%", cand_raw
+    ):
+        return "force_ask", f"Deletion target '{cand_raw}' contains unexpanded variable(s) and requires confirmation."
+
+    is_unc = cand_slash.startswith("//") and not cand_slash.startswith("///")
+    is_posix_abs = cand_slash.startswith("/") and not is_unc
+    has_win_drive_abs = bool(re.match(r"^[A-Za-z]:/", cand_slash))
+    is_relative = not (is_unc or is_posix_abs or has_win_drive_abs)
+
+    raw_parts = [p for p in cand_slash.split("/") if p != ""]
+    cleaned_parts: list[str] = []
+    for idx_p, part in enumerate(raw_parts):
+        cp = _clean_win_nav_segment(part, idx_p if has_win_drive_abs else -1)
+        if cp:
+            cleaned_parts.append(cp)
+
+    while cleaned_parts and (
+        cleaned_parts[-1] in BLANKET_WILDCARD_SEGMENTS or bool(re.fullmatch(r"\*+", cleaned_parts[-1]))
+    ):
+        if len(cleaned_parts) == 1 and has_win_drive_abs:
+            break
+        cleaned_parts.pop()
+
+    if is_unc:
+        if len(cleaned_parts) <= 2:
+            return "deny", f"Attempted share root deletion '{cand_raw}'."
+        rebuilt = "//" + "/".join(cleaned_parts)
+    elif is_posix_abs:
+        if not cleaned_parts:
+            return "deny", "Attempted root filesystem deletion."
+        rebuilt = "/" + "/".join(cleaned_parts)
+    elif has_win_drive_abs:
+        if len(cleaned_parts) <= 1:
+            return "deny", "Attempted drive root deletion."
+        rebuilt = cleaned_parts[0] + "/" + "/".join(cleaned_parts[1:])
+    else:
+        rebuilt = "/".join(cleaned_parts) if cleaned_parts else "."
+
+    joined = os.path.join(effective_cwd, rebuilt) if is_relative else rebuilt
+    target_lex = normalize_path(os.path.abspath(joined))
+    target_res = _clean_resolved_path(Path(joined))
+    repo_lex = normalize_path(os.path.abspath(repo_root_str))
+    repo_res = _clean_resolved_path(Path(repo_root_str))
+
+    bad_lex, rsn_lex = _is_root_or_repo_or_ancestor(target_lex, repo_lex)
+    if bad_lex:
+        return "deny", rsn_lex
+    bad_res, rsn_res = _is_root_or_repo_or_ancestor(target_res, repo_res)
+    if bad_res:
+        return "deny", rsn_res
+
+    for seg_p in target_lex.split("/") + target_res.split("/"):
+        if seg_p and _is_git_internal_segment(seg_p):
+            return "deny", "Attempted deletion or modification of the .git system directory."
+
+    if is_relative and cwd_mutated:
+        return "force_ask", f"Relative deletion '{cand_raw}' after working-directory change requires confirmation."
+
+    return "allow", ""
+
+
+def _segment_mutates_cwd(seg: str, posix_quotes: bool) -> bool:
+    clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
+    if not clean_seg:
+        return False
+    tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
+    if not tokens:
+        return False
+    idx = 0
+    while idx < len(tokens):
+        lead = tokens[idx]
+        if lead == "&":
+            idx += 1
+            continue
+        if "=" in lead and not lead.startswith("-") and not ("/" in lead or "\\" in lead):
+            idx += 1
+            continue
+        break
+    if idx >= len(tokens):
+        return False
+    return _normalize_cmd_verb(tokens[idx]) in CWD_MUTATING_VERBS
+
+
+def _check_command_segment(
+    seg: str,
+    repo_root_str: str,
+    _depth: int = 0,
+    posix_quotes: bool = True,
+    *,
+    cwd_str: str | None = None,
+    cwd_mutated: bool = False,
+) -> tuple[str, str]:
+    effective_cwd = cwd_str.strip() if isinstance(cwd_str, str) and cwd_str.strip() else repo_root_str
     clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
     if not clean_seg:
         return "allow", ""
@@ -1505,7 +2769,29 @@ def _check_command_segment(
     if unwrapped is not None:
         if not unwrapped:
             return "allow", ""
-        return check_command_line(unwrapped, repo_root_str, _depth + 1, shell_mode=inherited_mode)
+        return check_command_line(
+            unwrapped,
+            repo_root_str,
+            _depth + 1,
+            shell_mode=inherited_mode,
+            cwd_str=effective_cwd,
+            _cwd_mutated=cwd_mutated,
+        )
+
+    sub_results: list[tuple[str, str]] = []
+    for sub_expr in _extract_command_substitutions(clean_seg, posix_quotes=posix_quotes):
+        sub_dec, sub_rsn = check_command_line(
+            sub_expr,
+            repo_root_str,
+            _depth + 1,
+            shell_mode=inherited_mode,
+            cwd_str=effective_cwd,
+            _cwd_mutated=cwd_mutated,
+        )
+        if sub_dec == "deny":
+            return "deny", sub_rsn
+        if sub_dec != "allow":
+            sub_results.append((sub_dec, sub_rsn))
 
     seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
 
@@ -1515,8 +2801,9 @@ def _check_command_segment(
 
     tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
     if not tokens:
-        return "allow", ""
+        return _merge_hook_decisions(sub_results)
 
+    local_cwd_mutated = cwd_mutated
     verb_idx = 0
     while verb_idx < len(tokens):
         lead = tokens[verb_idx]
@@ -1533,11 +2820,17 @@ def _check_command_segment(
                 if etok == "--":
                     verb_idx += 1
                     break
+                if etok in {"-C", "--chdir"}:
+                    local_cwd_mutated = True
+                    verb_idx += 2
+                    continue
+                if etok.startswith("--chdir=") or (etok.startswith("-C") and not etok.startswith("--") and len(etok) > 2):
+                    local_cwd_mutated = True
+                    verb_idx += 1
+                    continue
                 if etok in {
                     "-u",
                     "--unset",
-                    "-C",
-                    "--chdir",
                     "-P",
                     "--default-signal",
                     "--ignore-signal",
@@ -1547,19 +2840,37 @@ def _check_command_segment(
                     continue
                 if etok in {"-S", "--split-string"}:
                     if verb_idx + 1 < len(tokens):
-                        s_dec, s_rsn = check_command_line(tokens[verb_idx + 1], repo_root_str, _depth + 1)
+                        s_dec, s_rsn = check_command_line(
+                            tokens[verb_idx + 1],
+                            repo_root_str,
+                            _depth + 1,
+                            cwd_str=effective_cwd,
+                            _cwd_mutated=local_cwd_mutated,
+                        )
                         if s_dec != "allow":
                             return s_dec, s_rsn
                     verb_idx += 2
                     continue
                 if etok.startswith("-S") and len(etok) > 2:
-                    s_dec, s_rsn = check_command_line(etok[2:], repo_root_str, _depth + 1)
+                    s_dec, s_rsn = check_command_line(
+                        etok[2:],
+                        repo_root_str,
+                        _depth + 1,
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=local_cwd_mutated,
+                    )
                     if s_dec != "allow":
                         return s_dec, s_rsn
                     verb_idx += 1
                     continue
                 if etok.startswith("--split-string="):
-                    s_dec, s_rsn = check_command_line(etok.split("=", 1)[1], repo_root_str, _depth + 1)
+                    s_dec, s_rsn = check_command_line(
+                        etok.split("=", 1)[1],
+                        repo_root_str,
+                        _depth + 1,
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=local_cwd_mutated,
+                    )
                     if s_dec != "allow":
                         return s_dec, s_rsn
                     verb_idx += 1
@@ -1575,12 +2886,15 @@ def _check_command_segment(
         break
 
     if verb_idx >= len(tokens):
-        return "allow", ""
+        return _merge_hook_decisions(sub_results)
 
     verb = _normalize_cmd_verb(tokens[verb_idx])
     rest = tokens[verb_idx + 1 :]
 
     if verb in {"powershell", "pwsh"}:
+        ps_cwd_mutated = local_cwd_mutated or any(
+            t.lower() in {"-workingdirectory", "-wd"} for t in rest
+        )
         # Scan ahead before any -File flag so explicit -Command / -EncodedCommand is never masked by preceding 2-arg flags
         for scan_idx, scan_tok in enumerate(rest):
             low_scan = scan_tok.lower()
@@ -1589,7 +2903,14 @@ def _check_command_segment(
             if _is_pwsh_command_flag(low_scan):
                 inner_cmd = " ".join(rest[scan_idx + 1 :]).strip()
                 if inner_cmd:
-                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                    return check_command_line(
+                        inner_cmd,
+                        repo_root_str,
+                        _depth + 1,
+                        shell_mode="windows",
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=ps_cwd_mutated,
+                    )
                 break
             if _is_pwsh_encoded_flag(low_scan):
                 if scan_idx + 1 < len(rest):
@@ -1598,7 +2919,14 @@ def _check_command_segment(
                         decoded_cmd = decoded_bytes.decode("utf-16-le")
                     except Exception:
                         return "deny", "Malformed or undecodable PowerShell -EncodedCommand payload."
-                    return check_command_line(decoded_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                    return check_command_line(
+                        decoded_cmd,
+                        repo_root_str,
+                        _depth + 1,
+                        shell_mode="windows",
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=ps_cwd_mutated,
+                    )
                 return "deny", "Missing payload after PowerShell -EncodedCommand flag."
 
         idx = 0
@@ -1648,12 +2976,26 @@ def _check_command_segment(
             if _is_pwsh_command_flag(low_tok):
                 inner_cmd = " ".join(rest[idx + 1 :]).strip()
                 if inner_cmd:
-                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                    return check_command_line(
+                        inner_cmd,
+                        repo_root_str,
+                        _depth + 1,
+                        shell_mode="windows",
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=ps_cwd_mutated,
+                    )
                 break
             if not low_tok.startswith("-"):
                 inner_cmd = " ".join(rest[idx:]).strip()
                 if inner_cmd:
-                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                    return check_command_line(
+                        inner_cmd,
+                        repo_root_str,
+                        _depth + 1,
+                        shell_mode="windows",
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=ps_cwd_mutated,
+                    )
                 break
             idx += 1
     elif verb == "cmd":
@@ -1668,7 +3010,14 @@ def _check_command_segment(
                 inner_parts = rest[idx + 1 :] if len(tok) == 2 else [tok[2:]] + rest[idx + 1 :]
                 inner_cmd = " ".join(inner_parts).strip()
                 if inner_cmd:
-                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="windows")
+                    return check_command_line(
+                        inner_cmd,
+                        repo_root_str,
+                        _depth + 1,
+                        shell_mode="windows",
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=local_cwd_mutated,
+                    )
                 break
             idx += 1
     elif verb in {"bash", "sh", "zsh"}:
@@ -1677,11 +3026,25 @@ def _check_command_segment(
             tok = rest[idx]
             if re.match(r"^-[A-Za-z]*c$", tok):
                 if idx + 1 < len(rest):
-                    return check_command_line(rest[idx + 1], repo_root_str, _depth + 1, shell_mode="posix")
+                    return check_command_line(
+                        rest[idx + 1],
+                        repo_root_str,
+                        _depth + 1,
+                        shell_mode="posix",
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=local_cwd_mutated,
+                    )
                 break
             m_attached = re.match(r"^-[A-Za-z]*c(.+)$", tok)
             if m_attached:
-                return check_command_line(m_attached.group(1).strip(), repo_root_str, _depth + 1, shell_mode="posix")
+                return check_command_line(
+                    m_attached.group(1).strip(),
+                    repo_root_str,
+                    _depth + 1,
+                    shell_mode="posix",
+                    cwd_str=effective_cwd,
+                    _cwd_mutated=local_cwd_mutated,
+                )
             if tok in {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}:
                 idx += 2
                 continue
@@ -1690,6 +3053,7 @@ def _check_command_segment(
                 continue
             break
     elif verb == "wsl":
+        wsl_cwd_mutated = local_cwd_mutated or ("--cd" in [t.lower() for t in rest])
         idx = 0
         while idx < len(rest):
             tok = rest[idx]
@@ -1699,14 +3063,28 @@ def _check_command_segment(
             if tok in {"-e", "--exec", "--"}:
                 inner_cmd = " ".join(rest[idx + 1 :]).strip()
                 if inner_cmd:
-                    return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="posix")
+                    return check_command_line(
+                        inner_cmd,
+                        repo_root_str,
+                        _depth + 1,
+                        shell_mode="posix",
+                        cwd_str=effective_cwd,
+                        _cwd_mutated=wsl_cwd_mutated,
+                    )
                 break
             if tok.startswith("-"):
                 idx += 1
                 continue
             inner_cmd = " ".join(rest[idx:]).strip()
             if inner_cmd:
-                return check_command_line(inner_cmd, repo_root_str, _depth + 1, shell_mode="posix")
+                return check_command_line(
+                    inner_cmd,
+                    repo_root_str,
+                    _depth + 1,
+                    shell_mode="posix",
+                    cwd_str=effective_cwd,
+                    _cwd_mutated=wsl_cwd_mutated,
+                )
             break
 
     if verb == "git":
@@ -1775,8 +3153,37 @@ def _check_command_segment(
             elif git_subcmd == "commit":
                 return "force_ask", "Commit operation requires user review and approval."
 
-    if verb in {"rm", "remove-item", "ri", "del", "erase", "rd", "rmdir"}:
-        norm_root_low = normalize_path(repo_root_str).rstrip("/").lower()
+    if verb in DELETION_VERBS:
+        ps_two_arg_flags = {
+            "-filter",
+            "-fi",
+            "-include",
+            "-inc",
+            "-exclude",
+            "-exc",
+            "-stream",
+            "-credential",
+            "-cred",
+            "-erroraction",
+            "-ea",
+            "-warningaction",
+            "-wa",
+            "-informationaction",
+            "-ia",
+            "-errorvariable",
+            "-ev",
+            "-warningvariable",
+            "-wv",
+            "-informationvariable",
+            "-iv",
+            "-outvariable",
+            "-ov",
+            "-outbuffer",
+            "-ob",
+            "-pipelinevariable",
+            "-pv",
+        }
+        raw_candidates: list[str] = []
         idx = 0
         after_double_dash = False
         while idx < len(rest):
@@ -1787,41 +3194,136 @@ def _check_command_segment(
                 idx += 1
                 continue
             if not after_double_dash:
-                if low_tok in {"-path", "-literalpath"}:
+                if low_tok in {"-path", "-literalpath", "-lp"}:
                     if idx + 1 < len(rest):
-                        candidate_tokens = [rest[idx + 1]]
+                        raw_candidates.append(rest[idx + 1])
                         idx += 2
-                    else:
-                        idx += 1
                         continue
-                elif low_tok.startswith(("-path:", "-literalpath:")):
-                    candidate_tokens = [tok.split(":", 1)[1]]
                     idx += 1
-                elif low_tok in {"-filter", "-include", "-exclude", "-stream", "-credential"}:
+                    continue
+                if low_tok.startswith(("-path:", "-literalpath:", "-lp:")):
+                    raw_candidates.append(tok.split(":", 1)[1])
+                    idx += 1
+                    continue
+                if low_tok in ps_two_arg_flags:
                     idx += 2
                     continue
-                elif tok.startswith("-"):
+                if any(low_tok.startswith(flag + ":") for flag in ps_two_arg_flags):
                     idx += 1
                     continue
-                else:
-                    candidate_tokens = [tok]
+                if verb in {"del", "erase", "rd", "rmdir"} and re.fullmatch(
+                    r"/(?:[sqfp]|a(?::?[rhsda-z+-]+)?)", low_tok
+                ):
                     idx += 1
+                    continue
+                if tok.startswith("-"):
+                    idx += 1
+                    continue
+                raw_candidates.append(tok)
+                idx += 1
             else:
-                candidate_tokens = [tok]
+                raw_candidates.append(tok)
                 idx += 1
 
-            for cand in candidate_tokens:
-                cand_clean = cand.strip().strip('"').strip("'")
-                if not cand_clean:
+        expanded_candidates: list[str] = []
+        for raw_c in raw_candidates:
+            if raw_c == ",":
+                continue
+            parts_c = [p.strip().strip('"').strip("'") for p in raw_c.split(",")]
+            for pc in parts_c:
+                if pc:
+                    expanded_candidates.append(pc)
+
+        if not expanded_candidates:
+            return (
+                "force_ask",
+                f"Deletion command '{verb}' without explicit target path (e.g. pipeline/filter deletion) requires user confirmation.",
+            )
+
+        del_results: list[tuple[str, str]] = []
+        for cand_clean in expanded_candidates:
+            d_dec, d_rsn = _evaluate_single_deletion_target(
+                cand_clean, repo_root_str, effective_cwd, local_cwd_mutated
+            )
+            if d_dec == "deny":
+                return "deny", d_rsn
+            del_results.append((d_dec, d_rsn))
+        merged_del_dec, merged_del_rsn = _merge_hook_decisions(del_results)
+        if merged_del_dec != "allow":
+            return merged_del_dec, merged_del_rsn
+
+    elif verb == "find":
+        low_rest = [a.lower() for a in rest]
+        has_delete_action = "-delete" in low_rest
+        if not has_delete_action:
+            for f_idx, fla in enumerate(low_rest):
+                if fla in {"-exec", "-execdir", "-ok", "-okdir"} and f_idx + 1 < len(rest):
+                    exec_verb = _normalize_cmd_verb(rest[f_idx + 1])
+                    if exec_verb in DELETION_VERBS or exec_verb == "unlink":
+                        has_delete_action = True
+                        break
+        if has_delete_action:
+            search_roots: list[str] = []
+            f_i = 0
+            while f_i < len(rest):
+                ft = rest[f_i]
+                if ft in {"-H", "-L", "-P"} or re.fullmatch(r"-O[0-3]", ft):
+                    f_i += 1
                     continue
-                normalized_target = normalize_path(cand_clean)
-                low_target = normalized_target.lower()
-                if low_target == "/" or re.match(r"^[a-z]:/?$", low_target) or re.match(r"^/\*+$", low_target):
-                    return "deny", "Attempted root filesystem deletion."
-                if low_target.rstrip("/") == norm_root_low:
-                    return "deny", "Attempted deletion of the repository root directory."
-                if ".git" in [seg_p.lower() for seg_p in normalized_target.split("/")]:
-                    return "deny", "Attempted deletion or modification of the .git system directory."
+                if ft == "-D":
+                    f_i += 2
+                    continue
+                if ft.startswith("-") or ft in {"(", "!", ","}:
+                    break
+                search_roots.append(ft)
+                f_i += 1
+            if not search_roots:
+                search_roots = ["."]
+            for sroot in search_roots:
+                sr_dec, sr_rsn = _evaluate_single_deletion_target(
+                    sroot, repo_root_str, effective_cwd, local_cwd_mutated
+                )
+                if sr_dec == "deny":
+                    return "deny", sr_rsn
+            return "force_ask", "Dynamic deletion via 'find' requires explicit user confirmation."
+
+    elif verb == "xargs":
+        inner_tokens = _extract_xargs_command(rest)
+        if inner_tokens:
+            x_verb = _normalize_cmd_verb(inner_tokens[0])
+            if x_verb in DELETION_VERBS or x_verb == "unlink":
+                for x_arg in inner_tokens[1:]:
+                    if x_arg.startswith("-") or x_arg in {"{}", "%"}:
+                        continue
+                    xd_dec, xd_rsn = _evaluate_single_deletion_target(
+                        x_arg, repo_root_str, effective_cwd, local_cwd_mutated
+                    )
+                    if xd_dec == "deny":
+                        return "deny", xd_rsn
+                return "force_ask", f"Piped deletion via 'xargs {inner_tokens[0]}' requires explicit user confirmation."
+            inner_cmd = " ".join(f'"{t}"' if any(c.isspace() for c in t) else t for t in inner_tokens)
+            x_dec, x_rsn = check_command_line(
+                inner_cmd,
+                repo_root_str,
+                _depth + 1,
+                cwd_str=effective_cwd,
+                _cwd_mutated=local_cwd_mutated,
+            )
+            if x_dec != "allow":
+                return x_dec, x_rsn
+
+    if verb == "agy":
+        non_flag_agy = [t.lower() for t in rest if not t.startswith("-")]
+        if len(non_flag_agy) >= 2 and non_flag_agy[0] == "conversations" and non_flag_agy[1] == "clean":
+            return "force_ask", "Cleaning Antigravity conversation history ('agy conversations clean') requires explicit user confirmation."
+
+    if not _is_exempt_search_or_echo_or_radio_segment(verb, rest):
+        for dtok in tokens:
+            if CONVERSATION_MUTATION_WRITE_RE.search(dtok):
+                return (
+                    "force_ask",
+                    "Loopback ConversationService mutation requires explicit user confirmation.",
+                )
 
     lower_tokens = [t.lower() for t in tokens[verb_idx:]]
     if verb != "echo" and "supabase" in lower_tokens and "db" in lower_tokens and any(
@@ -1833,41 +3335,91 @@ def _check_command_segment(
         if re.search(pattern, seg_masked):
             return "force_ask", f"Production-impacting command: {description} requires explicit confirmation."
 
-    return "allow", ""
+    return _merge_hook_decisions(sub_results)
 
 
 def _check_command_line_mode(
-    cmd: str, repo_root_str: str, _depth: int, posix_quotes: bool
+    cmd: str,
+    repo_root_str: str,
+    _depth: int,
+    posix_quotes: bool,
+    *,
+    cwd_str: str | None = None,
+    cwd_mutated: bool = False,
 ) -> tuple[str, str]:
     _, segments = _mask_quoted_and_split_segments(cmd, posix_quotes=posix_quotes)
     seg_results: list[tuple[str, str]] = []
+    mutated_so_far = cwd_mutated
     for seg in segments:
         seg_dec, seg_reason = _check_command_segment(
-            seg, repo_root_str, _depth, posix_quotes=posix_quotes
+            seg,
+            repo_root_str,
+            _depth,
+            posix_quotes=posix_quotes,
+            cwd_str=cwd_str,
+            cwd_mutated=mutated_so_far,
         )
         if seg_dec == "deny":
             return "deny", seg_reason
         seg_results.append((seg_dec, seg_reason))
+        if _segment_mutates_cwd(seg, posix_quotes=posix_quotes):
+            mutated_so_far = True
     return _merge_hook_decisions(seg_results)
 
 
 def check_command_line(
-    cmd: str, repo_root_str: str, _depth: int = 0, shell_mode: str = "auto"
+    cmd: str,
+    repo_root_str: str,
+    _depth: int = 0,
+    shell_mode: str = "auto",
+    *,
+    cwd_str: str | None = None,
+    _cwd_mutated: bool = False,
 ) -> tuple[str, str]:
     if not isinstance(cmd, str) or not cmd.strip():
         return "allow", ""
     if _depth > 5:
         return "deny", "Nested shell command wrapper depth limit exceeded."
 
-    if shell_mode == "windows":
-        return _check_command_line_mode(cmd, repo_root_str, _depth, posix_quotes=False)
-    if shell_mode == "posix":
-        return _check_command_line_mode(cmd, repo_root_str, _depth, posix_quotes=True)
+    effective_cwd = cwd_str.strip() if isinstance(cwd_str, str) and cwd_str.strip() else repo_root_str
 
-    win_res = _check_command_line_mode(cmd, repo_root_str, _depth, posix_quotes=False)
+    if shell_mode == "windows":
+        return _check_command_line_mode(
+            cmd,
+            repo_root_str,
+            _depth,
+            posix_quotes=False,
+            cwd_str=effective_cwd,
+            cwd_mutated=_cwd_mutated,
+        )
+    if shell_mode == "posix":
+        return _check_command_line_mode(
+            cmd,
+            repo_root_str,
+            _depth,
+            posix_quotes=True,
+            cwd_str=effective_cwd,
+            cwd_mutated=_cwd_mutated,
+        )
+
+    win_res = _check_command_line_mode(
+        cmd,
+        repo_root_str,
+        _depth,
+        posix_quotes=False,
+        cwd_str=effective_cwd,
+        cwd_mutated=_cwd_mutated,
+    )
     if win_res[0] == "deny":
         return win_res
-    posix_res = _check_command_line_mode(cmd, repo_root_str, _depth, posix_quotes=True)
+    posix_res = _check_command_line_mode(
+        cmd,
+        repo_root_str,
+        _depth,
+        posix_quotes=True,
+        cwd_str=effective_cwd,
+        cwd_mutated=_cwd_mutated,
+    )
     return _merge_hook_decisions([win_res, posix_res])
 
 
@@ -1950,7 +3502,7 @@ def _is_unc_or_device_path(raw_path: str) -> bool:
     return False
 
 
-def _extract_workspace_path_str(entry: object) -> str:
+def _extract_workspace_path_str(entry: object, is_windows: bool | None = None) -> str:
     raw = ""
     if isinstance(entry, str):
         raw = entry.strip()
@@ -1960,15 +3512,94 @@ def _extract_workspace_path_str(entry: object) -> str:
             raw = val.strip()
     if not raw:
         return ""
-    if raw.lower().startswith("file:///"):
-        stripped = raw[8:]
-        if len(stripped) >= 2 and stripped[1] == ":":
-            raw = stripped
+    if "\x00" in raw or "%00" in raw.lower():
+        return ""
+
+    win = (os.name == "nt") if is_windows is None else bool(is_windows)
+
+    if not raw.lower().startswith(("file://", "file:/")):
+        if _is_loopback_admin_share(raw):
+            return ""
+        return raw
+
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except Exception:
+        return ""
+
+    if (
+        "\x00" in parsed.query
+        or "\x00" in parsed.fragment
+        or "%00" in parsed.query.lower()
+        or "%00" in parsed.fragment.lower()
+    ):
+        return ""
+
+    netloc = urllib.parse.unquote(parsed.netloc)
+    uri_path = urllib.parse.unquote(parsed.path)
+    if "\x00" in netloc or "\x00" in uri_path:
+        return ""
+
+    netloc_low = netloc.lower()
+    netloc_nodot = netloc_low[:-1] if netloc_low.endswith(".") else netloc_low
+
+    if netloc_nodot in ("", "localhost"):
+        if netloc_nodot == "localhost":
+            segs = [s for s in uri_path.replace("\\", "/").split("/") if s]
+            if segs:
+                first_seg = segs[0].split(":", 1)[0].rstrip(". ")
+                if ADMIN_SHARE_NAME_RE.fullmatch(first_seg):
+                    return ""
+        m_drive = re.match(r"^/([A-Za-z])[:|](?=/|$)(.*)$", uri_path)
+        if m_drive:
+            tail = m_drive.group(2) if m_drive.group(2) else "/"
+            return f"{m_drive.group(1)}:{tail}"
+        return uri_path
+
+    if len(netloc) == 2 and netloc[0].isalpha() and netloc[1] in (":", "|"):
+        if not win:
+            return ""
+        tail = uri_path if uri_path else "/"
+        return f"{netloc[0]}:{tail}"
+
+    if not uri_path:
+        return ""
+    unc = f"//{netloc}{uri_path}"
+    if _is_loopback_admin_share(unc):
+        return ""
+    return unc
+
+
+def _find_reserved_device_segment(path_str: str) -> str | None:
+    raw = path_str.strip()
+    if not raw:
+        return None
+    m_nt = NT_DEVICE_PREFIX_RE.match(raw)
+    if m_nt is not None:
+        s = raw[m_nt.end() :]
+        if s.lower().startswith("unc") and len(s) > 3 and s[3] in ("\\", "/"):
+            s = s[4:]
+            is_unc = True
         else:
-            raw = "/" + stripped
-    elif raw.lower().startswith("file://"):
-        raw = raw[7:]
-    return raw.strip()
+            is_unc = False
+    else:
+        norm_raw = raw.replace("\\", "/")
+        is_unc = norm_raw.startswith("//") and not norm_raw.startswith("///")
+        s = raw
+
+    raw_segs = [seg for seg in re.split(r"[/\\]+", s) if seg]
+    for idx, seg in enumerate(raw_segs):
+        if is_unc and idx in (0, 1):
+            continue
+        if not is_unc and idx == 0 and re.fullmatch(r"[A-Za-z]:", seg):
+            continue
+        seg_clean = seg.split(":", 1)[0].rstrip(". ")
+        if not seg_clean:
+            continue
+        stem = seg_clean.split(".", 1)[0].rstrip(" ").lower()
+        if stem in WINDOWS_RESERVED_DEVICE_STEMS:
+            return seg
+    return None
 
 
 def _append_unique_prefix(prefixes: list[str], candidate: str) -> None:
@@ -1997,19 +3628,51 @@ def check_file_write(
     allowed_prefixes: list,
     payload: dict | None = None,
 ) -> tuple[str, str]:
-    target_file = (
-        args.get("Path")
-        or args.get("TargetFile")
-        or args.get("AbsolutePath")
-        or args.get("NotebookPath")
-        or args.get("path")
-        or args.get("file_path")
-        or args.get("target_file")
-    )
+    target_keys = ("Path", "TargetFile", "AbsolutePath", "NotebookPath", "path", "file_path", "target_file")
+    target_file = None
+    for tkey in target_keys:
+        if tkey in args and args[tkey] is not None:
+            if not isinstance(args[tkey], str):
+                return "deny", f"Invalid non-string target path in '{tkey}'."
+            if args[tkey].strip():
+                target_file = args[tkey]
+                break
     if not isinstance(target_file, str) or not target_file.strip():
         return "allow", ""
 
     raw_target = target_file.strip()
+    if "\x00" in raw_target:
+        return "deny", "NUL byte in target file path is strictly denied."
+
+    if _is_loopback_admin_share(raw_target):
+        return "deny", f"Loopback administrative share path blocked: {target_file}."
+
+    if re.match(r"^[A-Za-z]:(?![/\\])", raw_target):
+        return "deny", f"Windows drive-relative path '{target_file}' is strictly denied."
+
+    has_nt_prefix = bool(NT_DEVICE_PREFIX_RE.match(raw_target))
+    after_nt = NT_DEVICE_PREFIX_RE.sub("", raw_target, count=1)
+    if has_nt_prefix and after_nt.lower().startswith("unc") and len(after_nt) > 3 and after_nt[3] in ("\\", "/"):
+        after_nt = after_nt[4:]
+    if re.match(r"^[A-Za-z]:(?![/\\])", after_nt):
+        return "deny", f"Windows drive-relative path '{target_file}' is strictly denied."
+
+    should_check_ads = (
+        os.name == "nt"
+        or has_nt_prefix
+        or bool(re.match(r"^[A-Za-z]:", after_nt))
+        or ("\\" in raw_target)
+        or (":$" in raw_target)
+        or (not raw_target.startswith("/") and ":" in raw_target)
+    )
+    if should_check_ads:
+        ads_remainder = re.sub(r"^[A-Za-z]:[/\\]", "", after_nt, count=1)
+        if ":" in ads_remainder:
+            return "deny", f"NTFS Alternate Data Stream (ADS) path '{target_file}' is strictly denied."
+
+    reserved_hit = _find_reserved_device_segment(raw_target)
+    if reserved_hit is not None:
+        return "deny", f"Windows reserved device name '{reserved_hit}' in path '{target_file}' is strictly denied."
 
     if _is_unc_or_device_path(raw_target):
         explicit_unc_prefixes: list[str] = []
@@ -2049,25 +3712,37 @@ def check_file_write(
         lexical_target = normalize_path(os.path.abspath(str(target_path)))
     resolved_target = _clean_resolved_path(target_path)
 
-    if ".git" in [seg.lower() for seg in lexical_target.split("/")] or ".git" in [
-        seg.lower() for seg in resolved_target.split("/")
-    ]:
-        return "deny", "Direct modification of .git internals is strictly denied."
+    for check_p in (raw_target.replace("\\", "/"), lexical_target, resolved_target):
+        if any(_is_git_internal_segment(seg) for seg in check_p.split("/") if seg):
+            return "deny", "Direct modification of .git internals is strictly denied."
+
+    reserved_lex = _find_reserved_device_segment(lexical_target)
+    if reserved_lex is not None:
+        return "deny", f"Windows reserved device name '{reserved_lex}' in path '{target_file}' is strictly denied."
 
     is_lexical_allowed = any(_is_within_prefix(lexical_target, prefix) for prefix in allowed_prefixes)
     is_resolved_allowed = any(_is_within_prefix(resolved_target, prefix) for prefix in allowed_prefixes)
     if not (is_lexical_allowed and is_resolved_allowed):
         return "deny", f"Workspace escape blocked. Path {target_file} is outside authorized directories."
 
-    file_name = os.path.basename(lexical_target).lower()
+    raw_base_clean = _canonical_segment_name(os.path.basename(raw_target.replace("\\", "/")))
+    lex_base_clean = _canonical_segment_name(os.path.basename(lexical_target))
+    res_base_clean = _canonical_segment_name(os.path.basename(resolved_target))
+    file_name = raw_base_clean or lex_base_clean
     content = _extract_written_content(args)
 
-    if file_name in [".env", "secrets", "credentials"]:
+    if any(b in {".env", "secrets", "credentials"} for b in (raw_base_clean, lex_base_clean, res_base_clean) if b):
         if check_secret_in_content(content):
             return "deny", f"Writing literal secrets directly to {file_name} is strictly denied."
         return "force_ask", f"Writing/modifying sensitive file {file_name} requires explicit user approval."
 
-    if not lexical_target.lower().endswith(".md"):
+    is_markdown_doc = (
+        bool(lex_base_clean)
+        and lex_base_clean.endswith(".md")
+        and (not raw_base_clean or raw_base_clean.endswith(".md"))
+        and (not res_base_clean or res_base_clean.endswith(".md"))
+    )
+    if not is_markdown_doc:
         reason = check_secret_in_content(content)
         if reason:
             return "deny", f"Literal secret detected in code content: {reason}."
@@ -2132,43 +3807,89 @@ def build_allowed_prefixes(payload: dict, repo_root_str: str) -> list[str]:
 
 def main() -> int:
     try:
-        payload = load_input()
-    except Exception as e:
-        respond_json({"decision": "force_ask", "reason": f"Harness internal parse error: {e}"})
-        return 0
+        try:
+            payload = load_input_strict()
+        except HookPayloadError as e:
+            respond_json({"decision": "deny", "reason": f"Fail-closed PreToolUse input error: {e}"})
+            return 0
 
-    tool_call = payload.get("toolCall", {})
-    tool_name = tool_call.get("name")
-    args = tool_call.get("args", {}) if isinstance(tool_call, dict) else {}
-    if not isinstance(args, dict):
-        args = {}
+        if not isinstance(payload, dict):
+            respond_json({"decision": "deny", "reason": "Fail-closed PreToolUse input error: payload must be a JSON object."})
+            return 0
 
-    repo_root = resolve_repo_root(payload)
-    repo_root_str = normalize_path(str(repo_root))
-    allowed_prefixes = build_allowed_prefixes(payload, repo_root_str)
+        tool_call = payload.get("toolCall")
+        if not isinstance(tool_call, dict):
+            respond_json(
+                {
+                    "decision": "deny",
+                    "reason": "Fail-closed PreToolUse schema error: 'toolCall' must be a JSON object.",
+                }
+            )
+            return 0
 
-    log_stderr(f"Evaluating tool call '{tool_name}'")
+        raw_name = tool_call.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            respond_json(
+                {
+                    "decision": "deny",
+                    "reason": "Fail-closed PreToolUse schema error: 'toolCall.name' must be a non-empty string.",
+                }
+            )
+            return 0
 
-    try:
-        if tool_name == "run_workflow":
+        raw_args = tool_call.get("args")
+        if raw_args is not None and not isinstance(raw_args, dict):
+            respond_json(
+                {
+                    "decision": "deny",
+                    "reason": "Fail-closed PreToolUse schema error: 'toolCall.args' must be a JSON object or null.",
+                }
+            )
+            return 0
+
+        tool_name = raw_name.strip()
+        tool_name_low = tool_name.lower()
+        args = raw_args if isinstance(raw_args, dict) else {}
+
+        repo_root = resolve_repo_root(payload)
+        repo_root_str = normalize_path(str(repo_root))
+        allowed_prefixes = build_allowed_prefixes(payload, repo_root_str)
+
+        log_stderr(f"Evaluating tool call '{tool_name}'")
+
+        if tool_name_low == "run_workflow":
             decision, reason = check_run_workflow_invocation(args, payload)
             respond_json({"decision": decision, "reason": reason})
-        elif tool_name == "define_subagent":
+        elif tool_name_low == "define_subagent":
             decision, reason = check_define_subagent_invocation(args, payload)
             respond_json({"decision": decision, "reason": reason})
-        elif tool_name == "swarm":
+        elif tool_name_low == "swarm":
             decision, reason = check_swarm_invocation(args, payload)
             respond_json({"decision": decision, "reason": reason})
-        elif tool_name == "run_command":
-            cmd = args.get("CommandLine", "")
+        elif tool_name_low == "run_command":
+            raw_cmd = args.get("CommandLine", "")
+            if raw_cmd is None:
+                cmd = ""
+            elif not isinstance(raw_cmd, str):
+                respond_json(
+                    {
+                        "decision": "deny",
+                        "reason": "Fail-closed PreToolUse schema error: 'CommandLine' must be a string.",
+                    }
+                )
+                return 0
+            else:
+                cmd = raw_cmd
+            raw_cwd = payload.get("cwd")
+            effective_cwd = raw_cwd.strip() if isinstance(raw_cwd, str) and raw_cwd.strip() else repo_root_str
             active_role = _resolve_active_role(payload)
             if active_role in READ_ONLY_ROLES:
                 ro_decision, ro_reason = check_readonly_role_command(cmd, active_role)
                 if ro_decision != "allow":
                     respond_json({"decision": ro_decision, "reason": ro_reason})
-            decision, reason = check_command_line(cmd, repo_root_str)
+            decision, reason = check_command_line(cmd, repo_root_str, cwd_str=effective_cwd)
             respond_json({"decision": decision, "reason": reason})
-        elif tool_name in FILE_WRITE_TOOLS:
+        elif tool_name_low in FILE_WRITE_TOOLS:
             active_role = _resolve_active_role(payload)
             if active_role in READ_ONLY_ROLES:
                 respond_json(
@@ -2177,22 +3898,39 @@ def main() -> int:
                         "reason": f"Read-Only Role Boundary Violation: Active subagent role '{active_role}' is strictly read-only and cannot call '{tool_name}'.",
                     }
                 )
-            decision, reason = check_file_write(tool_name, args, repo_root_str, allowed_prefixes, payload=payload)
+            decision, reason = check_file_write(
+                tool_name_low, args, repo_root_str, allowed_prefixes, payload=payload
+            )
             respond_json({"decision": decision, "reason": reason})
-        elif tool_name == "invoke_subagent":
+        elif tool_name_low == "invoke_subagent":
             decision, reason = check_subagent_invocation(args, payload)
             respond_json({"decision": decision, "reason": reason})
         else:
             respond_json({"decision": "allow", "reason": ""})
-    except Exception as exc:
-        log_stderr(f"Error evaluating hook: {exc}")
-        if tool_name in ({"run_command", "invoke_subagent", "define_subagent", "run_workflow", "swarm"} | FILE_WRITE_TOOLS):
-            respond_json({"decision": "deny", "reason": f"Harness check exception: {exc}."})
-        else:
-            respond_json({"decision": "force_ask", "reason": f"Harness check exception: {exc}."})
 
-    return 0
+        return 0
+    except SystemExit:
+        raise
+    except BaseException as exc:
+        log_stderr(f"Unhandled PreToolUse error: {type(exc).__name__}: {exc}")
+        respond_json(
+            {
+                "decision": "deny",
+                "reason": f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}",
+            }
+        )
+        return 0
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException as exc:
+        respond_json(
+            {
+                "decision": "deny",
+                "reason": f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}",
+            }
+        )
