@@ -108,6 +108,12 @@ AGY_CLI_V1529_GEMINI_MODELS = frozenset(AGY_CLI_V1523_GEMINI_MODELS)
 AGY_CLI_V1529_EXTERNAL_MODELS = frozenset(AGY_CLI_V1523_EXTERNAL_MODELS)
 AGY_CLI_V1529_CATALOG_MODELS = AGY_CLI_V1529_GEMINI_MODELS | AGY_CLI_V1529_EXTERNAL_MODELS
 
+# Antigravity CLI v1.5.30 live 20-slug catalog (2026-12-15; 100% parity with v1.5.29, v1.5.28, v1.5.23 & v1.5.20)
+AGY_CLI_V1530_RETIRED_STANDALONE_SLUGS = frozenset(AGY_CLI_V1529_RETIRED_STANDALONE_SLUGS)
+AGY_CLI_V1530_GEMINI_MODELS = frozenset(AGY_CLI_V1529_GEMINI_MODELS)
+AGY_CLI_V1530_EXTERNAL_MODELS = frozenset(AGY_CLI_V1529_EXTERNAL_MODELS)
+AGY_CLI_V1530_CATALOG_MODELS = AGY_CLI_V1530_GEMINI_MODELS | AGY_CLI_V1530_EXTERNAL_MODELS
+
 AGENTS_MD_TEMPLATE_BUDGET_BYTES = 20000
 
 FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}
@@ -566,8 +572,11 @@ def validate_hooks_config(base_dir):
     safety_cfg = data.get("terukirdo-safety-policy")
     if not isinstance(safety_cfg, dict):
         errors.append("Missing required 'terukirdo-safety-policy' object in .agents/hooks.json")
-    elif safety_cfg.get("enabled") is not True:
-        errors.append("Hook policy 'terukirdo-safety-policy.enabled' in .agents/hooks.json must be true")
+    else:
+        if safety_cfg.get("enabled") is not True:
+            errors.append("Hook policy 'terukirdo-safety-policy.enabled' in .agents/hooks.json must be true")
+        if "PreToolUse" not in safety_cfg:
+            errors.append("Hook policy 'terukirdo-safety-policy' in .agents/hooks.json must define 'PreToolUse'")
 
     for policy_name, policy_cfg in data.items():
         if not isinstance(policy_cfg, dict):
@@ -608,7 +617,19 @@ def validate_hooks_config(base_dir):
                     for h_idx, handler in enumerate(nested_hooks):
                         _validate_hook_handler(handler, f"{ctx}.hooks[{h_idx}]", agents_root, errors)
                 if policy_name == "terukirdo-safety-policy" and key == "PreToolUse" and has_valid_group_matcher:
-                    for req_pre_tool in ("invoke_subagent", "define_subagent", "run_workflow", "swarm"):
+                    for req_pre_tool in (
+                        "run_command",
+                        "write_file",
+                        "edit_file",
+                        "notebook_edit",
+                        "write_to_file",
+                        "replace_file_content",
+                        "multi_replace_file_content",
+                        "invoke_subagent",
+                        "define_subagent",
+                        "run_workflow",
+                        "swarm",
+                    ):
                         if req_pre_tool not in union_matcher_tokens:
                             errors.append(
                                 f"{policy_name}.PreToolUse matchers must include Terukirdo v6.0 gated tool '{req_pre_tool}'"

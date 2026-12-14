@@ -8,6 +8,7 @@ import subprocess
 import json
 from pathlib import Path
 from common import (
+    _is_jj_root,
     load_input,
     respond_json,
     log_stderr,
@@ -200,9 +201,11 @@ def check_python_file_syntax(filepath: Path) -> str:
 
 
 def get_git_status_porcelain(root: Path) -> list[str]:
+    if _is_jj_root(root) and not (root / ".git").exists():
+        return []
     try:
         output = subprocess.check_output(
-            ["git", "-c", "core.quotepath=false", "status", "--porcelain"],
+            ["git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "status", "--porcelain"],
             cwd=root,
             stderr=subprocess.DEVNULL,
             text=True,

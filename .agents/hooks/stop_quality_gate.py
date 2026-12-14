@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from common import (
     HookPayloadError,
+    _is_jj_root,
     load_input,
     load_input_strict,
     respond_json,
@@ -51,7 +52,7 @@ def get_state_file(root: Path) -> Path:
 def get_git_status_porcelain(root: Path) -> list:
     try:
         out = subprocess.check_output(
-            ["git", "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
+            ["git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
             cwd=root,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -67,14 +68,14 @@ def get_git_status_porcelain(root: Path) -> list:
 def run_git_diff_check(root: Path) -> bool:
     try:
         res1 = subprocess.run(
-            ["git", "diff", "--check"],
+            ["git", "-c", "core.fsmonitor=false", "diff", "--no-ext-diff", "--no-textconv", "--check"],
             cwd=root,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=15,
         )
         res2 = subprocess.run(
-            ["git", "diff", "--cached", "--check"],
+            ["git", "-c", "core.fsmonitor=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--check"],
             cwd=root,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -162,6 +163,18 @@ def main() -> int:
                 payload,
                 "allow",
                 "Background tasks active (fullyIdle=false); deferring final stop gate.",
+                legacy_status="passed",
+            )
+            return 0
+
+        if _is_jj_root(root) and not (root / ".git").exists():
+            log_stderr("Non-colocated Jujutsu (.jj) workspace detected; git stop checks bypassed.")
+            if state_file.is_file():
+                save_stop_state(state_file, {"attempt": 0})
+            _emit_stop_decision(
+                payload,
+                "allow",
+                "Non-colocated Jujutsu (.jj) workspace detected; git stop checks bypassed.",
                 legacy_status="passed",
             )
             return 0

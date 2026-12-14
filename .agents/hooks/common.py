@@ -8,9 +8,11 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 shutil.rmtree(Path(__file__).resolve().parent / "__pycache__", ignore_errors=True)
+
+VALID_PRE_TOOL_DECISIONS = frozenset({"allow", "deny", "ask", "force_ask"})
 
 SECRET_PATTERNS = [
     (
@@ -115,6 +117,24 @@ def respond_json(decision_data: Dict[str, Any]) -> None:
         sys.stdout.flush()
     sys.exit(0)
 
+
+def respond_pre_tool_decision(decision: str, reason: str = "") -> None:
+    raw_reason = reason if isinstance(reason, str) else ("" if reason is None else str(reason))
+    if not isinstance(decision, str) or decision not in VALID_PRE_TOOL_DECISIONS:
+        final_decision = "deny"
+        final_reason = (
+            raw_reason
+            if raw_reason.strip()
+            else f"Fail-closed PreToolUse guard: invalid or omitted decision {decision!r} coerced to 'deny'."
+        )
+    else:
+        final_decision = decision
+        if final_decision != "allow" and not raw_reason.strip():
+            final_reason = f"PreToolUse policy returned '{final_decision}'."
+        else:
+            final_reason = raw_reason
+    respond_json({"decision": final_decision, "reason": final_reason})
+
 def normalize_path(path_str: str) -> str:
     if not path_str:
         return ""
@@ -132,10 +152,40 @@ def unwrap_customization_dir(path: Path) -> Path:
     return p
 
 
+def _is_jj_root(cand: Path) -> bool:
+    try:
+        jj_dir = Path(cand) / ".jj"
+        return jj_dir.is_dir() and (
+            (jj_dir / "repo").exists() or (jj_dir / "working_copy").is_dir()
+        )
+    except OSError:
+        return False
+
+
+def _find_closest_jj_root_before_git(start_dir: Path) -> Optional[Path]:
+    base = Path(start_dir)
+    if not base.is_absolute():
+        base = Path(os.path.abspath(str(base)))
+    for cand in (base, *base.parents):
+        try:
+            has_git = (cand / ".git").exists()
+        except OSError:
+            has_git = False
+        if has_git:
+            return None
+        if _is_jj_root(cand):
+            return cand
+    return None
+
+
 def find_repo_root() -> Path:
+    cwd = Path.cwd()
+    jj_root = _find_closest_jj_root_before_git(cwd)
+    if jj_root is not None:
+        return unwrap_customization_dir(jj_root)
     try:
         out = subprocess.check_output(
-            ["git", "rev-parse", "--show-toplevel"],
+            ["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
             stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
@@ -146,7 +196,7 @@ def find_repo_root() -> Path:
             return Path(out)
     except Exception:
         pass
-    return Path.cwd()
+    return cwd
 
 
 def resolve_repo_root(payload: Dict[str, Any]) -> Path:
@@ -157,9 +207,12 @@ def resolve_repo_root(payload: Dict[str, Any]) -> Path:
             if not cwd_path.is_absolute():
                 cwd_path = Path(os.path.abspath(str(cwd_path)))
             if cwd_path.is_dir():
+                jj_root = _find_closest_jj_root_before_git(cwd_path)
+                if jj_root is not None:
+                    return unwrap_customization_dir(jj_root)
                 try:
                     out = subprocess.check_output(
-                        ["git", "rev-parse", "--show-toplevel"],
+                        ["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
                         cwd=cwd_path,
                         stderr=subprocess.DEVNULL,
                         text=True,

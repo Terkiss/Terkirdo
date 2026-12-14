@@ -16,9 +16,10 @@ import urllib.parse
 from pathlib import Path
 from common import (
     HookPayloadError,
+    VALID_PRE_TOOL_DECISIONS,
     load_input,
     load_input_strict,
-    respond_json,
+    respond_pre_tool_decision,
     log_stderr,
     normalize_path,
     find_repo_root,
@@ -301,7 +302,131 @@ WINDOWS_RESERVED_DEVICE_STEMS = frozenset(
 )
 NT_DEVICE_PREFIX_RE = re.compile(r"^(?:\\\\[?.]\\|//[?.]/|\\\?\?\\|/\?\?/)")
 ADMIN_SHARE_NAME_RE = re.compile(r"^(?:[a-z]\$|admin\$|ipc\$)$", re.IGNORECASE)
+VCS_INTERNAL_NAMES = frozenset({".git", ".jj", ".hg", ".svn"})
+VCS_SHORTNAME_RE = re.compile(r"^(?:git|jj|hg|svn)~\d+$", re.IGNORECASE)
 GIT_SHORTNAME_RE = re.compile(r"^git~\d+$", re.IGNORECASE)
+ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+ENV_BUILTIN_BASH_FUNC_RE = re.compile(r"^BASH_FUNC_[^=/\\]+=", re.IGNORECASE)
+CONTROL_PLANE_ENV_NAMES = frozenset({"ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN"})
+EXEC_HIJACK_ENV_PREFIXES = frozenset(
+    {
+        "LD_",
+        "DYLD_",
+        "GIT_CONFIG",
+        "GIT_SSH",
+        "GIT_TRACE",
+        "BASH_FUNC_",
+        "NPM_CONFIG_",
+        "COR_PROFILER",
+        "CORECLR_PROFILER",
+    }
+)
+EXEC_HIJACK_ENV_NAMES = frozenset(
+    {
+        "PATH",
+        "PATHEXT",
+        "HOME",
+        "USERPROFILE",
+        "XDG_CONFIG_HOME",
+        "COMSPEC",
+        "PSMODULEPATH",
+        "BASH_ENV",
+        "ENV",
+        "PROMPT_COMMAND",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "PS4",
+        "CDPATH",
+        "ZDOTDIR",
+        "GLOBIGNORE",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_ASKPASS",
+        "SSH_ASKPASS",
+        "GIT_EXEC_PATH",
+        "GIT_PAGER",
+        "PAGER",
+        "GIT_EDITOR",
+        "GIT_SEQUENCE_EDITOR",
+        "EDITOR",
+        "VISUAL",
+        "GIT_TEMPLATE_DIR",
+        "GIT_PROXY_COMMAND",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "JJ_CONFIG",
+        "JJ_EDITOR",
+        "NODE_OPTIONS",
+        "NODE_PATH",
+        "NODE_REPL_EXTERNAL_MODULE",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "PYTHONHOME",
+        "PYTHONINSPECT",
+        "PYTHONUSERBASE",
+        "PYTHONBREAKPOINT",
+        "PYTHONWARNINGS",
+        "BROWSER",
+        "PERL5OPT",
+        "PERL5LIB",
+        "PERL5DB",
+        "RUBYOPT",
+        "RUBYLIB",
+        "JAVA_TOOL_OPTIONS",
+        "JDK_JAVA_OPTIONS",
+        "_JAVA_OPTIONS",
+        "DOTNET_STARTUP_HOOKS",
+        "COR_ENABLE_PROFILING",
+        "CORECLR_ENABLE_PROFILING",
+        "COMPLUS_ENABLEPROFILING",
+        "OPENSSL_CONF",
+        "OPENSSL_ENGINES",
+        "OPENSSL_MODULES",
+        "GCONV_PATH",
+        "HOSTALIASES",
+        "LESSOPEN",
+        "LESSCLOSE",
+    }
+)
+PS_ENV_ASSIGN_MASKED_RE = re.compile(
+    r"(?<![A-Za-z0-9_`])\$(?:env:([A-Za-z_][A-Za-z0-9_]*)|\{\s*env:([A-Za-z_][A-Za-z0-9_]*)\s*\})\s*\+?=(?!=)",
+    re.IGNORECASE,
+)
+PS_VAR_ASSIGN_SEG_RE = re.compile(
+    r"^\s*\$(?:[A-Za-z_][A-Za-z0-9_:]*|\{[^{}$\r\n]+\})\s*\+?=(?!=)",
+    re.IGNORECASE,
+)
+PS_PURE_SCALAR_RHS_MASKED_RE = re.compile(
+    r"^(?:'_*'|\"_*\"|[+-]?\d+(?:\.\d+)?|\$(?:true|false|null|(?:env:)?[A-Za-z_][A-Za-z0-9_]*)|\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\})$",
+    re.IGNORECASE,
+)
+DOTNET_SET_ENV_MASKED_RE = re.compile(
+    r"\[(?:System\.)?Environment\]::SetEnvironmentVariable\s*\(",
+    re.IGNORECASE,
+)
+PS_ENV_PATH_RE = re.compile(r"^env:[/\\]?([A-Za-z_][A-Za-z0-9_]*)$", re.IGNORECASE)
+_KNOWN_SIGNAL_NAMES = frozenset(
+    {
+        "PIPE",
+        "INT",
+        "TERM",
+        "HUP",
+        "QUIT",
+        "ALRM",
+        "USR1",
+        "USR2",
+        "CHLD",
+        "CONT",
+        "STOP",
+        "TSTP",
+        "TTIN",
+        "TTOU",
+        "ALL",
+    }
+)
 BLANKET_WILDCARD_SEGMENTS = {"*", "*.*", "**", ".*", "?"}
 NPM_MUTATING_SUBCOMMANDS = {
     "exec",
@@ -927,7 +1052,8 @@ def _mask_quoted_and_split_segments(cmd: str, posix_quotes: bool = True) -> tupl
             prev_is_redir = i > 0 and cmd[i - 1] in (">", "<")
             next_is_redir = i + 1 < n and cmd[i + 1] == ">"
             seg_str = "".join(cur_seg).strip()
-            if not prev_is_redir and not next_is_redir and seg_str:
+            prev_is_ps_assign = bool(seg_str) and bool(PS_VAR_ASSIGN_SEG_RE.fullmatch(seg_str))
+            if not prev_is_redir and not next_is_redir and not prev_is_ps_assign and seg_str:
                 segments.append(seg_str)
                 cur_seg = []
                 masked_chars.append("&")
@@ -1370,60 +1496,77 @@ def _check_readonly_role_command_mode(
             if sub_dec != "allow":
                 return sub_dec, sub_rsn
 
-        tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
-        if not tokens:
+        seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
+        tok_with_offsets = _tokenize_command_segment_with_offsets(clean_seg, posix_quotes=posix_quotes)
+        if not tok_with_offsets:
             continue
+        tokens = [t for t, _ in tok_with_offsets]
 
-        verb_idx = 0
-        while verb_idx < len(tokens):
-            lead = tokens[verb_idx]
-            if lead == "&":
-                verb_idx += 1
+        verb_idx, assigned_env_vars, split_strings, wrapper_decisions, _ = (
+            _consume_leading_env_and_wrappers(
+                tokens,
+                is_readonly_role=True,
+                active_role=active_role,
+            )
+        )
+        for w_dec, w_rsn in wrapper_decisions:
+            if w_dec != "allow":
+                return w_dec, w_rsn
+
+        env_dec, env_rsn = _scan_env_assignments(
+            clean_seg,
+            seg_masked,
+            tokens,
+            verb_idx,
+            assigned_env_vars,
+            is_readonly_role=True,
+            active_role=active_role,
+            posix_quotes=posix_quotes,
+        )
+        if env_dec != "allow":
+            return env_dec, env_rsn
+
+        for sp_cmd in split_strings:
+            ro_dec, ro_rsn = check_readonly_role_command(
+                sp_cmd, active_role, _depth + 1, shell_mode=inherited_mode
+            )
+            if ro_dec != "allow":
+                return ro_dec, ro_rsn
+
+        m_ps_var_m = PS_VAR_ASSIGN_SEG_RE.match(seg_masked)
+        m_ps_var_c = PS_VAR_ASSIGN_SEG_RE.match(clean_seg) if m_ps_var_m else None
+        if m_ps_var_m and m_ps_var_c:
+            for dtok in tokens:
+                if LS_CONTROL_PLANE_RO_RE.search(dtok):
+                    return (
+                        "deny",
+                        f"Read-Only Role Control-Plane Isolation Violation: Active subagent role '{active_role}' cannot access Antigravity LanguageServer/ConversationService control plane.",
+                    )
+            rhs_masked = seg_masked[m_ps_var_m.end() :].strip()
+            rhs_clean = clean_seg[m_ps_var_c.end() :].strip()
+            if not rhs_masked or PS_PURE_SCALAR_RHS_MASKED_RE.fullmatch(rhs_masked):
                 continue
-            if "=" in lead and not lead.startswith("-") and not ("/" in lead or "\\" in lead):
-                verb_idx += 1
-                continue
-            if _normalize_cmd_verb(lead) == "env":
-                verb_idx += 1
-                while verb_idx < len(tokens):
-                    etok = tokens[verb_idx]
-                    if etok == "--":
-                        verb_idx += 1
-                        break
-                    if etok in {"-u", "--unset", "-C", "--chdir", "-P", "--default-signal", "--ignore-signal", "--block-signal"}:
-                        verb_idx += 2
-                        continue
-                    if etok in {"-S", "--split-string"}:
-                        if verb_idx + 1 < len(tokens):
-                            ro_dec, ro_rsn = check_readonly_role_command(tokens[verb_idx + 1], active_role, _depth + 1)
-                            if ro_dec != "allow":
-                                return ro_dec, ro_rsn
-                        verb_idx += 2
-                        continue
-                    if etok.startswith("-S") and len(etok) > 2:
-                        ro_dec, ro_rsn = check_readonly_role_command(etok[2:], active_role, _depth + 1)
-                        if ro_dec != "allow":
-                            return ro_dec, ro_rsn
-                        verb_idx += 1
-                        continue
-                    if etok.startswith("--split-string="):
-                        ro_dec, ro_rsn = check_readonly_role_command(etok.split("=", 1)[1], active_role, _depth + 1)
-                        if ro_dec != "allow":
-                            return ro_dec, ro_rsn
-                        verb_idx += 1
-                        continue
-                    if etok.startswith("-"):
-                        verb_idx += 1
-                        continue
-                    if "=" in etok and not ("/" in etok or "\\" in etok):
-                        verb_idx += 1
-                        continue
-                    break
-                continue
-            break
+            rhs_dec, rhs_rsn = check_readonly_role_command(
+                rhs_clean, active_role, _depth + 1, shell_mode=inherited_mode
+            )
+            if rhs_dec != "allow":
+                return rhs_dec, rhs_rsn
+            continue
 
         if verb_idx >= len(tokens):
             continue
+
+        if verb_idx > 0 and tokens[verb_idx].lstrip().startswith(("(", "{", "$(")):
+            rem_sub = clean_seg[tok_with_offsets[verb_idx][1] :].strip()
+            post_unwrapped = _unwrap_grouping_segment(rem_sub, posix_quotes=posix_quotes)
+            if post_unwrapped is not None:
+                if post_unwrapped:
+                    pu_dec, pu_rsn = check_readonly_role_command(
+                        post_unwrapped, active_role, _depth + 1, shell_mode=inherited_mode
+                    )
+                    if pu_dec != "allow":
+                        return pu_dec, pu_rsn
+                continue
 
         raw_verb_tok = tokens[verb_idx]
         if re.search(r"`[A-Za-z]", raw_verb_tok):
@@ -1434,10 +1577,12 @@ def _check_readonly_role_command_mode(
 
         verb = _normalize_cmd_verb(raw_verb_tok)
         rest = tokens[verb_idx + 1 :]
+        raw_verb_base = os.path.basename(raw_verb_tok.replace("\\", "/"))
 
         if (
             not verb
             or "$(" in raw_verb_tok
+            or "$" in raw_verb_base
             or raw_verb_tok.lstrip("$@&.").startswith(("(", "{", ")", "}"))
         ):
             return (
@@ -2236,11 +2381,123 @@ def _check_readonly_role_command_mode(
                         f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '{ftok}' to find.",
                     )
 
+        elif verb == "jj":
+            if not rest:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run bare 'jj' without '--ignore-working-copy'.",
+                )
+            for jtok in rest:
+                jlow = jtok.lower()
+                if jlow in {"--config", "--config-toml", "--config-file", "--tool"} or jlow.startswith(
+                    ("--config=", "--config-toml=", "--config-file=", "--tool=")
+                ):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot override Jujutsu config or tool via '{jtok}'.",
+                    )
+            if all(t in {"--version", "-V", "--help", "-h"} for t in rest):
+                pass
+            else:
+                has_ignore_wc = any(
+                    t.lower() in {"--ignore-working-copy", "--no-commit-working-copy"} for t in rest
+                )
+                jj_subcmd: str | None = None
+                jj_sub_args: list[str] = []
+                idx_j = 0
+                saw_jj_info = False
+                while idx_j < len(rest):
+                    jt = rest[idx_j]
+                    jtl = jt.lower()
+                    if jt == "--":
+                        break
+                    if jt == "-R" or jtl in {"--repository", "--at-op", "--at-operation", "--color"}:
+                        idx_j += 2
+                        continue
+                    if jtl.startswith(
+                        ("--repository=", "--at-op=", "--at-operation=", "--color=")
+                    ) or (jt.startswith("-R") and not jt.startswith("--") and len(jt) > 2):
+                        idx_j += 1
+                        continue
+                    if jt in {"-V", "-h"} or jtl in {"--version", "--help"}:
+                        saw_jj_info = True
+                        idx_j += 1
+                        continue
+                    if jtl in {
+                        "--ignore-working-copy",
+                        "--no-commit-working-copy",
+                        "--ignore-immutable",
+                        "--no-pager",
+                        "--quiet",
+                        "-q",
+                        "--verbose",
+                        "-v",
+                        "--debug",
+                    }:
+                        idx_j += 1
+                        continue
+                    if jt.startswith("-"):
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass unsupported global flag '{jt}' to jj.",
+                        )
+                    jj_subcmd = jtl
+                    jj_sub_args = rest[idx_j + 1 :]
+                    break
+
+                if jj_subcmd is None:
+                    if not saw_jj_info:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires an allowlisted read-only jj subcommand.",
+                        )
+                elif jj_subcmd in {"version", "help"}:
+                    pass
+                else:
+                    if not has_ignore_wc:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' must pass '--ignore-working-copy' to 'jj {jj_subcmd}'.",
+                        )
+                    if jj_subcmd in {"status", "st", "log", "diff", "show", "evolog", "obslog"}:
+                        pass
+                    elif jj_subcmd in {"file", "op", "operation"}:
+                        sub_sub: str | None = None
+                        s_i = 0
+                        while s_i < len(jj_sub_args):
+                            st_j = jj_sub_args[s_i]
+                            stl_j = st_j.lower()
+                            if st_j == "-R" or stl_j in {"--repository", "--at-op", "--at-operation", "--color"}:
+                                s_i += 2
+                                continue
+                            if st_j.startswith("-"):
+                                s_i += 1
+                                continue
+                            sub_sub = stl_j
+                            break
+                        allowed_sub_subs = (
+                            {"list", "show", "annotate"}
+                            if jj_subcmd == "file"
+                            else {"log", "show"}
+                        )
+                        if sub_sub not in allowed_sub_subs:
+                            return (
+                                "deny",
+                                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'jj {jj_subcmd} {sub_sub or ''}'.",
+                            )
+                    else:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'jj {jj_subcmd}'.",
+                        )
+
         elif verb == "xargs":
             inner_tokens = _extract_xargs_command(rest)
             if inner_tokens:
                 inner_cmd = " ".join(f'"{t}"' if any(c.isspace() for c in t) else t for t in inner_tokens)
-                x_dec, x_rsn = check_readonly_role_command(inner_cmd, active_role, _depth + 1)
+                x_dec, x_rsn = check_readonly_role_command(
+                    inner_cmd, active_role, _depth + 1, shell_mode=inherited_mode
+                )
                 if x_dec != "allow":
                     return x_dec, x_rsn
 
@@ -2284,12 +2541,15 @@ def check_readonly_role_command(
     return _merge_hook_decisions([win_res, posix_res])
 
 
-def _tokenize_command_segment(seg: str, posix_quotes: bool = True) -> list[str]:
-    tokens: list[str] = []
+def _tokenize_command_segment_with_offsets(
+    seg: str, posix_quotes: bool = True
+) -> list[tuple[str, int]]:
+    tokens: list[tuple[str, int]] = []
     cur: list[str] = []
     in_single = False
     in_double = False
     has_token = False
+    tok_start = 0
     i = 0
     n = len(seg)
     while i < n:
@@ -2344,27 +2604,1159 @@ def _tokenize_command_segment(seg: str, posix_quotes: bool = True) -> list[str]:
             continue
         if ch.isspace():
             if has_token:
-                tokens.append("".join(cur))
+                tokens.append(("".join(cur), tok_start))
                 cur = []
                 has_token = False
             i += 1
             continue
         if ch == "'":
+            if not has_token:
+                tok_start = i
             in_single = True
             has_token = True
             i += 1
             continue
         if ch == '"':
+            if not has_token:
+                tok_start = i
             in_double = True
             has_token = True
             i += 1
             continue
+        if not has_token:
+            tok_start = i
         cur.append(ch)
         has_token = True
         i += 1
     if has_token:
-        tokens.append("".join(cur))
+        tokens.append(("".join(cur), tok_start))
     return tokens
+
+
+def _tokenize_command_segment(seg: str, posix_quotes: bool = True) -> list[str]:
+    return [t for t, _ in _tokenize_command_segment_with_offsets(seg, posix_quotes=posix_quotes)]
+
+
+def _extract_posix_env_lhs(tok: str) -> str | None:
+    if not isinstance(tok, str) or not tok or tok.startswith("-"):
+        return None
+    if ENV_ASSIGN_RE.match(tok) or ENV_BUILTIN_BASH_FUNC_RE.match(tok):
+        return tok.split("=", 1)[0].rstrip("+").strip()
+    return None
+
+
+def _classify_env_var_name(
+    var_name: str, is_readonly_role: bool, active_role: str = ""
+) -> tuple[str, str]:
+    clean_var = var_name.strip()
+    if not clean_var:
+        return "allow", ""
+    up = clean_var.upper()
+    if up in CONTROL_PLANE_ENV_NAMES:
+        return (
+            "deny",
+            f"Control-plane environment variable tampering blocked: assignment to '{clean_var}' is strictly denied.",
+        )
+    if up in EXEC_HIJACK_ENV_NAMES or any(up.startswith(pref) for pref in EXEC_HIJACK_ENV_PREFIXES):
+        if is_readonly_role:
+            role_label = active_role or "read-only"
+            return (
+                "deny",
+                f"Read-Only Role Execution-Hijack Env Violation: Active subagent role '{role_label}' cannot mutate execution-affecting environment variable '{clean_var}'.",
+            )
+        return (
+            "force_ask",
+            f"Execution-affecting environment variable '{clean_var}' requires one-time user confirmation.",
+        )
+    return "allow", ""
+
+
+def _format_remaining_tokens(rem: list[str]) -> str:
+    return " ".join(f'"{t}"' if any(c.isspace() for c in t) else t for t in rem)
+
+
+def _consume_leading_env_and_wrappers(
+    tokens: list[str],
+    *,
+    is_readonly_role: bool = False,
+    active_role: str = "",
+    cwd_mutated: bool = False,
+) -> tuple[int, list[str], list[str], list[tuple[str, str]], bool]:
+    idx = 0
+    n = len(tokens)
+    assigned_env_vars: list[str] = []
+    split_strings: list[str] = []
+    wrapper_decisions: list[tuple[str, str]] = []
+    local_cwd_mutated = cwd_mutated
+    role_label = active_role or "read-only"
+
+    while idx < n:
+        lead = tokens[idx]
+        lhs = _extract_posix_env_lhs(lead)
+        if lhs is not None:
+            assigned_env_vars.append(lhs)
+            idx += 1
+            continue
+
+        if lead.startswith(("&$", ".$")) and len(lead) > 2:
+            if is_readonly_role:
+                wrapper_decisions.append(
+                    (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot execute dynamic call operator target '{lead}'.",
+                    )
+                )
+            else:
+                wrapper_decisions.append(
+                    (
+                        "force_ask",
+                        f"Dynamic PowerShell call operator target '{lead}' requires explicit user confirmation.",
+                    )
+                )
+            return idx, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+
+        if lead in {"&", "."}:
+            if idx + 1 >= n:
+                if lead == "." and is_readonly_role:
+                    wrapper_decisions.append(
+                        (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot invoke bare dot-source '.'.",
+                        )
+                    )
+                idx += 1
+                break
+            next_tok = tokens[idx + 1]
+            if next_tok.lstrip().startswith(("(", "{")):
+                if lead == "." and is_readonly_role:
+                    wrapper_decisions.append(
+                        (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot dot-source subshell or scriptblock.",
+                        )
+                    )
+                    return idx + 1, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+                idx += 1
+                break
+            next_base = os.path.basename(next_tok.replace("\\", "/"))
+            if "$" in next_base or "$(" in next_tok:
+                if is_readonly_role:
+                    wrapper_decisions.append(
+                        (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot execute dynamic call operator target '{next_tok}'.",
+                        )
+                    )
+                    return idx + 1, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+                wrapper_decisions.append(
+                    (
+                        "force_ask",
+                        f"Dynamic PowerShell call operator target '{next_tok}' requires explicit user confirmation.",
+                    )
+                )
+                idx += 1
+                continue
+            if lead == "." and is_readonly_role:
+                wrapper_decisions.append(
+                    (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot dot-source script '{next_tok}'.",
+                    )
+                )
+                return idx + 1, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+            idx += 1
+            continue
+
+        if lead.lstrip().startswith(("(", "{", "$(")):
+            break
+
+        norm_lead = _normalize_cmd_verb(lead)
+
+        if norm_lead == "env":
+            idx += 1
+            while idx < n:
+                etok = tokens[idx]
+                elow = etok.lower()
+                if etok == "--":
+                    idx += 1
+                    while idx < n:
+                        lhs_after = _extract_posix_env_lhs(tokens[idx])
+                        if lhs_after is not None:
+                            assigned_env_vars.append(lhs_after)
+                            idx += 1
+                            continue
+                        break
+                    break
+                if elow in {"--help", "--version"}:
+                    break
+                if etok in {"-", "-i", "-0", "-v"} or elow in {
+                    "--ignore-environment",
+                    "--null",
+                    "--debug",
+                }:
+                    idx += 1
+                    continue
+                if etok == "-C" or elow == "--chdir":
+                    local_cwd_mutated = True
+                    idx += 2
+                    continue
+                if elow.startswith("--chdir="):
+                    local_cwd_mutated = True
+                    idx += 1
+                    continue
+                if etok == "-u" or elow == "--unset":
+                    if idx + 1 < n:
+                        assigned_env_vars.append(tokens[idx + 1].strip())
+                    idx += 2
+                    continue
+                if elow.startswith("--unset="):
+                    assigned_env_vars.append(etok.split("=", 1)[1].strip())
+                    idx += 1
+                    continue
+                if etok == "-P" or elow == "--altpath":
+                    assigned_env_vars.append("PATH")
+                    idx += 2
+                    continue
+                if elow.startswith("--altpath="):
+                    assigned_env_vars.append("PATH")
+                    idx += 1
+                    continue
+                if etok == "-a" or elow == "--argv0":
+                    idx += 2
+                    continue
+                if elow.startswith("--argv0="):
+                    idx += 1
+                    continue
+                if elow in {"--default-signal", "--ignore-signal", "--block-signal"}:
+                    if idx + 1 < n:
+                        cand_sig = tokens[idx + 1].strip().upper()
+                        if (
+                            cand_sig in _KNOWN_SIGNAL_NAMES
+                            or cand_sig.startswith("SIG")
+                            or cand_sig.isdigit()
+                        ):
+                            idx += 2
+                            continue
+                    idx += 1
+                    continue
+                if elow.startswith(("--default-signal=", "--ignore-signal=", "--block-signal=")):
+                    idx += 1
+                    continue
+                if etok == "-S" or elow == "--split-string":
+                    sp = tokens[idx + 1] if idx + 1 < n else ""
+                    rem_str = _format_remaining_tokens(tokens[idx + 2 :])
+                    split_strings.append(f"env {sp} {rem_str}".strip())
+                    idx = n
+                    break
+                if elow.startswith("--split-string="):
+                    sp = etok.split("=", 1)[1]
+                    rem_str = _format_remaining_tokens(tokens[idx + 1 :])
+                    split_strings.append(f"env {sp} {rem_str}".strip())
+                    idx = n
+                    break
+                if etok.startswith("-") and not etok.startswith("--") and len(etok) > 1:
+                    k = 1
+                    consumed_short = False
+                    while k < len(etok):
+                        ch = etok[k]
+                        if ch in ("i", "0", "v", "-"):
+                            k += 1
+                            continue
+                        if ch == "C":
+                            local_cwd_mutated = True
+                            idx += 1 if (k + 1 < len(etok)) else 2
+                            consumed_short = True
+                            break
+                        if ch == "u":
+                            if k + 1 < len(etok):
+                                assigned_env_vars.append(etok[k + 1 :].strip())
+                                idx += 1
+                            else:
+                                if idx + 1 < n:
+                                    assigned_env_vars.append(tokens[idx + 1].strip())
+                                idx += 2
+                            consumed_short = True
+                            break
+                        if ch == "P":
+                            assigned_env_vars.append("PATH")
+                            idx += 1 if (k + 1 < len(etok)) else 2
+                            consumed_short = True
+                            break
+                        if ch == "a":
+                            idx += 1 if (k + 1 < len(etok)) else 2
+                            consumed_short = True
+                            break
+                        if ch == "S":
+                            if k + 1 < len(etok):
+                                sp = etok[k + 1 :]
+                                rem = tokens[idx + 1 :]
+                            else:
+                                sp = tokens[idx + 1] if idx + 1 < n else ""
+                                rem = tokens[idx + 2 :]
+                            rem_str = _format_remaining_tokens(rem)
+                            split_strings.append(f"env {sp} {rem_str}".strip())
+                            idx = n
+                            consumed_short = True
+                            break
+                        k += 1
+                    if not consumed_short:
+                        idx += 1
+                    continue
+                if etok.startswith("-"):
+                    idx += 1
+                    continue
+                lhs_env = _extract_posix_env_lhs(etok)
+                if lhs_env is not None:
+                    assigned_env_vars.append(lhs_env)
+                    idx += 1
+                    continue
+                break
+            continue
+
+        if norm_lead == "command":
+            j = idx + 1
+            has_lookup = False
+            while j < n:
+                ctok = tokens[j]
+                if ctok == "--":
+                    j += 1
+                    break
+                if ctok.startswith("-") and not ctok.startswith("--") and len(ctok) > 1:
+                    if any(c in ctok[1:] for c in ("v", "V")):
+                        has_lookup = True
+                        break
+                    if all(c == "p" for c in ctok[1:]):
+                        j += 1
+                        continue
+                break
+            if has_lookup:
+                break
+            idx = j
+            continue
+
+        if norm_lead == "builtin":
+            j = idx + 1
+            if j < n and tokens[j] == "--":
+                j += 1
+            idx = j
+            continue
+
+        if norm_lead == "exec":
+            j = idx + 1
+            while j < n:
+                xtok = tokens[j]
+                if xtok == "--":
+                    j += 1
+                    break
+                if xtok == "-a":
+                    j += 2
+                    continue
+                if xtok.startswith("-") and not xtok.startswith("--") and len(xtok) > 1:
+                    rchars = xtok[1:]
+                    if "a" in rchars:
+                        apos = rchars.index("a")
+                        if all(c in ("c", "l") for c in rchars[:apos]):
+                            j += 1 if (apos + 1 < len(rchars)) else 2
+                            continue
+                    if all(c in ("c", "l") for c in rchars):
+                        j += 1
+                        continue
+                break
+            idx = j
+            continue
+
+        if norm_lead == "nice":
+            j = idx + 1
+            stop_nice = False
+            while j < n:
+                ntok = tokens[j]
+                nlow = ntok.lower()
+                if ntok == "--":
+                    j += 1
+                    break
+                if nlow in {"--help", "--version"}:
+                    stop_nice = True
+                    break
+                if ntok == "-n" or nlow == "--adjustment":
+                    j += 2
+                    continue
+                if (
+                    nlow.startswith("--adjustment=")
+                    or (ntok.startswith("-n") and not ntok.startswith("--") and len(ntok) > 2)
+                    or bool(re.fullmatch(r"-[+-]?\d+", ntok))
+                ):
+                    j += 1
+                    continue
+                break
+            if stop_nice:
+                break
+            idx = j
+            continue
+
+        if norm_lead == "nohup":
+            j = idx + 1
+            if j < n and tokens[j].lower() in {"--help", "--version"}:
+                break
+            if j < n and tokens[j] == "--":
+                j += 1
+            idx = j
+            continue
+
+        if norm_lead == "setsid":
+            j = idx + 1
+            stop_setsid = False
+            while j < n:
+                stok = tokens[j]
+                slow = stok.lower()
+                if stok == "--":
+                    j += 1
+                    break
+                if stok in {"-h", "-V"} or slow in {"--help", "--version"}:
+                    stop_setsid = True
+                    break
+                if slow in {"--ctty", "--fork", "--wait"} or (
+                    stok.startswith("-")
+                    and not stok.startswith("--")
+                    and len(stok) > 1
+                    and all(c in ("c", "f", "w") for c in stok[1:])
+                ):
+                    j += 1
+                    continue
+                break
+            if stop_setsid:
+                break
+            idx = j
+            continue
+
+        if norm_lead == "time":
+            j = idx + 1
+            stop_time = False
+            while j < n:
+                ttok = tokens[j]
+                tlow = ttok.lower()
+                if ttok == "--":
+                    j += 1
+                    break
+                if tlow in {"--help", "--version"}:
+                    stop_time = True
+                    break
+                if tlow in {"--output", "--append"} or tlow.startswith("--output="):
+                    if is_readonly_role:
+                        wrapper_decisions.append(
+                            (
+                                "deny",
+                                f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot write timing output files via 'time {ttok}'.",
+                            )
+                        )
+                        return j, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+                    j += 2 if tlow == "--output" else 1
+                    continue
+                if tlow == "--format":
+                    j += 2
+                    continue
+                if tlow.startswith("--format="):
+                    j += 1
+                    continue
+                if tlow in {"--portability", "--verbose", "--quiet"}:
+                    j += 1
+                    continue
+                if ttok.startswith("-") and not ttok.startswith("--") and len(ttok) > 1:
+                    k = 1
+                    consumed_short = False
+                    unknown_short = False
+                    while k < len(ttok):
+                        ch = ttok[k]
+                        if ch in ("p", "v", "q"):
+                            k += 1
+                            continue
+                        if ch == "a":
+                            if is_readonly_role:
+                                wrapper_decisions.append(
+                                    (
+                                        "deny",
+                                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot append timing output via 'time {ttok}'.",
+                                    )
+                                )
+                                return j, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+                            k += 1
+                            continue
+                        if ch == "o":
+                            if is_readonly_role:
+                                wrapper_decisions.append(
+                                    (
+                                        "deny",
+                                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot write timing output files via 'time {ttok}'.",
+                                    )
+                                )
+                                return j, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+                            j += 1 if (k + 1 < len(ttok)) else 2
+                            consumed_short = True
+                            break
+                        if ch == "f":
+                            j += 1 if (k + 1 < len(ttok)) else 2
+                            consumed_short = True
+                            break
+                        unknown_short = True
+                        break
+                    if unknown_short:
+                        break
+                    if not consumed_short:
+                        j += 1
+                    continue
+                break
+            if stop_time:
+                break
+            idx = j
+            continue
+
+        if norm_lead == "timeout":
+            if idx + 1 < n and tokens[idx + 1].lower().startswith(("/t", "/nobreak", "/?")):
+                break
+            j = idx + 1
+            stop_timeout = False
+            while j < n:
+                ttok = tokens[j]
+                tlow = ttok.lower()
+                if ttok == "--":
+                    j += 1
+                    break
+                if tlow in {"--help", "--version"}:
+                    stop_timeout = True
+                    break
+                if tlow in {"--kill-after", "--signal"}:
+                    j += 2
+                    continue
+                if tlow.startswith(("--kill-after=", "--signal=")):
+                    j += 1
+                    continue
+                if tlow in {"--foreground", "--preserve-status", "--verbose"}:
+                    j += 1
+                    continue
+                if ttok.startswith("-") and not ttok.startswith("--") and len(ttok) > 1:
+                    k = 1
+                    consumed_short = False
+                    unknown_short = False
+                    while k < len(ttok):
+                        ch = ttok[k]
+                        if ch in ("f", "p", "v"):
+                            k += 1
+                            continue
+                        if ch in ("k", "s"):
+                            j += 1 if (k + 1 < len(ttok)) else 2
+                            consumed_short = True
+                            break
+                        unknown_short = True
+                        break
+                    if unknown_short:
+                        break
+                    if not consumed_short:
+                        j += 1
+                    continue
+                break
+            if stop_timeout:
+                break
+            if j < n:
+                j += 1
+                idx = j
+                continue
+            idx = j
+            break
+
+        if norm_lead == "stdbuf":
+            j = idx + 1
+            stop_stdbuf = False
+            while j < n:
+                stok = tokens[j]
+                slow = stok.lower()
+                if stok == "--":
+                    j += 1
+                    break
+                if slow in {"--help", "--version"}:
+                    stop_stdbuf = True
+                    break
+                if stok in {"-i", "-o", "-e"} or slow in {"--input", "--output", "--error"}:
+                    j += 2
+                    continue
+                if slow.startswith(("--input=", "--output=", "--error=")) or (
+                    stok.startswith(("-i", "-o", "-e"))
+                    and not stok.startswith("--")
+                    and len(stok) > 2
+                ):
+                    j += 1
+                    continue
+                break
+            if stop_stdbuf:
+                break
+            idx = j
+            continue
+
+        if norm_lead in {"sudo", "doas", "runas"}:
+            if is_readonly_role:
+                wrapper_decisions.append(
+                    (
+                        "deny",
+                        f"Read-Only Role Privilege Escalation Violation: Active subagent role '{role_label}' cannot invoke '{norm_lead}'.",
+                    )
+                )
+                return idx, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+            wrapper_decisions.append(
+                (
+                    "force_ask",
+                    f"Privilege escalation wrapper '{norm_lead}' requires explicit user confirmation.",
+                )
+            )
+            if norm_lead == "sudo":
+                j = idx + 1
+                while j < n:
+                    utok = tokens[j]
+                    ulow = utok.lower()
+                    if utok == "--":
+                        j += 1
+                        break
+                    if ulow == "--chdir":
+                        local_cwd_mutated = True
+                        j += 2
+                        continue
+                    if ulow.startswith("--chdir="):
+                        local_cwd_mutated = True
+                        j += 1
+                        continue
+                    if ulow in {
+                        "--user",
+                        "--group",
+                        "--close-from",
+                        "--host",
+                        "--prompt",
+                        "--chroot",
+                        "--command-timeout",
+                        "--other-user",
+                        "--role",
+                        "--type",
+                    }:
+                        j += 2
+                        continue
+                    if utok.startswith("--"):
+                        j += 1
+                        continue
+                    if utok.startswith("-") and len(utok) > 1:
+                        k = 1
+                        consumed_short = False
+                        while k < len(utok):
+                            ch = utok[k]
+                            if ch in {
+                                "A",
+                                "b",
+                                "E",
+                                "e",
+                                "H",
+                                "i",
+                                "K",
+                                "k",
+                                "l",
+                                "n",
+                                "P",
+                                "S",
+                                "s",
+                                "V",
+                                "v",
+                            }:
+                                k += 1
+                                continue
+                            if ch in {"u", "g", "C", "D", "h", "p", "R", "T", "U", "r", "t"}:
+                                if ch == "D":
+                                    local_cwd_mutated = True
+                                j += 1 if (k + 1 < len(utok)) else 2
+                                consumed_short = True
+                                break
+                            k += 1
+                        if not consumed_short:
+                            j += 1
+                        continue
+                    lhs_sudo = _extract_posix_env_lhs(utok)
+                    if lhs_sudo is not None:
+                        assigned_env_vars.append(lhs_sudo)
+                        j += 1
+                        continue
+                    break
+                idx = j
+                continue
+            if norm_lead == "doas":
+                j = idx + 1
+                while j < n:
+                    dtok = tokens[j]
+                    if dtok == "--":
+                        j += 1
+                        break
+                    if dtok.startswith("-") and not dtok.startswith("--") and len(dtok) > 1:
+                        k = 1
+                        consumed_short = False
+                        while k < len(dtok):
+                            ch = dtok[k]
+                            if ch in {"n", "s", "L"}:
+                                k += 1
+                                continue
+                            if ch in {"u", "C", "a"}:
+                                j += 1 if (k + 1 < len(dtok)) else 2
+                                consumed_short = True
+                                break
+                            k += 1
+                        if not consumed_short:
+                            j += 1
+                        continue
+                    if dtok.startswith("-"):
+                        j += 1
+                        continue
+                    break
+                idx = j
+                continue
+            j = idx + 1
+            while j < n and tokens[j].startswith("/"):
+                j += 1
+            if j < n and any(c.isspace() for c in tokens[j]):
+                split_strings.append(tokens[j])
+                idx = n
+                break
+            idx = j
+            continue
+
+        break
+
+    return idx, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
+
+
+def _scan_env_assignments(
+    clean_seg: str,
+    seg_masked: str | None = None,
+    tokens: list[str] | None = None,
+    verb_idx: int = 0,
+    leading_env_vars: list[str] | None = None,
+    *,
+    is_readonly_role: bool = False,
+    active_role: str = "",
+    posix_quotes: bool = True,
+) -> tuple[str, str]:
+    if not isinstance(clean_seg, str) or not clean_seg.strip():
+        return "allow", ""
+    if seg_masked is None:
+        seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
+    if tokens is None:
+        tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
+        verb_idx, auto_vars, _, _, _ = _consume_leading_env_and_wrappers(
+            tokens,
+            is_readonly_role=is_readonly_role,
+            active_role=active_role,
+        )
+        if leading_env_vars is None:
+            leading_env_vars = auto_vars
+
+    decisions: list[tuple[str, str]] = []
+    role_label = active_role or "read-only"
+
+    for v_name in leading_env_vars or []:
+        decisions.append(_classify_env_var_name(v_name, is_readonly_role, active_role))
+
+    for m_ps in PS_ENV_ASSIGN_MASKED_RE.finditer(seg_masked):
+        ps_var = m_ps.group(1) or m_ps.group(2) or ""
+        decisions.append(_classify_env_var_name(ps_var, is_readonly_role, active_role))
+
+    for m_dn in DOTNET_SET_ENV_MASKED_RE.finditer(seg_masked):
+        if is_readonly_role:
+            decisions.append(
+                (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot invoke SetEnvironmentVariable.",
+                )
+            )
+        tail = clean_seg[m_dn.end() :]
+        tail_masked = seg_masked[m_dn.end() :]
+        p_depth = 1
+        close_pos = len(tail_masked)
+        top_commas: list[int] = []
+        for k_i, ch_m in enumerate(tail_masked):
+            if ch_m == "(":
+                p_depth += 1
+            elif ch_m == ")":
+                p_depth -= 1
+                if p_depth == 0:
+                    close_pos = k_i
+                    break
+            elif ch_m == "," and p_depth == 1:
+                top_commas.append(k_i)
+        arg0_end = top_commas[0] if top_commas else close_pos
+        arg0 = tail[:arg0_end].strip()
+        if len(arg0) >= 2 and (
+            (arg0[0] == "'" and arg0[-1] == "'") or (arg0[0] == '"' and arg0[-1] == '"')
+        ):
+            dn_var = arg0[1:-1].strip()
+            decisions.append(_classify_env_var_name(dn_var, is_readonly_role, active_role))
+        else:
+            decisions.append(
+                (
+                    "deny" if is_readonly_role else "force_ask",
+                    "Dynamic [Environment]::SetEnvironmentVariable target requires confirmation.",
+                )
+            )
+        if len(top_commas) >= 2:
+            arg2_end = top_commas[2] if len(top_commas) > 2 else close_pos
+            arg2 = tail[top_commas[1] + 1 : arg2_end].strip().strip('"').strip("'").lower()
+            if arg2 and not arg2.endswith("process"):
+                decisions.append(
+                    (
+                        "deny" if is_readonly_role else "force_ask",
+                        "Persistent [Environment]::SetEnvironmentVariable target scope requires confirmation.",
+                    )
+                )
+
+    if 0 <= verb_idx < len(tokens):
+        verb = _normalize_cmd_verb(tokens[verb_idx])
+        rest = tokens[verb_idx + 1 :]
+
+        if verb == "export":
+            after_dd = False
+            for et in rest:
+                if not after_dd and et == "--":
+                    after_dd = True
+                    continue
+                if not after_dd and et.startswith("-") and "=" not in et:
+                    continue
+                lhs_e = et.split("=", 1)[0].rstrip("+").split("[", 1)[0].strip()
+                if lhs_e:
+                    decisions.append(_classify_env_var_name(lhs_e, is_readonly_role, active_role))
+
+        elif verb in {"declare", "typeset", "local", "readonly"}:
+            has_export_flag = False
+            has_print_flag = False
+            decl_items: list[tuple[str, bool]] = []
+            after_dd = False
+            for dt in rest:
+                if not after_dd and dt == "--":
+                    after_dd = True
+                    continue
+                if not after_dd and dt.startswith(("-", "+")) and "=" not in dt:
+                    if dt.startswith("-") and "x" in dt[1:]:
+                        has_export_flag = True
+                    if dt.startswith("-") and "p" in dt[1:]:
+                        has_print_flag = True
+                    continue
+                has_eq = "=" in dt
+                lhs_d = dt.split("=", 1)[0].rstrip("+").split("[", 1)[0].strip()
+                if lhs_d:
+                    decl_items.append((lhs_d, has_eq))
+            for dv, has_eq in decl_items:
+                if has_eq or (has_export_flag and not has_print_flag):
+                    decisions.append(_classify_env_var_name(dv, is_readonly_role, active_role))
+
+        elif verb == "unset":
+            is_func_unset = False
+            after_dd = False
+            unset_vars: list[str] = []
+            for ut in rest:
+                if not after_dd and ut == "--":
+                    after_dd = True
+                    continue
+                if not after_dd and ut.startswith("-"):
+                    if "f" in ut[1:] and "v" not in ut[1:]:
+                        is_func_unset = True
+                    continue
+                unset_vars.append(ut.split("[", 1)[0].strip())
+            if not is_func_unset:
+                for uv in unset_vars:
+                    decisions.append(_classify_env_var_name(uv, is_readonly_role, active_role))
+
+        elif verb == "setx":
+            sx_idx = 0
+            sx_var = ""
+            while sx_idx < len(rest):
+                st = rest[sx_idx]
+                sl = st.lower()
+                if sl in {"/s", "/u", "/p", "/k"}:
+                    sx_idx += 2
+                    continue
+                if sl in {"/m", "/?", "-h", "--help"} or sl.startswith("/"):
+                    sx_idx += 1
+                    continue
+                sx_var = st.split("=", 1)[0].strip()
+                break
+            if sx_var:
+                c_dec, c_rsn = _classify_env_var_name(sx_var, is_readonly_role, active_role)
+                if c_dec == "deny":
+                    decisions.append((c_dec, c_rsn))
+                elif is_readonly_role:
+                    decisions.append(
+                        (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot run persistent 'setx'.",
+                        )
+                    )
+                else:
+                    decisions.append(
+                        (
+                            "force_ask",
+                            f"Persistent Windows environment modification ('setx {sx_var}') requires user confirmation.",
+                        )
+                    )
+            elif is_readonly_role and not any(a.lower() in {"/?", "-h", "--help"} for a in rest):
+                decisions.append(
+                    (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot run 'setx'.",
+                    )
+                )
+
+        elif verb == "set":
+            s_idx = 0
+            saw_prompt_flag = False
+            ps_set_var_name = ""
+            while s_idx < len(rest):
+                st = rest[s_idx]
+                sl = st.lower()
+                if sl == "/p":
+                    saw_prompt_flag = True
+                    s_idx += 1
+                    continue
+                if sl == "/a":
+                    s_idx += 1
+                    continue
+                if sl in {"-name", "-n"} and s_idx + 1 < len(rest):
+                    ps_set_var_name = rest[s_idx + 1].strip()
+                    s_idx += 2
+                    continue
+                if sl.startswith(("-name:", "-n:")):
+                    ps_set_var_name = st.split(":", 1)[1].strip()
+                    s_idx += 1
+                    continue
+                break
+            if saw_prompt_flag and is_readonly_role:
+                decisions.append(
+                    (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{role_label}' cannot run interactive 'set /p'.",
+                    )
+                )
+            if ps_set_var_name:
+                decisions.append(_classify_env_var_name(ps_set_var_name, is_readonly_role, active_role))
+            elif s_idx < len(rest):
+                rem_set = rest[s_idx:]
+                found_eq = False
+                for rt in rem_set:
+                    if rt.startswith(("-", "+")) and "=" not in rt:
+                        break
+                    if "=" in rt:
+                        lhs_s = rt.split("=", 1)[0].rstrip("+*/%-&|^<>").strip()
+                        if lhs_s and not lhs_s.startswith(("-", "+")):
+                            decisions.append(
+                                _classify_env_var_name(lhs_s, is_readonly_role, active_role)
+                            )
+                        found_eq = True
+                        break
+                if (
+                    not found_eq
+                    and len(rem_set) >= 2
+                    and not rem_set[0].startswith(("-", "+", "/"))
+                    and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", rem_set[0])
+                ):
+                    decisions.append(
+                        _classify_env_var_name(rem_set[0], is_readonly_role, active_role)
+                    )
+
+        elif verb in {"set-variable", "sv"}:
+            sv_name = ""
+            sv_i = 0
+            while sv_i < len(rest):
+                svt = rest[sv_i]
+                svl = svt.lower()
+                if svl in {"-name", "-n"} and sv_i + 1 < len(rest):
+                    sv_name = rest[sv_i + 1].strip()
+                    break
+                if svl.startswith(("-name:", "-n:")):
+                    sv_name = svt.split(":", 1)[1].strip()
+                    break
+                if svl in {
+                    "-value",
+                    "-val",
+                    "-scope",
+                    "-s",
+                    "-option",
+                    "-opt",
+                    "-description",
+                    "-desc",
+                    "-visibility",
+                }:
+                    sv_i += 2
+                    continue
+                if svt.startswith("-"):
+                    sv_i += 1
+                    continue
+                sv_name = svt.strip()
+                break
+            if sv_name:
+                decisions.append(_classify_env_var_name(sv_name, is_readonly_role, active_role))
+
+        elif verb in {
+            "set-item",
+            "si",
+            "new-item",
+            "ni",
+            "set-content",
+            "sc",
+            "add-content",
+            "ac",
+            "remove-item",
+            "ri",
+            "del",
+            "erase",
+            "clear-item",
+            "cli",
+            "clear-content",
+            "clc",
+        }:
+            saw_env_drive_only = False
+            item_name_arg = ""
+            pi = 0
+            while pi < len(rest):
+                pt = rest[pi]
+                pl = pt.lower()
+                if pl in {"-name", "-n"} and pi + 1 < len(rest):
+                    item_name_arg = rest[pi + 1].strip().strip('"').strip("'")
+                    pi += 2
+                    continue
+                if pl.startswith(("-name:", "-n:")):
+                    item_name_arg = pt.split(":", 1)[1].strip().strip('"').strip("'")
+                    pi += 1
+                    continue
+                cand_p = (
+                    pt.split(":", 1)[1]
+                    if pl.startswith(("-path:", "-literalpath:", "-lp:"))
+                    else pt
+                )
+                cand_p = cand_p.strip().strip('"').strip("'")
+                if re.fullmatch(r"env:[/\\]?", cand_p, re.IGNORECASE):
+                    saw_env_drive_only = True
+                else:
+                    m_ep = PS_ENV_PATH_RE.match(cand_p)
+                    if m_ep:
+                        decisions.append(
+                            _classify_env_var_name(m_ep.group(1), is_readonly_role, active_role)
+                        )
+                    elif re.match(r"^env:", cand_p, re.IGNORECASE):
+                        decisions.append(
+                            (
+                                "deny" if is_readonly_role else "force_ask",
+                                f"Dynamic Env: provider modification '{cand_p}' requires confirmation.",
+                            )
+                        )
+                pi += 1
+            if saw_env_drive_only and item_name_arg:
+                if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", item_name_arg):
+                    decisions.append(
+                        _classify_env_var_name(item_name_arg, is_readonly_role, active_role)
+                    )
+                else:
+                    decisions.append(
+                        (
+                            "deny" if is_readonly_role else "force_ask",
+                            f"Dynamic Env: provider item name '{item_name_arg}' requires confirmation.",
+                        )
+                    )
+
+    return _merge_hook_decisions(decisions)
+
+
+def _is_git_exec_config_key(raw_key: str) -> bool:
+    k = raw_key.strip().lower()
+    if not k:
+        return False
+    if "uploadpack" in k or "receivepack" in k:
+        return True
+    if "." not in k:
+        return False
+    parts = k.split(".")
+    sec = parts[0]
+    var = parts[-1]
+    if sec == "core" and var in {
+        "hookspath",
+        "fsmonitor",
+        "sshcommand",
+        "gitproxy",
+        "askpass",
+        "pager",
+        "editor",
+    }:
+        return True
+    if sec == "sequence" and var == "editor":
+        return True
+    if sec == "diff" and var in {"external", "textconv", "command"}:
+        return True
+    if sec == "merge" and var == "driver":
+        return True
+    if sec == "credential" and var == "helper":
+        return True
+    if sec.startswith("gpg") and var == "program":
+        return True
+    if sec in {"alias", "filter", "include", "includeif"}:
+        return True
+    if sec == "protocol" and var == "allow":
+        return True
+    return False
+
+
+def _is_git_exec_config_section(raw_sec: str) -> bool:
+    s_low = raw_sec.strip().lower()
+    if not s_low:
+        return False
+    if "uploadpack" in s_low or "receivepack" in s_low:
+        return True
+    s_top = s_low.split(".", 1)[0]
+    return (
+        s_top
+        in {
+            "core",
+            "sequence",
+            "diff",
+            "merge",
+            "credential",
+            "alias",
+            "filter",
+            "include",
+            "includeif",
+            "protocol",
+        }
+        or s_top.startswith("gpg")
+    )
+
+
+def _is_jj_exec_config_key(raw_key: str) -> bool:
+    k = raw_key.strip().lower()
+    if not k:
+        return False
+    if k in {
+        "ui.editor",
+        "ui.diff-editor",
+        "ui.merge-editor",
+        "ui.pager",
+        "ui.diff-formatter",
+        "ui.command-wrapper",
+        "git.subprocess",
+    }:
+        return True
+    if k.startswith(("merge-tools.", "aliases.", "signing.", "fsmonitor.", "fix.tools.")):
+        return True
+    key_words = set(re.split(r"[._-]+", k))
+    return bool(
+        key_words
+        & {
+            "editor",
+            "pager",
+            "command",
+            "program",
+            "wrapper",
+            "hook",
+            "hooks",
+            "ssh",
+            "askpass",
+            "helper",
+        }
+    )
 
 
 LEADING_GROUP_OPEN_RE = re.compile(r"^(?:[&.@]\s*)?(?:\$\(|\(|\{)\s*")
@@ -2604,9 +3996,13 @@ def _canonical_segment_name(seg: str) -> str:
     return seg.split(":", 1)[0].rstrip(". ").lower()
 
 
-def _is_git_internal_segment(seg: str) -> bool:
+def _is_vcs_internal_segment(seg: str) -> bool:
     clean = _canonical_segment_name(seg)
-    return clean == ".git" or bool(GIT_SHORTNAME_RE.fullmatch(clean))
+    return clean in VCS_INTERNAL_NAMES or bool(VCS_SHORTNAME_RE.fullmatch(clean))
+
+
+def _is_git_internal_segment(seg: str) -> bool:
+    return _is_vcs_internal_segment(seg)
 
 
 def _clean_win_nav_segment(seg: str, idx: int) -> str:
@@ -2732,19 +4128,23 @@ def _segment_mutates_cwd(seg: str, posix_quotes: bool) -> bool:
     clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
     if not clean_seg:
         return False
+    seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
+    for _ in range(5):
+        m_m = PS_VAR_ASSIGN_SEG_RE.match(seg_masked)
+        m_c = PS_VAR_ASSIGN_SEG_RE.match(clean_seg) if m_m else None
+        if not (m_m and m_c):
+            break
+        seg_masked = seg_masked[m_m.end() :]
+        clean_seg = clean_seg[m_c.end() :]
+    clean_seg = clean_seg.strip()
+    if not clean_seg:
+        return False
     tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
     if not tokens:
         return False
-    idx = 0
-    while idx < len(tokens):
-        lead = tokens[idx]
-        if lead == "&":
-            idx += 1
-            continue
-        if "=" in lead and not lead.startswith("-") and not ("/" in lead or "\\" in lead):
-            idx += 1
-            continue
-        break
+    idx, _, _, _, local_cwd_mutated = _consume_leading_env_and_wrappers(tokens)
+    if local_cwd_mutated:
+        return True
     if idx >= len(tokens):
         return False
     return _normalize_cmd_verb(tokens[idx]) in CWD_MUTATING_VERBS
@@ -2799,96 +4199,103 @@ def _check_command_segment(
         if re.search(pattern, seg_masked):
             return "deny", f"Destructive command detected: {description}"
 
-    tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
-    if not tokens:
+    tok_with_offsets = _tokenize_command_segment_with_offsets(clean_seg, posix_quotes=posix_quotes)
+    if not tok_with_offsets:
         return _merge_hook_decisions(sub_results)
+    tokens = [t for t, _ in tok_with_offsets]
 
-    local_cwd_mutated = cwd_mutated
-    verb_idx = 0
-    while verb_idx < len(tokens):
-        lead = tokens[verb_idx]
-        if lead == "&":
-            verb_idx += 1
-            continue
-        if "=" in lead and not lead.startswith("-") and not ("/" in lead or "\\" in lead):
-            verb_idx += 1
-            continue
-        if _normalize_cmd_verb(lead) == "env":
-            verb_idx += 1
-            while verb_idx < len(tokens):
-                etok = tokens[verb_idx]
-                if etok == "--":
-                    verb_idx += 1
-                    break
-                if etok in {"-C", "--chdir"}:
-                    local_cwd_mutated = True
-                    verb_idx += 2
-                    continue
-                if etok.startswith("--chdir=") or (etok.startswith("-C") and not etok.startswith("--") and len(etok) > 2):
-                    local_cwd_mutated = True
-                    verb_idx += 1
-                    continue
-                if etok in {
-                    "-u",
-                    "--unset",
-                    "-P",
-                    "--default-signal",
-                    "--ignore-signal",
-                    "--block-signal",
-                }:
-                    verb_idx += 2
-                    continue
-                if etok in {"-S", "--split-string"}:
-                    if verb_idx + 1 < len(tokens):
-                        s_dec, s_rsn = check_command_line(
-                            tokens[verb_idx + 1],
-                            repo_root_str,
-                            _depth + 1,
-                            cwd_str=effective_cwd,
-                            _cwd_mutated=local_cwd_mutated,
-                        )
-                        if s_dec != "allow":
-                            return s_dec, s_rsn
-                    verb_idx += 2
-                    continue
-                if etok.startswith("-S") and len(etok) > 2:
-                    s_dec, s_rsn = check_command_line(
-                        etok[2:],
-                        repo_root_str,
-                        _depth + 1,
-                        cwd_str=effective_cwd,
-                        _cwd_mutated=local_cwd_mutated,
-                    )
-                    if s_dec != "allow":
-                        return s_dec, s_rsn
-                    verb_idx += 1
-                    continue
-                if etok.startswith("--split-string="):
-                    s_dec, s_rsn = check_command_line(
-                        etok.split("=", 1)[1],
-                        repo_root_str,
-                        _depth + 1,
-                        cwd_str=effective_cwd,
-                        _cwd_mutated=local_cwd_mutated,
-                    )
-                    if s_dec != "allow":
-                        return s_dec, s_rsn
-                    verb_idx += 1
-                    continue
-                if etok.startswith("-"):
-                    verb_idx += 1
-                    continue
-                if "=" in etok and not ("/" in etok or "\\" in etok):
-                    verb_idx += 1
-                    continue
-                break
-            continue
-        break
+    verb_idx, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated = (
+        _consume_leading_env_and_wrappers(
+            tokens,
+            is_readonly_role=False,
+            cwd_mutated=cwd_mutated,
+        )
+    )
+    for w_dec, w_rsn in wrapper_decisions:
+        if w_dec == "deny":
+            return "deny", w_rsn
+        if w_dec != "allow":
+            sub_results.append((w_dec, w_rsn))
+
+    env_dec, env_rsn = _scan_env_assignments(
+        clean_seg,
+        seg_masked,
+        tokens,
+        verb_idx,
+        assigned_env_vars,
+        is_readonly_role=False,
+        posix_quotes=posix_quotes,
+    )
+    if env_dec == "deny":
+        return "deny", env_rsn
+    if env_dec != "allow":
+        sub_results.append((env_dec, env_rsn))
+
+    for sp_cmd in split_strings:
+        s_dec, s_rsn = check_command_line(
+            sp_cmd,
+            repo_root_str,
+            _depth + 1,
+            shell_mode=inherited_mode,
+            cwd_str=effective_cwd,
+            _cwd_mutated=local_cwd_mutated,
+        )
+        if s_dec == "deny":
+            return "deny", s_rsn
+        if s_dec != "allow":
+            sub_results.append((s_dec, s_rsn))
+
+    m_ps_var_m = PS_VAR_ASSIGN_SEG_RE.match(seg_masked)
+    m_ps_var_c = PS_VAR_ASSIGN_SEG_RE.match(clean_seg) if m_ps_var_m else None
+    if m_ps_var_m and m_ps_var_c:
+        rhs_masked = seg_masked[m_ps_var_m.end() :].strip()
+        rhs_clean = clean_seg[m_ps_var_c.end() :].strip()
+        if not rhs_masked or PS_PURE_SCALAR_RHS_MASKED_RE.fullmatch(rhs_masked):
+            return _merge_hook_decisions(sub_results)
+        rhs_res = check_command_line(
+            rhs_clean,
+            repo_root_str,
+            _depth + 1,
+            shell_mode=inherited_mode,
+            cwd_str=effective_cwd,
+            _cwd_mutated=local_cwd_mutated,
+        )
+        return _merge_hook_decisions([*sub_results, rhs_res])
 
     if verb_idx >= len(tokens):
         return _merge_hook_decisions(sub_results)
 
-    verb = _normalize_cmd_verb(tokens[verb_idx])
+    if verb_idx > 0 and tokens[verb_idx].lstrip().startswith(("(", "{", "$(")):
+        rem_sub = clean_seg[tok_with_offsets[verb_idx][1] :].strip()
+        post_unwrapped = _unwrap_grouping_segment(rem_sub, posix_quotes=posix_quotes)
+        if post_unwrapped is not None:
+            if not post_unwrapped:
+                return _merge_hook_decisions(sub_results)
+            pu_res = check_command_line(
+                post_unwrapped,
+                repo_root_str,
+                _depth + 1,
+                shell_mode=inherited_mode,
+                cwd_str=effective_cwd,
+                _cwd_mutated=local_cwd_mutated,
+            )
+            return _merge_hook_decisions([*sub_results, pu_res])
+
+    raw_w_verb = tokens[verb_idx]
+    raw_w_base = os.path.basename(raw_w_verb.replace("\\", "/"))
+    if "$" in raw_w_base and not re.fullmatch(
+        r"\$(?:true|false|null|env:[A-Za-z_][A-Za-z0-9_]*)|\$\{env:[A-Za-z_][A-Za-z0-9_]*\}",
+        raw_w_verb,
+        re.IGNORECASE,
+    ):
+        sub_results.append(
+            (
+                "force_ask",
+                f"Dynamic shell variable command execution '{raw_w_verb}' requires explicit user confirmation.",
+            )
+        )
+
+    verb = _normalize_cmd_verb(raw_w_verb)
     rest = tokens[verb_idx + 1 :]
 
     if verb in {"powershell", "pwsh"}:
@@ -2903,7 +4310,7 @@ def _check_command_segment(
             if _is_pwsh_command_flag(low_scan):
                 inner_cmd = " ".join(rest[scan_idx + 1 :]).strip()
                 if inner_cmd:
-                    return check_command_line(
+                    nested_res = check_command_line(
                         inner_cmd,
                         repo_root_str,
                         _depth + 1,
@@ -2911,6 +4318,7 @@ def _check_command_segment(
                         cwd_str=effective_cwd,
                         _cwd_mutated=ps_cwd_mutated,
                     )
+                    return _merge_hook_decisions([*sub_results, nested_res])
                 break
             if _is_pwsh_encoded_flag(low_scan):
                 if scan_idx + 1 < len(rest):
@@ -2919,7 +4327,7 @@ def _check_command_segment(
                         decoded_cmd = decoded_bytes.decode("utf-16-le")
                     except Exception:
                         return "deny", "Malformed or undecodable PowerShell -EncodedCommand payload."
-                    return check_command_line(
+                    nested_res = check_command_line(
                         decoded_cmd,
                         repo_root_str,
                         _depth + 1,
@@ -2927,6 +4335,7 @@ def _check_command_segment(
                         cwd_str=effective_cwd,
                         _cwd_mutated=ps_cwd_mutated,
                     )
+                    return _merge_hook_decisions([*sub_results, nested_res])
                 return "deny", "Missing payload after PowerShell -EncodedCommand flag."
 
         idx = 0
@@ -2976,7 +4385,7 @@ def _check_command_segment(
             if _is_pwsh_command_flag(low_tok):
                 inner_cmd = " ".join(rest[idx + 1 :]).strip()
                 if inner_cmd:
-                    return check_command_line(
+                    nested_res = check_command_line(
                         inner_cmd,
                         repo_root_str,
                         _depth + 1,
@@ -2984,11 +4393,12 @@ def _check_command_segment(
                         cwd_str=effective_cwd,
                         _cwd_mutated=ps_cwd_mutated,
                     )
+                    return _merge_hook_decisions([*sub_results, nested_res])
                 break
             if not low_tok.startswith("-"):
                 inner_cmd = " ".join(rest[idx:]).strip()
                 if inner_cmd:
-                    return check_command_line(
+                    nested_res = check_command_line(
                         inner_cmd,
                         repo_root_str,
                         _depth + 1,
@@ -2996,6 +4406,7 @@ def _check_command_segment(
                         cwd_str=effective_cwd,
                         _cwd_mutated=ps_cwd_mutated,
                     )
+                    return _merge_hook_decisions([*sub_results, nested_res])
                 break
             idx += 1
     elif verb == "cmd":
@@ -3010,7 +4421,7 @@ def _check_command_segment(
                 inner_parts = rest[idx + 1 :] if len(tok) == 2 else [tok[2:]] + rest[idx + 1 :]
                 inner_cmd = " ".join(inner_parts).strip()
                 if inner_cmd:
-                    return check_command_line(
+                    nested_res = check_command_line(
                         inner_cmd,
                         repo_root_str,
                         _depth + 1,
@@ -3018,6 +4429,7 @@ def _check_command_segment(
                         cwd_str=effective_cwd,
                         _cwd_mutated=local_cwd_mutated,
                     )
+                    return _merge_hook_decisions([*sub_results, nested_res])
                 break
             idx += 1
     elif verb in {"bash", "sh", "zsh"}:
@@ -3026,7 +4438,7 @@ def _check_command_segment(
             tok = rest[idx]
             if re.match(r"^-[A-Za-z]*c$", tok):
                 if idx + 1 < len(rest):
-                    return check_command_line(
+                    nested_res = check_command_line(
                         rest[idx + 1],
                         repo_root_str,
                         _depth + 1,
@@ -3034,10 +4446,11 @@ def _check_command_segment(
                         cwd_str=effective_cwd,
                         _cwd_mutated=local_cwd_mutated,
                     )
+                    return _merge_hook_decisions([*sub_results, nested_res])
                 break
             m_attached = re.match(r"^-[A-Za-z]*c(.+)$", tok)
             if m_attached:
-                return check_command_line(
+                nested_res = check_command_line(
                     m_attached.group(1).strip(),
                     repo_root_str,
                     _depth + 1,
@@ -3045,6 +4458,7 @@ def _check_command_segment(
                     cwd_str=effective_cwd,
                     _cwd_mutated=local_cwd_mutated,
                 )
+                return _merge_hook_decisions([*sub_results, nested_res])
             if tok in {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}:
                 idx += 2
                 continue
@@ -3063,7 +4477,7 @@ def _check_command_segment(
             if tok in {"-e", "--exec", "--"}:
                 inner_cmd = " ".join(rest[idx + 1 :]).strip()
                 if inner_cmd:
-                    return check_command_line(
+                    nested_res = check_command_line(
                         inner_cmd,
                         repo_root_str,
                         _depth + 1,
@@ -3071,13 +4485,14 @@ def _check_command_segment(
                         cwd_str=effective_cwd,
                         _cwd_mutated=wsl_cwd_mutated,
                     )
+                    return _merge_hook_decisions([*sub_results, nested_res])
                 break
             if tok.startswith("-"):
                 idx += 1
                 continue
             inner_cmd = " ".join(rest[idx:]).strip()
             if inner_cmd:
-                return check_command_line(
+                nested_res = check_command_line(
                     inner_cmd,
                     repo_root_str,
                     _depth + 1,
@@ -3085,6 +4500,7 @@ def _check_command_segment(
                     cwd_str=effective_cwd,
                     _cwd_mutated=wsl_cwd_mutated,
                 )
+                return _merge_hook_decisions([*sub_results, nested_res])
             break
 
     if verb == "git":
@@ -3093,31 +4509,63 @@ def _check_command_segment(
         sub_args: list[str] = []
         while idx < len(rest):
             tok = rest[idx]
+            low_g = tok.lower()
             if git_subcmd is None:
                 if tok == "--":
                     if idx + 1 < len(rest):
                         git_subcmd = rest[idx + 1].lower()
                         sub_args = rest[idx + 2 :]
                     break
-                if tok in {
-                    "-C",
-                    "-c",
-                    "--git-dir",
-                    "--work-tree",
-                    "--namespace",
-                    "--super-prefix",
-                    "--config-env",
-                    "--exec-path",
-                }:
+                if tok == "-c" or (tok.startswith("-c") and not tok.startswith("--") and len(tok) > 2):
+                    kv = (rest[idx + 1] if idx + 1 < len(rest) else "") if tok == "-c" else tok[2:]
+                    cfg_k, has_eq_c, cfg_v = kv.partition("=")
+                    k_low = cfg_k.strip().lower()
+                    v_low = cfg_v.strip().lower()
+                    is_safe_quotepath = k_low == "core.quotepath"
+                    is_safe_fsmonitor = (
+                        k_low == "core.fsmonitor"
+                        and has_eq_c
+                        and v_low in {"false", "0", "no", "off", ""}
+                    )
+                    if not (is_safe_quotepath or is_safe_fsmonitor) and _is_git_exec_config_key(k_low):
+                        sub_results.append(
+                            (
+                                "force_ask",
+                                f"Git inline execution config override '-c {kv}' requires explicit user confirmation.",
+                            )
+                        )
+                    idx += 2 if tok == "-c" else 1
+                    continue
+                if low_g == "--config-env" or low_g.startswith("--config-env="):
+                    sub_results.append(
+                        (
+                            "force_ask",
+                            f"Git '--config-env' execution mapping '{tok}' requires explicit user confirmation.",
+                        )
+                    )
+                    idx += 2 if low_g == "--config-env" else 1
+                    continue
+                if low_g == "--exec-path" or low_g.startswith("--exec-path="):
+                    sub_results.append(
+                        (
+                            "force_ask",
+                            f"Git '--exec-path' override '{tok}' requires explicit user confirmation.",
+                        )
+                    )
+                    idx += 1
+                    continue
+                if tok in {"-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix"}:
                     idx += 2
                     continue
-                if (tok.startswith("-C") or tok.startswith("-c")) and not tok.startswith("--") and len(tok) > 2:
+                if (
+                    tok.startswith("-C") and not tok.startswith("--") and len(tok) > 2
+                ) or low_g.startswith(("--git-dir=", "--work-tree=", "--namespace=", "--super-prefix=")):
                     idx += 1
                     continue
                 if tok.startswith("-"):
                     idx += 1
                     continue
-                git_subcmd = tok.lower()
+                git_subcmd = low_g
             else:
                 sub_args.append(tok)
             idx += 1
@@ -3152,6 +4600,299 @@ def _check_command_segment(
                     )
             elif git_subcmd == "commit":
                 return "force_ask", "Commit operation requires user review and approval."
+            elif git_subcmd == "update-ref":
+                if not any(a.lower() in {"-h", "--help"} for a in flag_args):
+                    return "deny", "Direct git ref mutation ('git update-ref') is strictly denied."
+            elif git_subcmd == "symbolic-ref":
+                if not any(a.lower() in {"-h", "--help"} for a in flag_args):
+                    sym_pos: list[str] = []
+                    s_i = 0
+                    after_dd = False
+                    while s_i < len(sub_args):
+                        sa = sub_args[s_i]
+                        sal = sa.lower()
+                        if not after_dd and sa == "--":
+                            after_dd = True
+                            s_i += 1
+                            continue
+                        if not after_dd and sa.startswith("-"):
+                            if sal in {"-d", "--delete", "--stdin", "-m"} or (
+                                sa.startswith("-m") and not sa.startswith("--")
+                            ):
+                                return "deny", "Mutating 'git symbolic-ref' is strictly denied."
+                            if sal in {"-q", "--quiet", "--short", "--recurse", "--no-recurse"}:
+                                s_i += 1
+                                continue
+                            return "deny", f"Unsupported or mutating 'git symbolic-ref' flag '{sa}' is strictly denied."
+                        sym_pos.append(sa)
+                        s_i += 1
+                    if len(sym_pos) != 1:
+                        return "deny", "Mutating 'git symbolic-ref' is strictly denied."
+            elif git_subcmd == "config":
+                if not any(a.lower() in {"-h", "--help"} for a in flag_args):
+                    read_cfg_flags = {
+                        "--get",
+                        "--get-all",
+                        "--get-regexp",
+                        "--get-urlmatch",
+                        "--get-color",
+                        "--get-colorbool",
+                        "-l",
+                        "--list",
+                    }
+                    write_cfg_flags = {
+                        "--add",
+                        "--replace-all",
+                        "--unset",
+                        "--unset-all",
+                        "--remove-section",
+                        "--rename-section",
+                        "-e",
+                        "--edit",
+                    }
+                    two_arg_cfg_flags = {
+                        "-f",
+                        "--file",
+                        "--blob",
+                        "-t",
+                        "--type",
+                        "--default",
+                        "--comment",
+                    }
+                    has_global_or_system = False
+                    has_read_flag = False
+                    seen_write_flags: set[str] = set()
+                    cfg_files: list[str] = []
+                    cfg_pos: list[str] = []
+                    c_i = 0
+                    after_dd = False
+                    while c_i < len(sub_args):
+                        ca = sub_args[c_i]
+                        cal = ca.lower()
+                        if not after_dd and ca == "--":
+                            after_dd = True
+                            c_i += 1
+                            continue
+                        if not after_dd and ca.startswith("-"):
+                            if cal in {"--global", "--system"}:
+                                has_global_or_system = True
+                                c_i += 1
+                                continue
+                            if cal in read_cfg_flags:
+                                has_read_flag = True
+                                c_i += 1
+                                continue
+                            if cal in write_cfg_flags:
+                                seen_write_flags.add(cal)
+                                c_i += 1
+                                continue
+                            if ca == "-f" or cal == "--file":
+                                if c_i + 1 < len(sub_args):
+                                    cfg_files.append(sub_args[c_i + 1])
+                                c_i += 2
+                                continue
+                            if cal.startswith("--file=") or (
+                                ca.startswith("-f") and not ca.startswith("--") and len(ca) > 2
+                            ):
+                                f_val = ca.split("=", 1)[1] if "=" in ca else ca[2:]
+                                cfg_files.append(f_val)
+                                c_i += 1
+                                continue
+                            if cal in two_arg_cfg_flags:
+                                c_i += 2
+                                continue
+                            c_i += 1
+                            continue
+                        cfg_pos.append(ca)
+                        c_i += 1
+
+                    modern_sub = cfg_pos[0].lower() if cfg_pos else ""
+                    modern_known = {
+                        "list",
+                        "get",
+                        "set",
+                        "unset",
+                        "remove-section",
+                        "rename-section",
+                        "edit",
+                    }
+                    is_modern = modern_sub in modern_known and not has_read_flag and not seen_write_flags
+
+                    is_readonly_cfg = False
+                    if is_modern:
+                        if modern_sub in {"list", "get"}:
+                            is_readonly_cfg = True
+                    else:
+                        if has_read_flag and not seen_write_flags:
+                            is_readonly_cfg = True
+                        elif not has_read_flag and not seen_write_flags and len(cfg_pos) == 1:
+                            is_readonly_cfg = True
+
+                    if not is_readonly_cfg:
+                        if has_global_or_system:
+                            return (
+                                "deny",
+                                "Global or system git config modification ('git config --global/--system') is strictly denied.",
+                            )
+                        repo_lex_c = normalize_path(os.path.abspath(repo_root_str))
+                        repo_res_c = _clean_resolved_path(Path(repo_root_str))
+                        for cf in cfg_files:
+                            cf_s = cf.strip()
+                            if (
+                                not cf_s
+                                or cf_s == "~"
+                                or cf_s.startswith(("~/", "~\\"))
+                                or _is_loopback_admin_share(cf_s)
+                                or bool(NT_DEVICE_PREFIX_RE.match(cf_s))
+                                or bool(re.match(r"^[A-Za-z]:(?![/\\])", cf_s))
+                            ):
+                                return (
+                                    "deny",
+                                    f"Modifying git config file '{cf}' outside repository root is strictly denied.",
+                                )
+                            cf_p = Path(cf_s) if Path(cf_s).is_absolute() else (Path(effective_cwd) / cf_s)
+                            cf_lex = normalize_path(os.path.abspath(str(cf_p)))
+                            cf_res = _clean_resolved_path(cf_p)
+                            if not (
+                                _is_within_prefix(cf_lex, repo_lex_c)
+                                and _is_within_prefix(cf_res, repo_res_c)
+                            ):
+                                return (
+                                    "deny",
+                                    f"Modifying git config file '{cf}' outside repository root is strictly denied.",
+                                )
+
+                        if is_modern:
+                            mod_tail = cfg_pos[1:]
+                            if modern_sub == "remove-section":
+                                if not mod_tail or _is_git_exec_config_section(mod_tail[0]):
+                                    return (
+                                        "deny",
+                                        "Removing a git execution config section is strictly denied.",
+                                    )
+                            elif modern_sub == "rename-section":
+                                if (
+                                    len(mod_tail) < 2
+                                    or _is_git_exec_config_section(mod_tail[0])
+                                    or _is_git_exec_config_section(mod_tail[1])
+                                ):
+                                    return (
+                                        "deny",
+                                        "Renaming a git execution config section is strictly denied.",
+                                    )
+                            elif modern_sub in {"set", "unset"}:
+                                target_k = mod_tail[0] if mod_tail else ""
+                                if _is_git_exec_config_key(target_k):
+                                    return (
+                                        "deny",
+                                        f"Persistent git execution config mutation ('{target_k}') is strictly denied.",
+                                    )
+                        else:
+                            if "--remove-section" in seen_write_flags:
+                                if not cfg_pos or _is_git_exec_config_section(cfg_pos[0]):
+                                    return (
+                                        "deny",
+                                        "Removing a git execution config section is strictly denied.",
+                                    )
+                            elif "--rename-section" in seen_write_flags:
+                                if (
+                                    len(cfg_pos) < 2
+                                    or _is_git_exec_config_section(cfg_pos[0])
+                                    or _is_git_exec_config_section(cfg_pos[1])
+                                ):
+                                    return (
+                                        "deny",
+                                        "Renaming a git execution config section is strictly denied.",
+                                    )
+                            elif "-e" not in seen_write_flags and "--edit" not in seen_write_flags:
+                                target_k = cfg_pos[0] if cfg_pos else ""
+                                if _is_git_exec_config_key(target_k):
+                                    return (
+                                        "deny",
+                                        f"Persistent git execution config mutation ('{target_k}') is strictly denied.",
+                                    )
+
+                        sub_results.append(
+                            (
+                                "force_ask",
+                                "Local git configuration modification requires explicit user confirmation.",
+                            )
+                        )
+
+    elif verb == "jj":
+        idx_jw = 0
+        jj_w_sub: str | None = None
+        jj_w_tail: list[str] = []
+        while idx_jw < len(rest):
+            jt_w = rest[idx_jw]
+            jtl_w = jt_w.lower()
+            if jt_w == "--":
+                break
+            if jtl_w in {"--config-file"} or jtl_w.startswith("--config-file="):
+                return "deny", "Jujutsu '--config-file' external configuration override is strictly denied."
+            if jtl_w == "--config" or jtl_w.startswith("--config="):
+                kv_j = (
+                    jt_w.split("=", 1)[1]
+                    if "=" in jt_w
+                    else (rest[idx_jw + 1] if idx_jw + 1 < len(rest) else "")
+                )
+                jk = kv_j.split("=", 1)[0].strip()
+                if _is_jj_exec_config_key(jk):
+                    return "deny", f"Jujutsu execution config override ('{jk}') is strictly denied."
+                idx_jw += 1 if "=" in jt_w else 2
+                continue
+            if jtl_w == "--config-toml" or jtl_w.startswith("--config-toml="):
+                toml_j = (
+                    jt_w.split("=", 1)[1]
+                    if "=" in jt_w
+                    else (rest[idx_jw + 1] if idx_jw + 1 < len(rest) else "")
+                )
+                for raw_ln in toml_j.splitlines():
+                    if "=" in raw_ln:
+                        tk = raw_ln.split("=", 1)[0].strip().strip('"').strip("'")
+                        if _is_jj_exec_config_key(tk):
+                            return "deny", f"Jujutsu execution config override ('{tk}') is strictly denied."
+                idx_jw += 1 if "=" in jt_w else 2
+                continue
+            if jtl_w == "--tool" or jtl_w.startswith("--tool="):
+                sub_results.append(
+                    ("force_ask", "Jujutsu '--tool' external invocation requires explicit user confirmation.")
+                )
+                idx_jw += 1 if "=" in jt_w else 2
+                continue
+            if jt_w == "-R" or jtl_w in {"--repository", "--at-op", "--at-operation", "--color"}:
+                idx_jw += 2
+                continue
+            if jt_w.startswith("-"):
+                idx_jw += 1
+                continue
+            if jj_w_sub is None:
+                jj_w_sub = jtl_w
+                jj_w_tail = rest[idx_jw + 1 :]
+            idx_jw += 1
+
+        if jj_w_sub == "config" and not any(a.lower() in {"-h", "--help"} for a in jj_w_tail):
+            jj_cfg_pos = [a for a in jj_w_tail if not a.startswith("-")]
+            jj_cfg_act = jj_cfg_pos[0].lower() if jj_cfg_pos else ""
+            if jj_cfg_act in {"set", "unset", "edit"}:
+                if any(a.lower() == "--user" for a in jj_w_tail):
+                    return (
+                        "deny",
+                        "User-global Jujutsu config modification ('jj config ... --user') is strictly denied.",
+                    )
+                if jj_cfg_act in {"set", "unset"}:
+                    target_jk = jj_cfg_pos[1] if len(jj_cfg_pos) >= 2 else ""
+                    if not target_jk or _is_jj_exec_config_key(target_jk):
+                        return (
+                            "deny",
+                            f"Persistent Jujutsu execution config mutation ('{target_jk}') is strictly denied.",
+                        )
+                sub_results.append(
+                    (
+                        "force_ask",
+                        "Local Jujutsu repository configuration modification requires explicit user confirmation.",
+                    )
+                )
 
     if verb in DELETION_VERBS:
         ps_two_arg_flags = {
@@ -3306,11 +5047,14 @@ def _check_command_segment(
                 inner_cmd,
                 repo_root_str,
                 _depth + 1,
+                shell_mode=inherited_mode,
                 cwd_str=effective_cwd,
                 _cwd_mutated=local_cwd_mutated,
             )
+            if x_dec == "deny":
+                return "deny", x_rsn
             if x_dec != "allow":
-                return x_dec, x_rsn
+                sub_results.append((x_dec, x_rsn))
 
     if verb == "agy":
         non_flag_agy = [t.lower() for t in rest if not t.startswith("-")]
@@ -3810,40 +5554,36 @@ def main() -> int:
         try:
             payload = load_input_strict()
         except HookPayloadError as e:
-            respond_json({"decision": "deny", "reason": f"Fail-closed PreToolUse input error: {e}"})
+            respond_pre_tool_decision("deny", f"Fail-closed PreToolUse input error: {e}")
             return 0
 
         if not isinstance(payload, dict):
-            respond_json({"decision": "deny", "reason": "Fail-closed PreToolUse input error: payload must be a JSON object."})
+            respond_pre_tool_decision(
+                "deny", "Fail-closed PreToolUse input error: payload must be a JSON object."
+            )
             return 0
 
         tool_call = payload.get("toolCall")
         if not isinstance(tool_call, dict):
-            respond_json(
-                {
-                    "decision": "deny",
-                    "reason": "Fail-closed PreToolUse schema error: 'toolCall' must be a JSON object.",
-                }
+            respond_pre_tool_decision(
+                "deny",
+                "Fail-closed PreToolUse schema error: 'toolCall' must be a JSON object.",
             )
             return 0
 
         raw_name = tool_call.get("name")
         if not isinstance(raw_name, str) or not raw_name.strip():
-            respond_json(
-                {
-                    "decision": "deny",
-                    "reason": "Fail-closed PreToolUse schema error: 'toolCall.name' must be a non-empty string.",
-                }
+            respond_pre_tool_decision(
+                "deny",
+                "Fail-closed PreToolUse schema error: 'toolCall.name' must be a non-empty string.",
             )
             return 0
 
         raw_args = tool_call.get("args")
         if raw_args is not None and not isinstance(raw_args, dict):
-            respond_json(
-                {
-                    "decision": "deny",
-                    "reason": "Fail-closed PreToolUse schema error: 'toolCall.args' must be a JSON object or null.",
-                }
+            respond_pre_tool_decision(
+                "deny",
+                "Fail-closed PreToolUse schema error: 'toolCall.args' must be a JSON object or null.",
             )
             return 0
 
@@ -3859,23 +5599,21 @@ def main() -> int:
 
         if tool_name_low == "run_workflow":
             decision, reason = check_run_workflow_invocation(args, payload)
-            respond_json({"decision": decision, "reason": reason})
+            respond_pre_tool_decision(decision, reason)
         elif tool_name_low == "define_subagent":
             decision, reason = check_define_subagent_invocation(args, payload)
-            respond_json({"decision": decision, "reason": reason})
+            respond_pre_tool_decision(decision, reason)
         elif tool_name_low == "swarm":
             decision, reason = check_swarm_invocation(args, payload)
-            respond_json({"decision": decision, "reason": reason})
+            respond_pre_tool_decision(decision, reason)
         elif tool_name_low == "run_command":
             raw_cmd = args.get("CommandLine", "")
             if raw_cmd is None:
                 cmd = ""
             elif not isinstance(raw_cmd, str):
-                respond_json(
-                    {
-                        "decision": "deny",
-                        "reason": "Fail-closed PreToolUse schema error: 'CommandLine' must be a string.",
-                    }
+                respond_pre_tool_decision(
+                    "deny",
+                    "Fail-closed PreToolUse schema error: 'CommandLine' must be a string.",
                 )
                 return 0
             else:
@@ -3886,38 +5624,34 @@ def main() -> int:
             if active_role in READ_ONLY_ROLES:
                 ro_decision, ro_reason = check_readonly_role_command(cmd, active_role)
                 if ro_decision != "allow":
-                    respond_json({"decision": ro_decision, "reason": ro_reason})
+                    respond_pre_tool_decision(ro_decision, ro_reason)
             decision, reason = check_command_line(cmd, repo_root_str, cwd_str=effective_cwd)
-            respond_json({"decision": decision, "reason": reason})
+            respond_pre_tool_decision(decision, reason)
         elif tool_name_low in FILE_WRITE_TOOLS:
             active_role = _resolve_active_role(payload)
             if active_role in READ_ONLY_ROLES:
-                respond_json(
-                    {
-                        "decision": "deny",
-                        "reason": f"Read-Only Role Boundary Violation: Active subagent role '{active_role}' is strictly read-only and cannot call '{tool_name}'.",
-                    }
+                respond_pre_tool_decision(
+                    "deny",
+                    f"Read-Only Role Boundary Violation: Active subagent role '{active_role}' is strictly read-only and cannot call '{tool_name}'.",
                 )
             decision, reason = check_file_write(
                 tool_name_low, args, repo_root_str, allowed_prefixes, payload=payload
             )
-            respond_json({"decision": decision, "reason": reason})
+            respond_pre_tool_decision(decision, reason)
         elif tool_name_low == "invoke_subagent":
             decision, reason = check_subagent_invocation(args, payload)
-            respond_json({"decision": decision, "reason": reason})
+            respond_pre_tool_decision(decision, reason)
         else:
-            respond_json({"decision": "allow", "reason": ""})
+            respond_pre_tool_decision("allow", "")
 
         return 0
     except SystemExit:
         raise
     except BaseException as exc:
         log_stderr(f"Unhandled PreToolUse error: {type(exc).__name__}: {exc}")
-        respond_json(
-            {
-                "decision": "deny",
-                "reason": f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}",
-            }
+        respond_pre_tool_decision(
+            "deny",
+            f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}",
         )
         return 0
 
@@ -3928,9 +5662,7 @@ if __name__ == "__main__":
     except SystemExit:
         raise
     except BaseException as exc:
-        respond_json(
-            {
-                "decision": "deny",
-                "reason": f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}",
-            }
+        respond_pre_tool_decision(
+            "deny",
+            f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}",
         )

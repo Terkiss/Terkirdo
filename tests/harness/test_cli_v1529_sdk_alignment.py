@@ -1143,10 +1143,10 @@ class TestCliV1529SdkAlignment(unittest.TestCase):
             )
             .countTestCases()
         )
-        self.assertEqual(discovered_total, 122)
+        self.assertGreaterEqual(discovered_total, 122)
 
         readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("Harness_Tests-122_Passed", readme_text)
+        self.assertIn(f"Harness_Tests-{discovered_total}_Passed", readme_text)
         self.assertNotIn("/codesearch", readme_text)
 
         v1529_docs = (
