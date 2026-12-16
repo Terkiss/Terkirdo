@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from common import (
     HookPayloadError,
+    _is_isolated_brain_scratch_dir,
     _is_jj_root,
     load_input,
     load_input_strict,
@@ -142,6 +143,16 @@ def main() -> int:
             return 0
 
         root = resolve_repo_root(payload)
+        if _is_isolated_brain_scratch_dir(root, payload) and not (root / ".git").exists():
+            log_stderr("Isolated standalone conversation scratch directory detected; workspace stop checks bypassed.")
+            _emit_stop_decision(
+                payload,
+                "allow",
+                "Isolated standalone conversation scratch directory detected; workspace stop checks bypassed.",
+                legacy_status="passed",
+            )
+            return 0
+
         state_file = get_state_file(root)
 
         termination_reason = payload.get("terminationReason")

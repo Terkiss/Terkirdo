@@ -8,6 +8,7 @@ import subprocess
 import json
 from pathlib import Path
 from common import (
+    _is_isolated_brain_scratch_dir,
     _is_jj_root,
     load_input,
     respond_json,
@@ -201,7 +202,7 @@ def check_python_file_syntax(filepath: Path) -> str:
 
 
 def get_git_status_porcelain(root: Path) -> list[str]:
-    if _is_jj_root(root) and not (root / ".git").exists():
+    if (_is_jj_root(root) or _is_isolated_brain_scratch_dir(root)) and not (root / ".git").exists():
         return []
     try:
         output = subprocess.check_output(
@@ -278,7 +279,7 @@ def main() -> int:
                 if cmp_p not in seen_paths:
                     seen_paths.add(cmp_p)
                     analyzed_paths.append(norm_p)
-        else:
+        elif not _is_isolated_brain_scratch_dir(root, payload):
             changed = get_git_status_porcelain(root)
             for p in changed:
                 norm_p = normalize_path(str(root / p))

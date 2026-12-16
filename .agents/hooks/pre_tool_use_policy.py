@@ -15,6 +15,7 @@ import subprocess
 import urllib.parse
 from pathlib import Path
 from common import (
+    BRAIN_APP_VARIANTS,
     HookPayloadError,
     VALID_PRE_TOOL_DECISIONS,
     load_input,
@@ -37,26 +38,28 @@ FILE_WRITE_TOOLS = {
     "multi_replace_file_content",
 }
 
+_LAUNCHER_EXT_RE = r"(?:\.(?:exe|cmd|bat|com|ps1))?"
+
 # Absolute Deny Command list
 DENY_CMD_REGEX = [
-    (r"\brm\s+-[^;\n]*(?:r[^;\n]*f|f[^;\n]*r)\s+/(?=$|\s|\*|\b)", "destructive root deletion (rm -rf /)"),
-    (r"\bterraform\s+destroy\b", "destructive infrastructure destroy (terraform destroy)"),
-    (r"(?i)\bFormat-Volume\b", "destructive disk formatting (Format-Volume)"),
-    (r"\bdotnet\s+ef\s+database\s+drop\b", "destructive database drop (dotnet ef database drop)"),
-    (r"(?i)\bDrop-Database\b", "destructive database drop (Drop-Database)"),
+    (rf"\brm{_LAUNCHER_EXT_RE}\s+-[^;\n]*(?:r[^;\n]*f|f[^;\n]*r)\s+/(?=$|\s|\*|\b)", "destructive root deletion (rm -rf /)"),
+    (rf"\bterraform{_LAUNCHER_EXT_RE}\s+destroy\b", "destructive infrastructure destroy (terraform destroy)"),
+    (rf"(?i)\bFormat-Volume{_LAUNCHER_EXT_RE}\b", "destructive disk formatting (Format-Volume)"),
+    (rf"\bdotnet{_LAUNCHER_EXT_RE}\s+ef\s+database\s+drop\b", "destructive database drop (dotnet ef database drop)"),
+    (rf"(?i)\bDrop-Database{_LAUNCHER_EXT_RE}\b", "destructive database drop (Drop-Database)"),
 ]
 
 # Force Ask Command list
 FORCE_ASK_CMD_REGEX = [
-    (r"\bterraform\s+apply\b", "Terraform infrastructure mutation"),
-    (r"\bkubectl\s+(apply|delete|rollout|scale)\b", "Kubernetes production-impacting operation"),
-    (r"\bfirebase\s+deploy\b", "Firebase production deploy"),
-    (r"\bgcloud\s+app\s+deploy\b", "Google Cloud production deploy"),
-    (r"\bfastlane\s+(deliver|supply|pilot|deploy)\b", "Fastlane mobile release action"),
-    (r"\bdotnet\s+ef\s+database\s+update\b", "EF Core database migration"),
-    (r"\b(npm|yarn|pnpm)\s+install\b", "package dependency installation"),
-    (r"\bpip\s+install\b", "python package installation"),
-    (r"\bflutter\s+pub\s+(add|get)\b", "Flutter package dependency action"),
+    (rf"\bterraform{_LAUNCHER_EXT_RE}\s+apply\b", "Terraform infrastructure mutation"),
+    (rf"\bkubectl{_LAUNCHER_EXT_RE}\s+(apply|delete|rollout|scale)\b", "Kubernetes production-impacting operation"),
+    (rf"\bfirebase{_LAUNCHER_EXT_RE}\s+deploy\b", "Firebase production deploy"),
+    (rf"\bgcloud{_LAUNCHER_EXT_RE}\s+app\s+deploy\b", "Google Cloud production deploy"),
+    (rf"\bfastlane{_LAUNCHER_EXT_RE}\s+(deliver|supply|pilot|deploy)\b", "Fastlane mobile release action"),
+    (rf"\bdotnet{_LAUNCHER_EXT_RE}\s+ef\s+database\s+update\b", "EF Core database migration"),
+    (rf"\b(npm|yarn|pnpm){_LAUNCHER_EXT_RE}\s+install\b", "package dependency installation"),
+    (rf"\bpip3?{_LAUNCHER_EXT_RE}\s+install\b", "python package installation"),
+    (rf"\b(flutter|dart){_LAUNCHER_EXT_RE}\s+pub\s+(add|get)\b", "Flutter/Dart package dependency action"),
 ]
 
 SLASH_TRIGGER_PATTERN = re.compile(r"(?:^|\s|\[|\"|\'|>)(/agent-legion|/legion)(?=$|\s|\]|\"|\'|:|<)")
@@ -408,6 +411,14 @@ DOTNET_SET_ENV_MASKED_RE = re.compile(
     re.IGNORECASE,
 )
 PS_ENV_PATH_RE = re.compile(r"^env:[/\\]?([A-Za-z_][A-Za-z0-9_]*)$", re.IGNORECASE)
+PS_REGISTRY_PROVIDER_RE = re.compile(
+    r"^(?:(?:[A-Za-z0-9_.]+[/\\])?Registry::|(?:HKLM|HKCU|HKCR|HKU|HKCC):)",
+    re.IGNORECASE,
+)
+PS_FILESYSTEM_PREFIX_RE = re.compile(
+    r"^(?:Microsoft\.PowerShell\.Core[/\\])?FileSystem::",
+    re.IGNORECASE,
+)
 _KNOWN_SIGNAL_NAMES = frozenset(
     {
         "PIPE",
@@ -467,7 +478,6 @@ NPM_MUTATING_SUBCOMMANDS = {
     "edit",
 }
 
-BRAIN_APP_VARIANTS = ("antigravity-cli", "antigravity", "antigravity-ide")
 SAFE_CONV_ID_RE = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9._-]{0,127}\Z")
 
 
@@ -1111,10 +1121,27 @@ def _tokenize_segment(seg: str) -> list[str]:
     return cleaned
 
 
-def _normalize_cmd_verb(token: str) -> str:
+def _extract_cmd_token_basename(token: str) -> str:
+    norm = token.replace("\\", "/")
+    if re.match(r"^[A-Za-z]:", norm):
+        norm = norm[2:]
+    norm_stripped = norm.rstrip("/")
+    if not norm_stripped:
+        return ""
+    return norm_stripped.rsplit("/", 1)[-1]
+
+
+def _normalize_cmd_verb(token: str, posix_escape: bool = False) -> str:
     stripped = token.lstrip("$(").rstrip(")").replace("`", "")
-    base = os.path.basename(stripped.replace("\\", "/")).lower()
-    for ext in (".exe", ".cmd", ".bat", ".ps1"):
+    if (
+        posix_escape
+        and "\\" in stripped
+        and not re.match(r"^[A-Za-z]:", stripped)
+        and not stripped.startswith(("\\\\", "\\??\\", "//?/", "//./", "/??/"))
+    ):
+        stripped = re.sub(r"\\(.)", r"\1", stripped)
+    base = _extract_cmd_token_basename(stripped).lower()
+    for ext in (".exe", ".cmd", ".bat", ".com", ".ps1"):
         if base.endswith(ext) and len(base) > len(ext):
             base = base[: -len(ext)]
             break
@@ -1192,7 +1219,7 @@ def _is_exempt_search_or_echo_or_radio_segment(verb: str, rest: list[str]) -> bo
     return False
 
 
-def _extract_xargs_command(rest: list[str]) -> list[str]:
+def _extract_xargs_command_with_index(rest: list[str]) -> tuple[list[str], int]:
     idx = 0
     two_arg_opts = {
         "-a",
@@ -1218,7 +1245,7 @@ def _extract_xargs_command(rest: list[str]) -> list[str]:
     while idx < len(rest):
         tok = rest[idx]
         if tok == "--":
-            return rest[idx + 1 :]
+            return rest[idx + 1 :], idx + 1
         if tok in two_arg_opts:
             idx += 2
             continue
@@ -1228,8 +1255,273 @@ def _extract_xargs_command(rest: list[str]) -> list[str]:
         if tok.startswith("-"):
             idx += 1
             continue
-        return rest[idx:]
-    return []
+        return rest[idx:], idx
+    return [], len(rest)
+
+
+def _extract_xargs_command(rest: list[str]) -> list[str]:
+    return _extract_xargs_command_with_index(rest)[0]
+
+
+def _extract_positional_cli_subcommands(
+    rest: list[str], two_arg_flags: set[str]
+) -> list[str]:
+    pos: list[str] = []
+    idx = 0
+    two_arg_low = {f.lower() for f in two_arg_flags}
+    while idx < len(rest):
+        tok = rest[idx]
+        low = tok.lower()
+        if tok == "--":
+            pos.extend(t.lower() for t in rest[idx + 1 :])
+            break
+        if low in two_arg_low:
+            idx += 2
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        pos.append(low)
+        idx += 1
+    return pos
+
+
+def _check_tokenized_deny_or_force_ask(verb: str, rest: list[str]) -> tuple[str, str]:
+    if not verb or _is_exempt_search_or_echo_or_radio_segment(verb, rest):
+        return "allow", ""
+
+    if verb == "format-volume":
+        return "deny", "Destructive command detected: destructive disk formatting (Format-Volume)"
+
+    if verb == "drop-database":
+        return "deny", "Destructive command detected: destructive database drop (Drop-Database)"
+
+    if verb == "terraform":
+        pos = _extract_positional_cli_subcommands(rest, {"-chdir"})
+        if pos:
+            if pos[0] == "destroy":
+                return "deny", "Destructive command detected: destructive infrastructure destroy (terraform destroy)"
+            if pos[0] == "apply":
+                return (
+                    "force_ask",
+                    "Production-impacting command: Terraform infrastructure mutation requires explicit confirmation.",
+                )
+
+    elif verb == "dotnet":
+        pos = _extract_positional_cli_subcommands(
+            rest,
+            {
+                "--fx-version",
+                "--roll-forward",
+                "--additionalprobingpath",
+                "--additional-deps",
+                "-p",
+                "--project",
+                "-s",
+                "--startup-project",
+                "--framework",
+                "--configuration",
+                "--runtime",
+                "--data-dir",
+                "--context",
+                "-c",
+                "--environment",
+                "-e",
+            },
+        )
+        if pos[:3] == ["ef", "database", "drop"]:
+            return (
+                "deny",
+                "Destructive command detected: destructive database drop (dotnet ef database drop)",
+            )
+        if pos[:3] == ["ef", "database", "update"]:
+            return (
+                "force_ask",
+                "Production-impacting command: EF Core database migration requires explicit confirmation.",
+            )
+
+    elif verb == "kubectl":
+        pos = _extract_positional_cli_subcommands(
+            rest,
+            {
+                "--context",
+                "-n",
+                "--namespace",
+                "--kubeconfig",
+                "--cluster",
+                "--user",
+                "--as",
+                "--as-group",
+                "--as-uid",
+                "-s",
+                "--server",
+                "--token",
+                "--tls-server-name",
+                "--certificate-authority",
+                "--client-certificate",
+                "--client-key",
+                "--cache-dir",
+                "--request-timeout",
+                "-v",
+                "--v",
+            },
+        )
+        if pos and pos[0] in {"apply", "delete", "rollout", "scale"}:
+            return (
+                "force_ask",
+                "Production-impacting command: Kubernetes production-impacting operation requires explicit confirmation.",
+            )
+
+    elif verb == "firebase":
+        pos = _extract_positional_cli_subcommands(
+            rest, {"-p", "--project", "--token", "--config", "-c", "--account"}
+        )
+        if pos and pos[0] == "deploy":
+            return (
+                "force_ask",
+                "Production-impacting command: Firebase production deploy requires explicit confirmation.",
+            )
+
+    elif verb == "gcloud":
+        pos = _extract_positional_cli_subcommands(
+            rest,
+            {
+                "--project",
+                "--account",
+                "--configuration",
+                "--impersonate-service-account",
+                "--billing-project",
+                "--verbosity",
+                "--format",
+                "--filter",
+            },
+        )
+        if pos[:2] == ["app", "deploy"] or pos[:3] in (
+            ["alpha", "app", "deploy"],
+            ["beta", "app", "deploy"],
+        ):
+            return (
+                "force_ask",
+                "Production-impacting command: Google Cloud production deploy requires explicit confirmation.",
+            )
+
+    elif verb == "fastlane":
+        pos = _extract_positional_cli_subcommands(rest, {"--env"})
+        if pos and (
+            pos[0] in {"deliver", "supply", "pilot", "deploy"}
+            or (
+                len(pos) >= 2
+                and pos[0] in {"ios", "android", "mac"}
+                and pos[1] in {"deliver", "supply", "pilot", "deploy"}
+            )
+        ):
+            return (
+                "force_ask",
+                "Production-impacting command: Fastlane mobile release action requires explicit confirmation.",
+            )
+
+    elif verb in {"npm", "yarn", "pnpm"}:
+        pos = _extract_positional_cli_subcommands(
+            rest,
+            {
+                "-c",
+                "--prefix",
+                "--cwd",
+                "--dir",
+                "--loglevel",
+                "--userconfig",
+                "--globalconfig",
+                "--cache",
+                "--registry",
+                "-w",
+                "--workspace",
+            },
+        )
+        if pos and pos[0] == "install":
+            return (
+                "force_ask",
+                "Production-impacting command: package dependency installation requires explicit confirmation.",
+            )
+
+    elif verb in {"pip", "pip3"} or re.fullmatch(r"pip3(?:\.\d+)?", verb):
+        pos = _extract_positional_cli_subcommands(
+            rest,
+            {
+                "--python",
+                "--log",
+                "--proxy",
+                "--retries",
+                "--timeout",
+                "--exists-action",
+                "--trusted-host",
+                "--cert",
+                "--client-cert",
+                "--cache-dir",
+            },
+        )
+        if pos and pos[0] == "install":
+            return (
+                "force_ask",
+                "Production-impacting command: python package installation requires explicit confirmation.",
+            )
+
+    elif PYTHON_EXEC_RE.match(verb):
+        idx_p = 0
+        while idx_p < len(rest):
+            pt = rest[idx_p]
+            if pt == "-" or pt == "-c" or (pt.startswith("-c") and len(pt) > 2):
+                break
+            if pt == "-m" or (pt.startswith("-m") and len(pt) > 2):
+                if pt == "-m":
+                    mod_name = rest[idx_p + 1].strip().lower() if idx_p + 1 < len(rest) else ""
+                    mod_tail = rest[idx_p + 2 :] if idx_p + 1 < len(rest) else []
+                else:
+                    mod_name = pt[2:].strip().strip('"').strip("'").lower()
+                    mod_tail = rest[idx_p + 1 :]
+                if mod_name in {"pip", "pip3"}:
+                    pip_pos = _extract_positional_cli_subcommands(
+                        mod_tail,
+                        {
+                            "--python",
+                            "--log",
+                            "--proxy",
+                            "--retries",
+                            "--timeout",
+                            "--exists-action",
+                            "--trusted-host",
+                            "--cert",
+                            "--client-cert",
+                            "--cache-dir",
+                        },
+                    )
+                    if pip_pos and pip_pos[0] == "install":
+                        return (
+                            "force_ask",
+                            "Production-impacting command: python package installation requires explicit confirmation.",
+                        )
+                break
+            if pt in {"-X", "-W", "--check-hash-based-pycs"}:
+                idx_p += 2
+                continue
+            if pt.startswith("-"):
+                idx_p += 1
+                continue
+            break
+
+    elif verb in {"flutter", "dart"}:
+        pos = _extract_positional_cli_subcommands(rest, {"-d", "--device-id", "--packages"})
+        if len(pos) >= 2 and pos[0] == "pub" and pos[1] in {"add", "get"}:
+            return (
+                "force_ask",
+                "Production-impacting command: Flutter/Dart package dependency action requires explicit confirmation.",
+            )
+
+    elif verb == "supabase":
+        pos = _extract_positional_cli_subcommands(rest, {"--workdir", "--project-ref"})
+        if len(pos) >= 2 and pos[0] == "db" and pos[1] in {"reset", "push"}:
+            return "force_ask", "Database mutation (supabase db reset/push) requires user approval."
+
+    return "allow", ""
 
 
 def _check_readonly_tool_or_formatter(
@@ -1497,16 +1789,20 @@ def _check_readonly_role_command_mode(
                 return sub_dec, sub_rsn
 
         seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
-        tok_with_offsets = _tokenize_command_segment_with_offsets(clean_seg, posix_quotes=posix_quotes)
-        if not tok_with_offsets:
+        rich_tokens = _tokenize_command_segment_rich(clean_seg, posix_quotes=posix_quotes)
+        if not rich_tokens:
             continue
-        tokens = [t for t, _ in tok_with_offsets]
+        tokens = [t for t, _, _ in rich_tokens]
+        tok_offsets = [off for _, off, _ in rich_tokens]
+        tok_unquoted = [u for _, _, u in rich_tokens]
 
         verb_idx, assigned_env_vars, split_strings, wrapper_decisions, _ = (
             _consume_leading_env_and_wrappers(
                 tokens,
                 is_readonly_role=True,
                 active_role=active_role,
+                posix_quotes=posix_quotes,
+                token_unquoted=tok_unquoted,
             )
         )
         for w_dec, w_rsn in wrapper_decisions:
@@ -1522,6 +1818,7 @@ def _check_readonly_role_command_mode(
             is_readonly_role=True,
             active_role=active_role,
             posix_quotes=posix_quotes,
+            token_unquoted=tok_unquoted,
         )
         if env_dec != "allow":
             return env_dec, env_rsn
@@ -1557,7 +1854,7 @@ def _check_readonly_role_command_mode(
             continue
 
         if verb_idx > 0 and tokens[verb_idx].lstrip().startswith(("(", "{", "$(")):
-            rem_sub = clean_seg[tok_with_offsets[verb_idx][1] :].strip()
+            rem_sub = clean_seg[tok_offsets[verb_idx] :].strip()
             post_unwrapped = _unwrap_grouping_segment(rem_sub, posix_quotes=posix_quotes)
             if post_unwrapped is not None:
                 if post_unwrapped:
@@ -1575,9 +1872,12 @@ def _check_readonly_role_command_mode(
                 f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute backtick-obfuscated command '{raw_verb_tok}'.",
             )
 
-        verb = _normalize_cmd_verb(raw_verb_tok)
+        verb = _normalize_cmd_verb(
+            raw_verb_tok,
+            posix_escape=_tok_posix_escape(posix_quotes, tok_unquoted, verb_idx),
+        )
         rest = tokens[verb_idx + 1 :]
-        raw_verb_base = os.path.basename(raw_verb_tok.replace("\\", "/"))
+        raw_verb_base = _extract_cmd_token_basename(raw_verb_tok)
 
         if (
             not verb
@@ -1594,6 +1894,13 @@ def _check_readonly_role_command_mode(
             return (
                 "deny",
                 f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' is strictly read-only and cannot run '{raw_verb_tok}'.",
+            )
+
+        tok_ro_dec, tok_ro_rsn = _check_tokenized_deny_or_force_ask(verb, rest)
+        if tok_ro_dec != "allow":
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' is strictly read-only and cannot execute '{raw_verb_tok}' ({tok_ro_rsn}).",
             )
 
         if verb == "git":
@@ -1974,7 +2281,10 @@ def _check_readonly_role_command_mode(
                     "deny",
                     f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke 'npx' without an explicit local tool.",
                 )
-            npx_tool = _normalize_cmd_verb(rest[sub_idx])
+            npx_tool = _normalize_cmd_verb(
+                rest[sub_idx],
+                posix_escape=_tok_posix_escape(posix_quotes, tok_unquoted, verb_idx + 1 + sub_idx),
+            )
             npx_args = rest[sub_idx + 1 :]
             for tail_tok in npx_args:
                 tlow = tail_tok.lower()
@@ -2521,7 +2831,14 @@ def _check_readonly_role_command_mode(
 def check_readonly_role_command(
     cmd: str, active_role: str, _depth: int = 0, shell_mode: str = "auto"
 ) -> tuple[str, str]:
-    if not isinstance(cmd, str) or not cmd.strip():
+    if not isinstance(cmd, str):
+        return "allow", ""
+    if "\x00" in cmd:
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute CommandLine containing NUL byte.",
+        )
+    if not cmd.strip():
         return "allow", ""
     if _depth > 5:
         return (
@@ -2541,14 +2858,26 @@ def check_readonly_role_command(
     return _merge_hook_decisions([win_res, posix_res])
 
 
-def _tokenize_command_segment_with_offsets(
+def _tok_posix_escape(
+    posix_quotes: bool, token_unquoted: list[bool] | None, idx: int
+) -> bool:
+    if not posix_quotes:
+        return False
+    if token_unquoted is None:
+        return True
+    return bool(0 <= idx < len(token_unquoted) and token_unquoted[idx])
+
+
+def _tokenize_command_segment_rich(
     seg: str, posix_quotes: bool = True
-) -> list[tuple[str, int]]:
-    tokens: list[tuple[str, int]] = []
+) -> list[tuple[str, int, bool]]:
+    tokens: list[tuple[str, int, bool]] = []
     cur: list[str] = []
     in_single = False
     in_double = False
     has_token = False
+    saw_any_quote = False
+    saw_unquoted_backslash = False
     tok_start = 0
     i = 0
     n = len(seg)
@@ -2604,9 +2933,17 @@ def _tokenize_command_segment_with_offsets(
             continue
         if ch.isspace():
             if has_token:
-                tokens.append(("".join(cur), tok_start))
+                tokens.append(
+                    (
+                        "".join(cur),
+                        tok_start,
+                        (not saw_any_quote) or saw_unquoted_backslash,
+                    )
+                )
                 cur = []
                 has_token = False
+                saw_any_quote = False
+                saw_unquoted_backslash = False
             i += 1
             continue
         if ch == "'":
@@ -2614,6 +2951,7 @@ def _tokenize_command_segment_with_offsets(
                 tok_start = i
             in_single = True
             has_token = True
+            saw_any_quote = True
             i += 1
             continue
         if ch == '"':
@@ -2621,16 +2959,34 @@ def _tokenize_command_segment_with_offsets(
                 tok_start = i
             in_double = True
             has_token = True
+            saw_any_quote = True
             i += 1
             continue
         if not has_token:
             tok_start = i
+        if ch == "\\":
+            saw_unquoted_backslash = True
         cur.append(ch)
         has_token = True
         i += 1
     if has_token:
-        tokens.append(("".join(cur), tok_start))
+        tokens.append(
+            (
+                "".join(cur),
+                tok_start,
+                (not saw_any_quote) or saw_unquoted_backslash,
+            )
+        )
     return tokens
+
+
+def _tokenize_command_segment_with_offsets(
+    seg: str, posix_quotes: bool = True
+) -> list[tuple[str, int]]:
+    return [
+        (tok, off)
+        for tok, off, _ in _tokenize_command_segment_rich(seg, posix_quotes=posix_quotes)
+    ]
 
 
 def _tokenize_command_segment(seg: str, posix_quotes: bool = True) -> list[str]:
@@ -2681,6 +3037,8 @@ def _consume_leading_env_and_wrappers(
     is_readonly_role: bool = False,
     active_role: str = "",
     cwd_mutated: bool = False,
+    posix_quotes: bool = False,
+    token_unquoted: list[bool] | None = None,
 ) -> tuple[int, list[str], list[str], list[tuple[str, str]], bool]:
     idx = 0
     n = len(tokens)
@@ -2738,7 +3096,7 @@ def _consume_leading_env_and_wrappers(
                     return idx + 1, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated
                 idx += 1
                 break
-            next_base = os.path.basename(next_tok.replace("\\", "/"))
+            next_base = _extract_cmd_token_basename(next_tok)
             if "$" in next_base or "$(" in next_tok:
                 if is_readonly_role:
                     wrapper_decisions.append(
@@ -2770,7 +3128,10 @@ def _consume_leading_env_and_wrappers(
         if lead.lstrip().startswith(("(", "{", "$(")):
             break
 
-        norm_lead = _normalize_cmd_verb(lead)
+        norm_lead = _normalize_cmd_verb(
+            lead,
+            posix_escape=_tok_posix_escape(posix_quotes, token_unquoted, idx),
+        )
 
         if norm_lead == "env":
             idx += 1
@@ -3334,17 +3695,22 @@ def _scan_env_assignments(
     is_readonly_role: bool = False,
     active_role: str = "",
     posix_quotes: bool = True,
+    token_unquoted: list[bool] | None = None,
 ) -> tuple[str, str]:
     if not isinstance(clean_seg, str) or not clean_seg.strip():
         return "allow", ""
     if seg_masked is None:
         seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
     if tokens is None:
-        tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
+        rich_auto = _tokenize_command_segment_rich(clean_seg, posix_quotes=posix_quotes)
+        tokens = [t for t, _, _ in rich_auto]
+        token_unquoted = [u for _, _, u in rich_auto]
         verb_idx, auto_vars, _, _, _ = _consume_leading_env_and_wrappers(
             tokens,
             is_readonly_role=is_readonly_role,
             active_role=active_role,
+            posix_quotes=posix_quotes,
+            token_unquoted=token_unquoted,
         )
         if leading_env_vars is None:
             leading_env_vars = auto_vars
@@ -3408,7 +3774,10 @@ def _scan_env_assignments(
                 )
 
     if 0 <= verb_idx < len(tokens):
-        verb = _normalize_cmd_verb(tokens[verb_idx])
+        verb = _normalize_cmd_verb(
+            tokens[verb_idx],
+            posix_escape=_tok_posix_escape(posix_quotes, token_unquoted, verb_idx),
+        )
         rest = tokens[verb_idx + 1 :]
 
         if verb == "export":
@@ -4038,6 +4407,41 @@ def _evaluate_single_deletion_target(
     effective_cwd: str,
     cwd_mutated: bool,
 ) -> tuple[str, str]:
+    if "\x00" in cand_raw or "%00" in cand_raw.lower():
+        return "deny", "NUL byte in deletion target path is strictly denied."
+
+    if PS_REGISTRY_PROVIDER_RE.match(cand_raw):
+        return "deny", f"Destructive Windows Registry deletion '{cand_raw}' is strictly denied."
+
+    if PS_FILESYSTEM_PREFIX_RE.match(cand_raw):
+        cand_raw = PS_FILESYSTEM_PREFIX_RE.sub("", cand_raw, count=1).strip()
+        if not cand_raw:
+            return "deny", "Empty PowerShell FileSystem:: deletion target is strictly denied."
+
+    if cand_raw.lower().startswith("file:"):
+        if not cand_raw.lower().startswith(("file://", "file:/")):
+            return "deny", f"Malformed file: URI deletion target '{cand_raw}' is strictly denied."
+        try:
+            parsed_del_uri = urllib.parse.urlsplit(cand_raw)
+        except Exception:
+            return "deny", f"Malformed file: URI deletion target '{cand_raw}' is strictly denied."
+        if parsed_del_uri.query or parsed_del_uri.fragment:
+            return "deny", f"Ambiguous query/fragment in file: URI deletion target '{cand_raw}' is strictly denied."
+        extracted_uri_path = _extract_workspace_path_str(cand_raw, is_windows=True)
+        if (
+            not extracted_uri_path
+            or "\x00" in extracted_uri_path
+            or "%00" in extracted_uri_path.lower()
+        ):
+            return "deny", f"Malformed or unsafe file: URI deletion target '{cand_raw}' is strictly denied."
+        m_slash_drive = re.match(r"^/+([A-Za-z])[:|]([/\\].*)?$", extracted_uri_path)
+        if m_slash_drive:
+            tail_d = m_slash_drive.group(2) if m_slash_drive.group(2) else "/"
+            extracted_uri_path = f"{m_slash_drive.group(1)}:{tail_d}"
+        elif re.fullmatch(r"[A-Za-z][:|]", extracted_uri_path):
+            extracted_uri_path = f"{extracted_uri_path[0]}:/"
+        cand_raw = extracted_uri_path
+
     if _is_loopback_admin_share(cand_raw):
         return "deny", f"Destructive deletion via loopback administrative share '{cand_raw}' is strictly denied."
 
@@ -4139,15 +4543,27 @@ def _segment_mutates_cwd(seg: str, posix_quotes: bool) -> bool:
     clean_seg = clean_seg.strip()
     if not clean_seg:
         return False
-    tokens = _tokenize_command_segment(clean_seg, posix_quotes=posix_quotes)
-    if not tokens:
+    rich_cwd = _tokenize_command_segment_rich(clean_seg, posix_quotes=posix_quotes)
+    if not rich_cwd:
         return False
-    idx, _, _, _, local_cwd_mutated = _consume_leading_env_and_wrappers(tokens)
+    tokens = [t for t, _, _ in rich_cwd]
+    tok_unquoted = [u for _, _, u in rich_cwd]
+    idx, _, _, _, local_cwd_mutated = _consume_leading_env_and_wrappers(
+        tokens,
+        posix_quotes=posix_quotes,
+        token_unquoted=tok_unquoted,
+    )
     if local_cwd_mutated:
         return True
     if idx >= len(tokens):
         return False
-    return _normalize_cmd_verb(tokens[idx]) in CWD_MUTATING_VERBS
+    return (
+        _normalize_cmd_verb(
+            tokens[idx],
+            posix_escape=_tok_posix_escape(posix_quotes, tok_unquoted, idx),
+        )
+        in CWD_MUTATING_VERBS
+    )
 
 
 def _check_command_segment(
@@ -4199,16 +4615,20 @@ def _check_command_segment(
         if re.search(pattern, seg_masked):
             return "deny", f"Destructive command detected: {description}"
 
-    tok_with_offsets = _tokenize_command_segment_with_offsets(clean_seg, posix_quotes=posix_quotes)
-    if not tok_with_offsets:
+    rich_tokens = _tokenize_command_segment_rich(clean_seg, posix_quotes=posix_quotes)
+    if not rich_tokens:
         return _merge_hook_decisions(sub_results)
-    tokens = [t for t, _ in tok_with_offsets]
+    tokens = [t for t, _, _ in rich_tokens]
+    tok_offsets = [off for _, off, _ in rich_tokens]
+    tok_unquoted = [u for _, _, u in rich_tokens]
 
     verb_idx, assigned_env_vars, split_strings, wrapper_decisions, local_cwd_mutated = (
         _consume_leading_env_and_wrappers(
             tokens,
             is_readonly_role=False,
             cwd_mutated=cwd_mutated,
+            posix_quotes=posix_quotes,
+            token_unquoted=tok_unquoted,
         )
     )
     for w_dec, w_rsn in wrapper_decisions:
@@ -4225,6 +4645,7 @@ def _check_command_segment(
         assigned_env_vars,
         is_readonly_role=False,
         posix_quotes=posix_quotes,
+        token_unquoted=tok_unquoted,
     )
     if env_dec == "deny":
         return "deny", env_rsn
@@ -4266,7 +4687,7 @@ def _check_command_segment(
         return _merge_hook_decisions(sub_results)
 
     if verb_idx > 0 and tokens[verb_idx].lstrip().startswith(("(", "{", "$(")):
-        rem_sub = clean_seg[tok_with_offsets[verb_idx][1] :].strip()
+        rem_sub = clean_seg[tok_offsets[verb_idx] :].strip()
         post_unwrapped = _unwrap_grouping_segment(rem_sub, posix_quotes=posix_quotes)
         if post_unwrapped is not None:
             if not post_unwrapped:
@@ -4282,7 +4703,7 @@ def _check_command_segment(
             return _merge_hook_decisions([*sub_results, pu_res])
 
     raw_w_verb = tokens[verb_idx]
-    raw_w_base = os.path.basename(raw_w_verb.replace("\\", "/"))
+    raw_w_base = _extract_cmd_token_basename(raw_w_verb)
     if "$" in raw_w_base and not re.fullmatch(
         r"\$(?:true|false|null|env:[A-Za-z_][A-Za-z0-9_]*)|\$\{env:[A-Za-z_][A-Za-z0-9_]*\}",
         raw_w_verb,
@@ -4295,8 +4716,17 @@ def _check_command_segment(
             )
         )
 
-    verb = _normalize_cmd_verb(raw_w_verb)
+    verb = _normalize_cmd_verb(
+        raw_w_verb,
+        posix_escape=_tok_posix_escape(posix_quotes, tok_unquoted, verb_idx),
+    )
     rest = tokens[verb_idx + 1 :]
+
+    tok_gate_dec, tok_gate_rsn = _check_tokenized_deny_or_force_ask(verb, rest)
+    if tok_gate_dec == "deny":
+        return "deny", tok_gate_rsn
+    if tok_gate_dec != "allow":
+        sub_results.append((tok_gate_dec, tok_gate_rsn))
 
     if verb in {"powershell", "pwsh"}:
         ps_cwd_mutated = local_cwd_mutated or any(
@@ -4996,13 +5426,141 @@ def _check_command_segment(
     elif verb == "find":
         low_rest = [a.lower() for a in rest]
         has_delete_action = "-delete" in low_rest
-        if not has_delete_action:
-            for f_idx, fla in enumerate(low_rest):
-                if fla in {"-exec", "-execdir", "-ok", "-okdir"} and f_idx + 1 < len(rest):
-                    exec_verb = _normalize_cmd_verb(rest[f_idx + 1])
+        f_scan = 0
+        while f_scan < len(rest):
+            fla = low_rest[f_scan]
+            if fla in {"-exec", "-execdir", "-ok", "-okdir"}:
+                c_start = f_scan + 1
+                c_end = c_start
+                while c_end < len(rest):
+                    rt_end = rest[c_end]
+                    if rt_end in {";", "\\;"}:
+                        break
+                    if rt_end == "+" and (c_end > c_start and rest[c_end - 1] == "{}"):
+                        break
+                    c_end += 1
+                if c_end > c_start:
+                    abs_c_start = verb_idx + 1 + c_start
+                    abs_c_end = verb_idx + 1 + c_end
+                    clause_toks = rest[c_start:c_end]
+                    clause_unquoted = tok_unquoted[abs_c_start:abs_c_end]
+                    c_v_idx, _, _, _, _ = _consume_leading_env_and_wrappers(
+                        clause_toks,
+                        is_readonly_role=False,
+                        active_role=None,
+                        posix_quotes=posix_quotes,
+                        token_unquoted=clause_unquoted,
+                    )
+                    exec_verb = (
+                        _normalize_cmd_verb(
+                            clause_toks[c_v_idx],
+                            posix_escape=_tok_posix_escape(posix_quotes, clause_unquoted, c_v_idx),
+                        )
+                        if c_v_idx < len(clause_toks)
+                        else ""
+                    )
+                    exec_cwd_mutated = local_cwd_mutated or (fla in {"-execdir", "-okdir"})
                     if exec_verb in DELETION_VERBS or exec_verb == "unlink":
                         has_delete_action = True
-                        break
+                        after_dd_f = False
+                        e_i = c_v_idx + 1
+                        while e_i < len(clause_toks):
+                            et_arg = clause_toks[e_i]
+                            et_low = et_arg.lower()
+                            if not after_dd_f and et_arg == "--":
+                                after_dd_f = True
+                                e_i += 1
+                                continue
+                            if not after_dd_f:
+                                if et_low in {"-path", "-literalpath", "-lp"}:
+                                    if e_i + 1 < len(clause_toks):
+                                        cand_f = clause_toks[e_i + 1]
+                                        if cand_f not in {"{}", "%"}:
+                                            fd_dec, fd_rsn = _evaluate_single_deletion_target(
+                                                cand_f, repo_root_str, effective_cwd, exec_cwd_mutated
+                                            )
+                                            if fd_dec == "deny":
+                                                return "deny", fd_rsn
+                                        e_i += 2
+                                        continue
+                                    e_i += 1
+                                    continue
+                                if et_low.startswith(("-path:", "-literalpath:", "-lp:")):
+                                    cand_f = et_arg.split(":", 1)[1]
+                                    if cand_f and cand_f not in {"{}", "%"}:
+                                        fd_dec, fd_rsn = _evaluate_single_deletion_target(
+                                            cand_f, repo_root_str, effective_cwd, exec_cwd_mutated
+                                        )
+                                        if fd_dec == "deny":
+                                            return "deny", fd_rsn
+                                    e_i += 1
+                                    continue
+                                if exec_verb in {"del", "erase", "rd", "rmdir"} and re.fullmatch(
+                                    r"/(?:[sqfp]|a(?::?[rhsda-z+-]+)?)", et_low
+                                ):
+                                    e_i += 1
+                                    continue
+                                if et_arg.startswith("-"):
+                                    e_i += 1
+                                    continue
+                            if et_arg not in {"{}", "%", ","}:
+                                for part_f in [p.strip().strip('"').strip("'") for p in et_arg.split(",")]:
+                                    if part_f and part_f not in {"{}", "%"}:
+                                        fd_dec, fd_rsn = _evaluate_single_deletion_target(
+                                            part_f, repo_root_str, effective_cwd, exec_cwd_mutated
+                                        )
+                                        if fd_dec == "deny":
+                                            return "deny", fd_rsn
+                                        if fd_dec != "allow":
+                                            sub_results.append((fd_dec, fd_rsn))
+                            e_i += 1
+
+                    slice_start_char = tok_offsets[abs_c_start]
+                    slice_end_char = tok_offsets[abs_c_end] if abs_c_end < len(tok_offsets) else len(clean_seg)
+                    raw_exec_slice = clean_seg[slice_start_char:slice_end_char].strip()
+                    if raw_exec_slice:
+                        fe_dec, fe_rsn = check_command_line(
+                            raw_exec_slice,
+                            repo_root_str,
+                            _depth + 1,
+                            shell_mode=inherited_mode,
+                            cwd_str=effective_cwd,
+                            _cwd_mutated=exec_cwd_mutated,
+                        )
+                        if fe_dec == "deny":
+                            return "deny", fe_rsn
+                        if fe_dec != "allow":
+                            sub_results.append((fe_dec, fe_rsn))
+
+                    if "{}" in clause_toks:
+                        non_ph_parts: list[str] = []
+                        for k_abs in range(abs_c_start, abs_c_end):
+                            if tokens[k_abs] == "{}":
+                                continue
+                            k_start = tok_offsets[k_abs]
+                            k_end = tok_offsets[k_abs + 1] if (k_abs + 1) < len(tok_offsets) else len(clean_seg)
+                            piece = clean_seg[k_start:k_end].strip()
+                            if piece:
+                                non_ph_parts.append(piece)
+                        stripped_exec_cmd = " ".join(non_ph_parts).strip()
+                        if stripped_exec_cmd:
+                            fe2_dec, fe2_rsn = check_command_line(
+                                stripped_exec_cmd,
+                                repo_root_str,
+                                _depth + 1,
+                                shell_mode=inherited_mode,
+                                cwd_str=effective_cwd,
+                                _cwd_mutated=exec_cwd_mutated,
+                            )
+                            if fe2_dec == "deny":
+                                return "deny", fe2_rsn
+                            if fe2_dec != "allow":
+                                sub_results.append((fe2_dec, fe2_rsn))
+
+                f_scan = c_end + 1
+                continue
+            f_scan += 1
+
         if has_delete_action:
             search_roots: list[str] = []
             f_i = 0
@@ -5026,12 +5584,17 @@ def _check_command_segment(
                 )
                 if sr_dec == "deny":
                     return "deny", sr_rsn
-            return "force_ask", "Dynamic deletion via 'find' requires explicit user confirmation."
+            sub_results.append(("force_ask", "Dynamic deletion via 'find' requires explicit user confirmation."))
 
     elif verb == "xargs":
-        inner_tokens = _extract_xargs_command(rest)
+        inner_tokens, x_rel_idx = _extract_xargs_command_with_index(rest)
         if inner_tokens:
-            x_verb = _normalize_cmd_verb(inner_tokens[0])
+            x_verb = _normalize_cmd_verb(
+                inner_tokens[0],
+                posix_escape=_tok_posix_escape(
+                    posix_quotes, tok_unquoted, verb_idx + 1 + x_rel_idx
+                ),
+            )
             if x_verb in DELETION_VERBS or x_verb == "unlink":
                 for x_arg in inner_tokens[1:]:
                     if x_arg.startswith("-") or x_arg in {"{}", "%"}:
@@ -5077,7 +5640,10 @@ def _check_command_segment(
 
     for pattern, description in FORCE_ASK_CMD_REGEX:
         if re.search(pattern, seg_masked):
-            return "force_ask", f"Production-impacting command: {description} requires explicit confirmation."
+            sub_results.append(
+                ("force_ask", f"Production-impacting command: {description} requires explicit confirmation.")
+            )
+            break
 
     return _merge_hook_decisions(sub_results)
 
@@ -5120,7 +5686,11 @@ def check_command_line(
     cwd_str: str | None = None,
     _cwd_mutated: bool = False,
 ) -> tuple[str, str]:
-    if not isinstance(cmd, str) or not cmd.strip():
+    if not isinstance(cmd, str):
+        return "allow", ""
+    if "\x00" in cmd:
+        return "deny", "NUL byte in CommandLine is strictly denied."
+    if not cmd.strip():
         return "allow", ""
     if _depth > 5:
         return "deny", "Nested shell command wrapper depth limit exceeded."
@@ -5618,6 +6188,9 @@ def main() -> int:
                 return 0
             else:
                 cmd = raw_cmd
+            if "\x00" in cmd:
+                respond_pre_tool_decision("deny", "NUL byte in CommandLine is strictly denied.")
+                return 0
             raw_cwd = payload.get("cwd")
             effective_cwd = raw_cwd.strip() if isinstance(raw_cwd, str) and raw_cwd.strip() else repo_root_str
             active_role = _resolve_active_role(payload)

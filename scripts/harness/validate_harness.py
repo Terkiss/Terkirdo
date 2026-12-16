@@ -114,6 +114,18 @@ AGY_CLI_V1530_GEMINI_MODELS = frozenset(AGY_CLI_V1529_GEMINI_MODELS)
 AGY_CLI_V1530_EXTERNAL_MODELS = frozenset(AGY_CLI_V1529_EXTERNAL_MODELS)
 AGY_CLI_V1530_CATALOG_MODELS = AGY_CLI_V1530_GEMINI_MODELS | AGY_CLI_V1530_EXTERNAL_MODELS
 
+# Antigravity CLI v1.5.31 live 20-slug catalog (2026-12-16; 100% parity with v1.5.30..v1.5.20)
+AGY_CLI_V1531_RETIRED_STANDALONE_SLUGS = frozenset(AGY_CLI_V1530_RETIRED_STANDALONE_SLUGS)
+AGY_CLI_V1531_GEMINI_MODELS = frozenset(AGY_CLI_V1530_GEMINI_MODELS)
+AGY_CLI_V1531_EXTERNAL_MODELS = frozenset(AGY_CLI_V1530_EXTERNAL_MODELS)
+AGY_CLI_V1531_CATALOG_MODELS = AGY_CLI_V1531_GEMINI_MODELS | AGY_CLI_V1531_EXTERNAL_MODELS
+
+# Antigravity CLI v1.5.32 live 20-slug catalog (2026-12-17; 100% parity with v1.5.31..v1.5.20)
+AGY_CLI_V1532_RETIRED_STANDALONE_SLUGS = frozenset(AGY_CLI_V1531_RETIRED_STANDALONE_SLUGS)
+AGY_CLI_V1532_GEMINI_MODELS = frozenset(AGY_CLI_V1531_GEMINI_MODELS)
+AGY_CLI_V1532_EXTERNAL_MODELS = frozenset(AGY_CLI_V1531_EXTERNAL_MODELS)
+AGY_CLI_V1532_CATALOG_MODELS = AGY_CLI_V1532_GEMINI_MODELS | AGY_CLI_V1532_EXTERNAL_MODELS
+
 AGENTS_MD_TEMPLATE_BUDGET_BYTES = 20000
 
 FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}
@@ -201,6 +213,7 @@ IGNORED_SKILL_SCAN_DIRS = {
 FENCE_RE = re.compile(r"^`{3,}")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 MD_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)")
+RULE_INCLUDE_RE = re.compile(r"@\[([^\]]*)\]\(([^)\n]*)\)")
 SKILL_REL_PATH_RE = re.compile(r"\.agents/skills/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+")
 PROJECT_CUSTOM_BLOCK_RE = re.compile(
     r"<!--\s*PROJECT-CUSTOM:START\s*-->[\s\S]*?(?:<!--\s*PROJECT-CUSTOM:END\s*-->|\Z)",
@@ -228,6 +241,112 @@ def strip_code_blocks_and_inline(markdown_text):
         if not in_fence:
             outside_fences.append(INLINE_CODE_RE.sub("", line))
     return "\n".join(outside_fences)
+
+
+def _has_existing_or_symlink_chain(start_parent: Path, segments: list[str]) -> bool:
+    cur = start_parent
+    for seg in segments:
+        cur = cur / seg
+        try:
+            if cur.is_symlink():
+                return True
+        except OSError:
+            return False
+    try:
+        return cur.exists()
+    except OSError:
+        return False
+
+
+def _validate_workspace_rule_includes(
+    rule_path: Path, text: str, base_dir: Path, rel_label: str
+) -> list[str]:
+    errors: list[str] = []
+    base_root = Path(base_dir)
+    stripped = strip_code_blocks_and_inline(text)
+    for match in RULE_INCLUDE_RE.finditer(stripped):
+        label = match.group(1)
+        raw_target = match.group(2)
+        if "\x00" in raw_target or "%00" in raw_target.lower():
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target!r})' in {rel_label} contains prohibited NUL byte"
+            )
+            continue
+
+        target_clean = raw_target.strip()
+        if not target_clean:
+            errors.append(f"Workspace rule include '@[{label}]()' in {rel_label} has an empty target path")
+            continue
+
+        low_target = target_clean.lower()
+        if low_target.startswith(("file:", "http:", "https:")):
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target})' in {rel_label} must use a relative workspace path, not URI '{target_clean}'"
+            )
+            continue
+
+        target_path_str = target_clean.split("#", 1)[0].strip()
+        if not target_path_str:
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target})' in {rel_label} has an empty file target"
+            )
+            continue
+
+        if target_path_str.startswith("~"):
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target})' in {rel_label} cannot use home-relative '~' path"
+            )
+            continue
+
+        if (
+            target_path_str.startswith(("\\\\", "//", "/", "\\"))
+            or re.match(r"^[A-Za-z]:", target_path_str)
+            or os.path.isabs(target_path_str)
+        ):
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target})' in {rel_label} must be a relative workspace path "
+                "(absolute, Windows drive, and UNC paths are forbidden)"
+            )
+            continue
+
+        norm_rel = target_path_str.replace("\\", "/")
+        raw_segments = [seg for seg in norm_rel.split("/") if seg != ""]
+        if not raw_segments or ".." in raw_segments:
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target})' in {rel_label} escapes workspace boundary via '..' traversal"
+            )
+            continue
+
+        segments = [seg for seg in raw_segments if seg != "."]
+        if not segments:
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target})' in {rel_label} does not reference a valid workspace file"
+            )
+            continue
+
+        cand_from_rule = rule_path.parent.joinpath(*segments)
+        cand_from_base = base_root.joinpath(*segments)
+        if rule_path.parent != base_root and _has_existing_or_symlink_chain(rule_path.parent, segments):
+            candidate_path = cand_from_rule
+        else:
+            candidate_path = cand_from_base
+
+        try:
+            resolved_base = base_root.resolve(strict=False)
+            resolved_target = candidate_path.resolve(strict=False)
+            resolved_target.relative_to(resolved_base)
+        except (OSError, RuntimeError, ValueError):
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target})' in {rel_label} resolves outside workspace boundary"
+            )
+            continue
+
+        if not candidate_path.is_file():
+            errors.append(
+                f"Workspace rule include '@[{label}]({raw_target})' in {rel_label} references missing file '{target_path_str}'"
+            )
+
+    return errors
 
 
 def parse_frontmatter(content):
@@ -372,6 +491,8 @@ def validate_rules_directory(base_dir):
 
         if not body.strip():
             errors.append(f"Empty rule body in {rel_rule}")
+
+        errors.extend(_validate_workspace_rule_includes(rule_path, content, Path(base_dir), rel_rule))
 
     return errors
 
@@ -826,6 +947,47 @@ def validate_agents_md(base_dir: Path | str, strict: bool = False) -> list[str]:
                     if not isinstance(body, str) or not body.strip():
                         errors.append("Empty body in AGENTS.md")
 
+    errors.extend(_validate_workspace_rule_includes(agents_md_path, text, Path(base_dir), "AGENTS.md"))
+    return errors
+
+
+def validate_gemini_md(base_dir: Path | str) -> list[str]:
+    base_root = Path(base_dir)
+    gemini_md_path = base_root / "GEMINI.md"
+    try:
+        exists_or_link = gemini_md_path.exists() or gemini_md_path.is_symlink()
+    except OSError:
+        exists_or_link = False
+    if not exists_or_link:
+        return []
+
+    errors: list[str] = []
+    try:
+        resolved_base = base_root.resolve(strict=False)
+        resolved_gemini = gemini_md_path.resolve(strict=False)
+        resolved_gemini.relative_to(resolved_base)
+    except (OSError, RuntimeError, ValueError):
+        return ["GEMINI.md resolves outside workspace boundary"]
+
+    if not gemini_md_path.is_file():
+        return ["GEMINI.md is not a readable regular file inside workspace boundary"]
+
+    try:
+        raw = gemini_md_path.read_bytes()
+    except Exception as e:
+        return [f"Failed to read GEMINI.md: {e}"]
+
+    if raw.startswith(b"\xef\xbb\xbf"):
+        errors.append("UTF-8 BOM detected in GEMINI.md (must be UTF-8 without BOM)")
+        raw = raw[3:]
+
+    try:
+        text = raw.decode("utf-8")
+    except Exception as e:
+        errors.append(f"Invalid UTF-8 encoding in GEMINI.md: {e}")
+        return errors
+
+    errors.extend(_validate_workspace_rule_includes(gemini_md_path, text, base_root, "GEMINI.md"))
     return errors
 
 
@@ -972,6 +1134,7 @@ def validate_harness(strict=False, base_dir=None):
                 errors.append(f"Missing required harness script: {rel_script.replace(os.sep, '/')}")
 
     errors.extend(validate_agents_md(base_path, strict=strict))
+    errors.extend(validate_gemini_md(base_path))
     errors.extend(validate_rules_directory(base_dir))
     errors.extend(validate_hooks_config(base_dir))
     errors.extend(validate_skills_directory(base_dir, strict=strict))

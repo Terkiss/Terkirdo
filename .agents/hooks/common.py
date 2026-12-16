@@ -7,12 +7,14 @@ import os
 import re
 import shutil
 import subprocess
+import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 shutil.rmtree(Path(__file__).resolve().parent / "__pycache__", ignore_errors=True)
 
 VALID_PRE_TOOL_DECISIONS = frozenset({"allow", "deny", "ask", "force_ask"})
+BRAIN_APP_VARIANTS = ("antigravity-cli", "antigravity", "antigravity-ide")
 
 SECRET_PATTERNS = [
     (
@@ -162,6 +164,207 @@ def _is_jj_root(cand: Path) -> bool:
         return False
 
 
+def _has_direct_vcs_marker(cand: Path) -> bool:
+    try:
+        if (Path(cand) / ".git").exists() or _is_jj_root(cand):
+            return True
+    except OSError:
+        pass
+    try:
+        resolved = Path(cand).resolve(strict=False)
+        if (resolved / ".git").exists() or _is_jj_root(resolved):
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def _match_brain_scratch_ancestor(start_path: Path) -> Optional[Path]:
+    variants_low = {v.lower() for v in BRAIN_APP_VARIANTS}
+    for cand in (start_path, *start_path.parents):
+        if cand.name.lower() != "scratch":
+            if _has_direct_vcs_marker(cand):
+                return None
+            continue
+        conv_dir = cand.parent
+        brain_dir = conv_dir.parent
+        variant_dir = brain_dir.parent
+        gemini_dir = variant_dir.parent
+        if (
+            bool(conv_dir.name)
+            and conv_dir.name not in {".", ".."}
+            and brain_dir.name.lower() == "brain"
+            and variant_dir.name.lower() in variants_low
+            and gemini_dir.name.lower() == ".gemini"
+        ):
+            if not _has_direct_vcs_marker(cand):
+                return cand
+            return None
+    return None
+
+
+def _path_is_same_or_descendant(child: Path, root_cand: Path) -> bool:
+    c_norm = normalize_path(os.path.abspath(str(child))).rstrip("/")
+    r_norm = normalize_path(os.path.abspath(str(root_cand))).rstrip("/")
+    if os.name == "nt":
+        c_norm = c_norm.lower()
+        r_norm = r_norm.lower()
+    return bool(r_norm) and (c_norm == r_norm or c_norm.startswith(r_norm + "/"))
+
+
+def _payload_has_non_empty_workspace(payload: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    ws_raw = payload.get("workspacePaths")
+    if not isinstance(ws_raw, list):
+        return False
+    for entry in ws_raw:
+        if isinstance(entry, str) and entry.strip():
+            return True
+        if isinstance(entry, dict) and str(entry.get("path") or entry.get("uri") or "").strip():
+            return True
+    return False
+
+
+def _decode_workspace_entry_to_path_str(entry: Any) -> str:
+    raw = ""
+    if isinstance(entry, str):
+        raw = entry.strip()
+    elif isinstance(entry, dict):
+        val = entry.get("path") or entry.get("uri") or ""
+        if isinstance(val, str):
+            raw = val.strip()
+    if not raw or "\x00" in raw or "%00" in raw.lower():
+        return ""
+    if not raw.lower().startswith(("file://", "file:/")):
+        return raw
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+        netloc = urllib.parse.unquote(parsed.netloc)
+        upath = urllib.parse.unquote(parsed.path)
+    except Exception:
+        return ""
+    if "\x00" in netloc or "\x00" in upath:
+        return ""
+    netloc_low = netloc.lower().rstrip(".")
+    if netloc_low in ("", "localhost"):
+        m_drv = re.match(r"^/+([A-Za-z])[:|]([/\\].*)?$", upath)
+        if m_drv:
+            return f"{m_drv.group(1)}:{m_drv.group(2) or '/'}"
+        return upath
+    if len(netloc) == 2 and netloc[0].isalpha() and netloc[1] in (":", "|") and os.name == "nt":
+        return f"{netloc[0]}:{upath or '/'}"
+    return f"//{netloc}{upath}" if upath else ""
+
+
+def _extract_first_existing_workspace_dir(payload: Dict[str, Any]) -> Optional[Path]:
+    ws_raw = payload.get("workspacePaths")
+    if not isinstance(ws_raw, list):
+        return None
+    for entry in ws_raw:
+        wp_str = _decode_workspace_entry_to_path_str(entry)
+        if not wp_str:
+            continue
+        wp_path = Path(wp_str)
+        if not wp_path.is_absolute():
+            wp_path = Path(os.path.abspath(str(wp_path)))
+        if wp_path.is_dir():
+            return wp_path
+    return None
+
+
+def _has_vcs_between_child_and_root(child: Path, anc_root: Path) -> bool:
+    for cand in (child, *child.parents):
+        if _path_is_same_or_descendant(anc_root, cand) and not _path_is_same_or_descendant(cand, anc_root):
+            break
+        if _has_direct_vcs_marker(cand):
+            return True
+        c_norm = normalize_path(os.path.abspath(str(cand))).rstrip("/")
+        r_norm = normalize_path(os.path.abspath(str(anc_root))).rstrip("/")
+        if (c_norm.lower() == r_norm.lower()) if os.name == "nt" else (c_norm == r_norm):
+            break
+    return False
+
+
+def _match_artifact_scratch_ancestor(
+    base_lex: Path, base_res: Path, payload: Optional[Dict[str, Any]]
+) -> Optional[Path]:
+    if not isinstance(payload, dict):
+        return None
+    art_val = payload.get("artifactDirectoryPath")
+    if not isinstance(art_val, str) or not art_val.strip():
+        return None
+    art_scratch_lex = Path(os.path.abspath(art_val.strip())) / "scratch"
+    try:
+        art_scratch_res = art_scratch_lex.resolve(strict=False)
+    except OSError:
+        art_scratch_res = art_scratch_lex
+    if _has_direct_vcs_marker(art_scratch_lex):
+        return None
+    if _path_is_same_or_descendant(base_lex, art_scratch_lex) and not _has_vcs_between_child_and_root(
+        base_lex, art_scratch_lex
+    ):
+        return art_scratch_lex
+    if _path_is_same_or_descendant(base_res, art_scratch_res) and not _has_vcs_between_child_and_root(
+        base_res, art_scratch_res
+    ):
+        return art_scratch_res
+    return None
+
+
+def _is_non_vcs_scratch_location(
+    path: Path, payload: Optional[Dict[str, Any]] = None
+) -> bool:
+    base_lex = Path(path)
+    if not base_lex.is_absolute():
+        base_lex = Path(os.path.abspath(str(base_lex)))
+    try:
+        base_res = base_lex.resolve(strict=False)
+    except OSError:
+        base_res = base_lex
+    if _match_brain_scratch_ancestor(base_lex) is not None:
+        return True
+    if _match_brain_scratch_ancestor(base_res) is not None:
+        return True
+    if _match_artifact_scratch_ancestor(base_lex, base_res, payload) is not None:
+        return True
+    return False
+
+
+def _find_isolated_brain_scratch_root(
+    path: Path, payload: Optional[Dict[str, Any]] = None
+) -> Optional[Path]:
+    if isinstance(payload, dict) and _payload_has_non_empty_workspace(payload):
+        return None
+
+    base_lex = Path(path)
+    if not base_lex.is_absolute():
+        base_lex = Path(os.path.abspath(str(base_lex)))
+    try:
+        base_res = base_lex.resolve(strict=False)
+    except OSError:
+        base_res = base_lex
+
+    lex_hit = _match_brain_scratch_ancestor(base_lex)
+    if lex_hit is not None:
+        return lex_hit
+    res_hit = _match_brain_scratch_ancestor(base_res)
+    if res_hit is not None:
+        return res_hit
+
+    art_hit = _match_artifact_scratch_ancestor(base_lex, base_res, payload)
+    if art_hit is not None:
+        return art_hit
+
+    return None
+
+
+def _is_isolated_brain_scratch_dir(
+    path: Path, payload: Optional[Dict[str, Any]] = None
+) -> bool:
+    return _find_isolated_brain_scratch_root(path, payload=payload) is not None
+
+
 def _find_closest_jj_root_before_git(start_dir: Path) -> Optional[Path]:
     base = Path(start_dir)
     if not base.is_absolute():
@@ -180,6 +383,9 @@ def _find_closest_jj_root_before_git(start_dir: Path) -> Optional[Path]:
 
 def find_repo_root() -> Path:
     cwd = Path.cwd()
+    scratch_root = _find_isolated_brain_scratch_root(cwd)
+    if scratch_root is not None:
+        return unwrap_customization_dir(scratch_root)
     jj_root = _find_closest_jj_root_before_git(cwd)
     if jj_root is not None:
         return unwrap_customization_dir(jj_root)
@@ -199,32 +405,52 @@ def find_repo_root() -> Path:
     return cwd
 
 
+def _resolve_vcs_or_dir_root(dir_path: Path) -> Path:
+    jj_root = _find_closest_jj_root_before_git(dir_path)
+    if jj_root is not None:
+        return unwrap_customization_dir(jj_root)
+    try:
+        out = subprocess.check_output(
+            ["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
+            cwd=dir_path,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        ).strip()
+        if out:
+            return unwrap_customization_dir(Path(out))
+    except Exception:
+        pass
+    return unwrap_customization_dir(dir_path)
+
+
 def resolve_repo_root(payload: Dict[str, Any]) -> Path:
     if isinstance(payload, dict):
+        has_attached_ws = _payload_has_non_empty_workspace(payload)
         cwd_val = payload.get("cwd")
         if isinstance(cwd_val, str) and cwd_val.strip():
             cwd_path = Path(cwd_val.strip())
             if not cwd_path.is_absolute():
                 cwd_path = Path(os.path.abspath(str(cwd_path)))
+            scratch_root = _find_isolated_brain_scratch_root(cwd_path, payload=payload)
+            if scratch_root is not None:
+                return unwrap_customization_dir(scratch_root)
+            if has_attached_ws and _is_non_vcs_scratch_location(cwd_path, payload=payload):
+                ws_dir = _extract_first_existing_workspace_dir(payload)
+                if ws_dir is not None:
+                    return _resolve_vcs_or_dir_root(ws_dir)
             if cwd_path.is_dir():
-                jj_root = _find_closest_jj_root_before_git(cwd_path)
-                if jj_root is not None:
-                    return unwrap_customization_dir(jj_root)
-                try:
-                    out = subprocess.check_output(
-                        ["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
-                        cwd=cwd_path,
-                        stderr=subprocess.DEVNULL,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=15,
-                    ).strip()
-                    if out:
-                        return unwrap_customization_dir(Path(out))
-                except Exception:
-                    pass
-                return unwrap_customization_dir(cwd_path)
+                return _resolve_vcs_or_dir_root(cwd_path)
+        else:
+            scratch_cwd = _find_isolated_brain_scratch_root(Path.cwd(), payload=payload)
+            if scratch_cwd is not None:
+                return unwrap_customization_dir(scratch_cwd)
+            if has_attached_ws:
+                ws_dir = _extract_first_existing_workspace_dir(payload)
+                if ws_dir is not None:
+                    return _resolve_vcs_or_dir_root(ws_dir)
     return unwrap_customization_dir(find_repo_root())
 
 def check_secret_in_content(content: str) -> str:
