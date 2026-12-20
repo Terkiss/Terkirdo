@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import sys
 from pathlib import Path
 
@@ -126,12 +127,37 @@ AGY_CLI_V1532_GEMINI_MODELS = frozenset(AGY_CLI_V1531_GEMINI_MODELS)
 AGY_CLI_V1532_EXTERNAL_MODELS = frozenset(AGY_CLI_V1531_EXTERNAL_MODELS)
 AGY_CLI_V1532_CATALOG_MODELS = AGY_CLI_V1532_GEMINI_MODELS | AGY_CLI_V1532_EXTERNAL_MODELS
 
+# Antigravity CLI v1.6.0–v1.6.1 live 23-slug catalog (2026-12-20; +4 Gemini Helium, -1 retired gemini-pro-orchestrator-argon)
+GEMINI_CLI_HELIUM_MODELS = frozenset(
+    {
+        "gemini-helium-low",
+        "gemini-helium-medium",
+        "gemini-helium-high",
+        "gemini-helium-xhigh",
+    }
+)
+AGY_CLI_V160_HELIUM_MODELS = GEMINI_CLI_HELIUM_MODELS
+AGY_CLI_V160_RETIRED_STANDALONE_SLUGS = frozenset(
+    AGY_CLI_V1532_RETIRED_STANDALONE_SLUGS | {"gemini-pro-orchestrator-argon"}
+)
+AGY_CLI_V160_GEMINI_MODELS = frozenset(
+    (AGY_CLI_V1532_GEMINI_MODELS - {"gemini-pro-orchestrator-argon"}) | GEMINI_CLI_HELIUM_MODELS
+)
+AGY_CLI_V160_EXTERNAL_MODELS = frozenset(AGY_CLI_V1532_EXTERNAL_MODELS)
+AGY_CLI_V160_CATALOG_MODELS = AGY_CLI_V160_GEMINI_MODELS | AGY_CLI_V160_EXTERNAL_MODELS
+
+AGY_CLI_V161_HELIUM_MODELS = AGY_CLI_V160_HELIUM_MODELS
+AGY_CLI_V161_RETIRED_STANDALONE_SLUGS = AGY_CLI_V160_RETIRED_STANDALONE_SLUGS
+AGY_CLI_V161_GEMINI_MODELS = AGY_CLI_V160_GEMINI_MODELS
+AGY_CLI_V161_EXTERNAL_MODELS = AGY_CLI_V160_EXTERNAL_MODELS
+AGY_CLI_V161_CATALOG_MODELS = AGY_CLI_V160_CATALOG_MODELS
+
 AGENTS_MD_TEMPLATE_BUDGET_BYTES = 20000
 
 FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}
 
 GROUPED_HOOK_EVENTS = {"PreToolUse", "PostToolUse"}
-FLAT_HOOK_EVENTS = {"Stop", "SessionStart", "PreInvocation", "PostInvocation"}
+FLAT_HOOK_EVENTS = {"Stop", "SessionStart", "PreInvocation", "PostInvocation", "UserPromptSubmit"}
 
 WRITE_TOOLS = {"write_file", "edit_file", "notebook_edit"}
 REQUIRED_AGENT_TOOLS = {"view_file"}
@@ -428,15 +454,27 @@ def parse_frontmatter(content):
 
 
 def validate_rules_directory(base_dir):
-    rules_dir = Path(base_dir) / ".agents" / "rules"
+    base_root = Path(base_dir)
+    resolved_base = base_root.resolve(strict=False)
+    rules_dir = base_root / ".agents" / "rules"
     errors = []
+
+    containment_errs = _check_workspace_containment_no_escape(
+        rules_dir, resolved_base, ".agents/rules", reject_any_reparse=True
+    )
+    if containment_errs:
+        return containment_errs
 
     if not rules_dir.is_dir():
         errors.append(f"Directory not found: {rules_dir}")
         return errors
 
     rule_files = sorted(
-        [p for p in rules_dir.glob("*.md") if p.name.lower() != "readme.md"],
+        [
+            p
+            for p in rules_dir.iterdir()
+            if p.name.lower().endswith(".md") and p.name.lower() != "readme.md"
+        ],
         key=lambda p: p.name,
     )
     if not rule_files:
@@ -445,6 +483,15 @@ def validate_rules_directory(base_dir):
 
     for rule_path in rule_files:
         rel_rule = f".agents/rules/{rule_path.name}"
+        rule_contain_errs = _check_workspace_containment_no_escape(
+            rule_path, resolved_base, rel_rule, reject_any_reparse=True
+        )
+        if rule_contain_errs:
+            errors.extend(rule_contain_errs)
+            continue
+        if not rule_path.is_file():
+            errors.append(f"Rule path is not a regular file: {rel_rule}")
+            continue
         try:
             raw_bytes = rule_path.read_bytes()
         except Exception as e:
@@ -499,9 +546,81 @@ def validate_rules_directory(base_dir):
 
 _HOOK_PYTHON_EXES = {"python", "python3", "py", "python.exe", "python3.exe", "py.exe"}
 _HOOK_PYTHON_VERSIONED_RE = re.compile(r"^python3\.\d+(?:\.exe)?$", re.IGNORECASE)
-_HOOK_SHELL_EXES = {"sh", "bash", "zsh", "pwsh", "pwsh.exe", "powershell", "powershell.exe"}
-_HOOK_DIRECT_SCRIPT_EXTS = (".py", ".pyc", ".pyo", ".pyw", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd")
+_HOOK_SHELL_EXES = {"sh", "bash", "zsh", "pwsh", "pwsh.exe", "powershell", "powershell.exe", "cmd", "cmd.exe"}
+_HOOK_NODE_EXES = {"node", "nodejs", "node.exe"}
+_HOOK_DIRECT_SCRIPT_EXTS = (".py", ".pyc", ".pyo", ".pyw", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".js", ".mjs", ".cjs")
 _WINDOWS_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+
+
+def _is_symlink_or_junction(p: Path) -> bool:
+    try:
+        if p.is_symlink():
+            return True
+    except OSError:
+        return True
+    if hasattr(os.path, "isjunction"):
+        try:
+            if os.path.isjunction(p):
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def _check_workspace_containment_no_escape(
+    path: Path,
+    resolved_base: Path,
+    label: str = "",
+    *,
+    reject_any_reparse: bool = False,
+) -> list[str]:
+    eff_label = label or path.as_posix()
+    walk_root: Path | None = None
+    rel_parts: tuple[str, ...] = ()
+
+    try:
+        rel_parts = path.relative_to(resolved_base).parts
+        walk_root = resolved_base
+    except ValueError:
+        anc_chain = [path, *path.parents]
+        for anc in reversed(anc_chain):
+            try:
+                if anc.resolve(strict=False) == resolved_base:
+                    walk_root = anc
+                    rel_parts = path.relative_to(anc).parts
+                    break
+            except (OSError, RuntimeError, ValueError):
+                continue
+
+    if walk_root is None:
+        return [f"{eff_label} resolves outside workspace boundary"]
+
+    cur = walk_root
+    for seg in rel_parts:
+        cur = cur / seg
+        if _is_symlink_or_junction(cur):
+            try:
+                cur_res = cur.resolve(strict=False)
+                cur_res.relative_to(resolved_base)
+            except (OSError, RuntimeError, ValueError):
+                return [
+                    f"{eff_label} traverses escaping symlink or NTFS junction '{seg}' outside workspace boundary"
+                ]
+            if reject_any_reparse or Path(os.path.abspath(str(cur_res))) == Path(os.path.abspath(str(cur))):
+                return [
+                    f"{eff_label} must not traverse symlink or NTFS junction '{seg}'"
+                ]
+        try:
+            cur.resolve(strict=False).relative_to(resolved_base)
+        except (OSError, RuntimeError, ValueError):
+            return [f"{eff_label} resolves outside workspace boundary"]
+
+    try:
+        path.resolve(strict=False).relative_to(resolved_base)
+    except (OSError, RuntimeError, ValueError):
+        return [f"{eff_label} resolves outside workspace boundary"]
+
+    return []
 
 
 def _strip_outer_quotes(token: str) -> str:
@@ -510,7 +629,7 @@ def _strip_outer_quotes(token: str) -> str:
     return token
 
 
-def _validate_hook_handler(handler, ctx_label, agents_root, errors):
+def _validate_hook_handler(handler, ctx_label, agents_root, errors, require_local_script: bool = False):
     if not isinstance(handler, dict):
         errors.append(f"Hook handler in {ctx_label} must be a JSON object")
         return
@@ -578,7 +697,11 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors):
                 i += 1
                 continue
             tok_low = tok.lower()
-            if tok_low in ("-c", "-command", "-encodedcommand", "-e", "-enc"):
+            if (
+                tok_low in ("-c", "-command", "-encodedcommand", "-e", "-enc", "/c", "/k")
+                or tok_low.startswith(("/c", "/k"))
+                or (tok_low.startswith("-") and not tok_low.startswith("--") and "c" in tok_low[1:] and exe_base in {"sh", "bash", "zsh"})
+            ):
                 script_arg = None
                 break
             if tok_low in ("-file", "-f"):
@@ -586,6 +709,25 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors):
                     script_arg = tokens[i + 1]
                 break
             if tok_low in ("-executionpolicy", "-ep", "-o", "-workingdirectory"):
+                i += 2 if i + 1 < len(tokens) else 1
+                continue
+            if tok.startswith("-") or (exe_base in {"cmd", "cmd.exe"} and tok.startswith("/")):
+                i += 1
+                continue
+            script_arg = tok
+            break
+    elif exe_base in _HOOK_NODE_EXES:
+        i = 1
+        while i < len(tokens):
+            tok = tokens[i]
+            if not tok:
+                i += 1
+                continue
+            tok_low = tok.lower()
+            if tok_low in ("-e", "--eval", "-p", "--print", "-i", "--interactive") or tok_low.startswith(("--eval=", "--print=")):
+                script_arg = None
+                break
+            if tok_low in ("-r", "--require", "--import", "--loader"):
                 i += 2 if i + 1 < len(tokens) else 1
                 continue
             if tok.startswith("-"):
@@ -604,6 +746,11 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors):
         script_arg = first_tok
 
     if script_arg is None:
+        if require_local_script:
+            errors.append(
+                f"Hook command '{cmd}' in {ctx_label} must resolve to an existing workspace-contained "
+                "local hook script under .agents/hooks/ (inline shell/interpreter commands and external binaries are forbidden)"
+            )
         return
 
     # Rule 1 (Relative-Only): reject absolute, root (/ or \), Windows drive, UNC, or file:// paths.
@@ -628,6 +775,9 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors):
         )
         return
 
+    if require_local_script and len(segments) >= 2 and segments[0] == ".agents" and segments[1].lower() == "hooks":
+        segments = segments[1:]
+
     agents_root_path = Path(agents_root)
     candidate_path = agents_root_path.joinpath(*segments)
     try:
@@ -639,6 +789,21 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors):
             f"Hook command script '{script_arg}' in {ctx_label} resolves outside .agents/ boundary"
         )
         return
+
+    seg_contain_errs = _check_workspace_containment_no_escape(
+        candidate_path,
+        resolved_agents_root,
+        f"Hook command script '{script_arg}' in {ctx_label}",
+        reject_any_reparse=require_local_script,
+    )
+    if seg_contain_errs:
+        errors.extend(seg_contain_errs)
+        return
+
+    if require_local_script and segments[0].lower() != "hooks":
+        errors.append(
+            f"Hook command script '{script_arg}' in {ctx_label} must reside under .agents/hooks/"
+        )
 
     # Rule 3 (CLI v1.5.28+ Bundle Hygiene): flag dot-prefixed and __pycache__ segments WITHOUT early return
     # so Rule 4 still appends "does not exist relative to .agents/" when the target file is missing.
@@ -658,9 +823,17 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors):
 
 
 def validate_hooks_config(base_dir):
-    agents_root = Path(base_dir) / ".agents"
+    base_root = Path(base_dir)
+    resolved_base = base_root.resolve(strict=False)
+    agents_root = base_root / ".agents"
     hooks_json_path = agents_root / "hooks.json"
     errors = []
+
+    contain_errs = _check_workspace_containment_no_escape(
+        hooks_json_path, resolved_base, ".agents/hooks.json", reject_any_reparse=True
+    )
+    if contain_errs:
+        return contain_errs
 
     if not hooks_json_path.is_file():
         errors.append("Missing hooks configuration file: .agents/hooks.json")
@@ -759,15 +932,38 @@ def validate_hooks_config(base_dir):
                 if not isinstance(val, list) or not val:
                     errors.append(f"Flat hook event '{policy_name}.{key}' must be a non-empty list of handlers")
                     continue
+                is_user_prompt_submit = key == "UserPromptSubmit"
                 for idx, handler in enumerate(val):
                     ctx = f"{policy_name}.{key}[{idx}]"
                     if isinstance(handler, dict) and "hooks" in handler:
-                        errors.append(
-                            f"Flat hook event '{ctx}' must NOT wrap handlers inside a nested 'hooks' key "
-                            "(Antigravity CLI v1.5.7 requires flat handler objects for Stop/SessionStart/PreInvocation/PostInvocation)"
-                        )
+                        if not is_user_prompt_submit:
+                            errors.append(
+                                f"Flat hook event '{ctx}' must NOT wrap handlers inside a nested 'hooks' key "
+                                "(Antigravity CLI v1.5.7 requires flat handler objects for Stop/SessionStart/PreInvocation/PostInvocation)"
+                            )
+                            continue
+                        if "matcher" in handler and handler["matcher"] is not None and not isinstance(handler["matcher"], str):
+                            errors.append(f"{ctx}.matcher must be a string when specified on UserPromptSubmit")
+                        nested_ups = handler.get("hooks")
+                        if not isinstance(nested_ups, list) or not nested_ups:
+                            errors.append(f"{ctx} missing non-empty 'hooks' handler list")
+                            continue
+                        for h_idx, sub_h in enumerate(nested_ups):
+                            _validate_hook_handler(
+                                sub_h,
+                                f"{ctx}.hooks[{h_idx}]",
+                                agents_root,
+                                errors,
+                                require_local_script=True,
+                            )
                         continue
-                    _validate_hook_handler(handler, ctx, agents_root, errors)
+                    _validate_hook_handler(
+                        handler,
+                        ctx,
+                        agents_root,
+                        errors,
+                        require_local_script=is_user_prompt_submit,
+                    )
             else:
                 errors.append(f"Unsupported hook event or field '{key}' in '{policy_name}' (.agents/hooks.json)")
 
@@ -869,15 +1065,31 @@ def validate_skills_directory(base_dir, strict=False):
 
 def validate_skills_json(base_dir: Path | str) -> list[str]:
     base_root = Path(base_dir)
-    skills_json_path = base_root / ".agents" / "skills.json"
+    resolved_base = base_root.resolve(strict=False)
+    agents_dir = base_root / ".agents"
+    skills_json_path = agents_dir / "skills.json"
+
+    if _is_symlink_or_junction(agents_dir):
+        contain_agents = _check_workspace_containment_no_escape(
+            agents_dir, resolved_base, ".agents", reject_any_reparse=True
+        )
+        if contain_agents:
+            return contain_agents
+
     try:
-        exists_or_link = skills_json_path.exists() or skills_json_path.is_symlink()
+        exists_or_link = os.path.lexists(skills_json_path) or _is_symlink_or_junction(skills_json_path)
     except OSError:
         exists_or_link = False
     if not exists_or_link:
         return []
 
-    if skills_json_path.is_symlink() or not skills_json_path.is_file():
+    contain_errs = _check_workspace_containment_no_escape(
+        skills_json_path, resolved_base, ".agents/skills.json", reject_any_reparse=True
+    )
+    if contain_errs:
+        return contain_errs
+
+    if _is_symlink_or_junction(skills_json_path) or not skills_json_path.is_file():
         return [".agents/skills.json must be a regular file inside workspace boundary"]
 
     errors: list[str] = []
@@ -930,14 +1142,16 @@ def validate_skills_json(base_dir: Path | str) -> list[str]:
             )
             continue
         cand_dir = base_root.joinpath(*segments)
-        try:
-            cand_dir.resolve(strict=False).relative_to(resolved_base)
-        except (OSError, RuntimeError, ValueError):
-            errors.append(
-                f".agents/skills.json entries[{idx}].path '{raw_p}' resolves outside workspace boundary"
-            )
+        entry_contain_errs = _check_workspace_containment_no_escape(
+            cand_dir,
+            resolved_base,
+            f".agents/skills.json entries[{idx}].path '{raw_p}'",
+            reject_any_reparse=True,
+        )
+        if entry_contain_errs:
+            errors.extend(entry_contain_errs)
             continue
-        if cand_dir.is_symlink() or not cand_dir.is_dir():
+        if _is_symlink_or_junction(cand_dir) or not cand_dir.is_dir():
             errors.append(
                 f".agents/skills.json entries[{idx}].path '{raw_p}' does not exist as a directory"
             )
@@ -950,14 +1164,15 @@ def _validate_slash_codex_skill_md(base_dir: Path | str) -> list[str]:
     resolved_base = base_root.resolve(strict=False)
     rel_skill = "docs/harness/slash-skills/codex/SKILL.md"
     skill_md = base_root / "docs" / "harness" / "slash-skills" / "codex" / "SKILL.md"
-    if skill_md.is_symlink():
-        return [f"Symlinked slash-skill definition is forbidden: {rel_skill}"]
+    contain_errs = _check_workspace_containment_no_escape(
+        skill_md, resolved_base, rel_skill, reject_any_reparse=True
+    )
+    if contain_errs:
+        return contain_errs
+    if _is_symlink_or_junction(skill_md):
+        return [f"Symlinked or junctioned slash-skill definition is forbidden: {rel_skill}"]
     if not skill_md.is_file():
         return [f"Missing required slash-skill definition: {rel_skill}"]
-    try:
-        skill_md.resolve(strict=False).relative_to(resolved_base)
-    except (OSError, RuntimeError, ValueError):
-        return [f"Slash-skill definition resolves outside workspace boundary: {rel_skill}"]
 
     errors: list[str] = []
     try:
@@ -1013,9 +1228,24 @@ def _validate_slash_codex_skill_md(base_dir: Path | str) -> list[str]:
 
 
 def validate_agents_md(base_dir: Path | str, strict: bool = False) -> list[str]:
-    agents_md_path = Path(base_dir) / "AGENTS.md"
-    if not agents_md_path.is_file():
+    base_root = Path(base_dir)
+    resolved_base = base_root.resolve(strict=False)
+    agents_md_path = base_root / "AGENTS.md"
+    try:
+        exists_or_link = os.path.lexists(agents_md_path) or _is_symlink_or_junction(agents_md_path)
+    except OSError:
+        exists_or_link = False
+    if not exists_or_link:
         return []
+
+    contain_errs = _check_workspace_containment_no_escape(
+        agents_md_path, resolved_base, "AGENTS.md", reject_any_reparse=True
+    )
+    if contain_errs:
+        return contain_errs
+
+    if not agents_md_path.is_file():
+        return ["AGENTS.md is not a readable regular file inside workspace boundary"]
 
     errors: list[str] = []
     try:
@@ -1098,21 +1328,21 @@ def validate_agents_md(base_dir: Path | str, strict: bool = False) -> list[str]:
 
 def validate_gemini_md(base_dir: Path | str) -> list[str]:
     base_root = Path(base_dir)
+    resolved_base = base_root.resolve(strict=False)
     gemini_md_path = base_root / "GEMINI.md"
     try:
-        exists_or_link = gemini_md_path.exists() or gemini_md_path.is_symlink()
+        exists_or_link = os.path.lexists(gemini_md_path) or _is_symlink_or_junction(gemini_md_path)
     except OSError:
         exists_or_link = False
     if not exists_or_link:
         return []
 
     errors: list[str] = []
-    try:
-        resolved_base = base_root.resolve(strict=False)
-        resolved_gemini = gemini_md_path.resolve(strict=False)
-        resolved_gemini.relative_to(resolved_base)
-    except (OSError, RuntimeError, ValueError):
-        return ["GEMINI.md resolves outside workspace boundary"]
+    contain_errs = _check_workspace_containment_no_escape(
+        gemini_md_path, resolved_base, "GEMINI.md", reject_any_reparse=True
+    )
+    if contain_errs:
+        return contain_errs
 
     if not gemini_md_path.is_file():
         return ["GEMINI.md is not a readable regular file inside workspace boundary"]
@@ -1133,6 +1363,64 @@ def validate_gemini_md(base_dir: Path | str) -> list[str]:
         return errors
 
     errors.extend(_validate_workspace_rule_includes(gemini_md_path, text, base_root, "GEMINI.md"))
+    return errors
+
+
+def validate_optional_workspace_security_files(base_dir: Path | str) -> list[str]:
+    base_root = Path(base_dir)
+    resolved_base = base_root.resolve(strict=False)
+    errors: list[str] = []
+
+    optional_mcp_files = (
+        ("mcp_config.json", base_root / "mcp_config.json"),
+        ("mcp.json", base_root / "mcp.json"),
+        (".agents/mcp_config.json", base_root / ".agents" / "mcp_config.json"),
+        (".agents/mcp.json", base_root / ".agents" / "mcp.json"),
+    )
+    for rel_label, mcp_path in optional_mcp_files:
+        try:
+            present = os.path.lexists(mcp_path) or _is_symlink_or_junction(mcp_path)
+        except OSError:
+            present = False
+        if not present:
+            continue
+        c_errs = _check_workspace_containment_no_escape(
+            mcp_path, resolved_base, rel_label, reject_any_reparse=True
+        )
+        if c_errs:
+            errors.extend(c_errs)
+            continue
+        if _is_symlink_or_junction(mcp_path) or not mcp_path.is_file():
+            errors.append(f"{rel_label} must be a regular file inside workspace boundary")
+
+    optional_lock_files = (
+        ("cli-server.lock", base_root / "cli-server.lock"),
+        (".agents/cli-server.lock", base_root / ".agents" / "cli-server.lock"),
+    )
+    for rel_label, lock_path in optional_lock_files:
+        try:
+            present = os.path.lexists(lock_path) or _is_symlink_or_junction(lock_path)
+        except OSError:
+            present = False
+        if not present:
+            continue
+        c_errs = _check_workspace_containment_no_escape(
+            lock_path, resolved_base, rel_label, reject_any_reparse=True
+        )
+        if c_errs:
+            errors.extend(c_errs)
+            continue
+        if _is_symlink_or_junction(lock_path):
+            errors.append(f"{rel_label} must not be a symlink or NTFS junction")
+            continue
+        try:
+            st = os.lstat(lock_path)
+        except OSError as exc:
+            errors.append(f"Failed to stat {rel_label}: {exc}")
+            continue
+        if not stat.S_ISREG(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400):
+            errors.append(f"{rel_label} must be a regular non-reparse file inside workspace boundary")
+
     return errors
 
 
@@ -1289,6 +1577,7 @@ def validate_harness(strict=False, base_dir=None):
         errors.extend(_validate_slash_codex_skill_md(base_path))
 
     errors.extend(validate_skills_json(base_path))
+    errors.extend(validate_optional_workspace_security_files(base_path))
     errors.extend(validate_agents_md(base_path, strict=strict))
     errors.extend(validate_gemini_md(base_path))
     errors.extend(validate_rules_directory(base_dir))

@@ -1,3 +1,4 @@
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts" / "harness"))
 from sync_harness import sync_harness  # noqa: E402
 from validate_harness import (  # noqa: E402
     AGY_CLI_V1520_GEMINI_MODELS,
+    AGY_CLI_V161_GEMINI_MODELS,
     EXPECTED_AGENT_MODELS,
     EXPECTED_AGENTS,
     FORBIDDEN_SKILL_PATTERNS,
@@ -86,6 +88,23 @@ class TestCliV1512NeonAlignment(unittest.TestCase):
         if not agy_bin:
             self.skipTest("agy CLI not found on PATH")
 
+        ver_tuple = (0, 0, 0)
+        try:
+            ver_res = subprocess.run(
+                [agy_bin, "--version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
+            ver_m = re.search(r"(\d+)\.(\d+)\.(\d+)", f"{ver_res.stdout}\n{ver_res.stderr}")
+            if ver_m:
+                ver_tuple = tuple(int(g) for g in ver_m.groups())
+        except subprocess.TimeoutExpired:
+            self.skipTest("agy --version timed out")
+
         try:
             res = subprocess.run(
                 [agy_bin, "models"],
@@ -105,11 +124,12 @@ class TestCliV1512NeonAlignment(unittest.TestCase):
                 self.skipTest(f"agy models unavailable offline: {res.stderr.strip()}")
             self.fail(f"agy models exited with code {res.returncode}:\n{res.stdout}\n{res.stderr}")
 
-        for slug in sorted(AGY_CLI_V1520_GEMINI_MODELS):
+        expected_gemini_slugs = AGY_CLI_V161_GEMINI_MODELS if ver_tuple >= (1, 6, 0) else AGY_CLI_V1520_GEMINI_MODELS
+        for slug in sorted(expected_gemini_slugs):
             self.assertIn(
                 slug,
                 res.stdout,
-                f"Expected active Antigravity CLI Gemini 4 slug '{slug}' missing from `agy models` output",
+                f"Expected active Antigravity CLI Gemini slug '{slug}' missing from `agy models` output",
             )
 
     def test_raw_neon_model_rejected_in_personas_and_skills(self):

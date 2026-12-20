@@ -60,6 +60,8 @@ from validate_harness import (  # noqa: E402
     AGY_CLI_V1532_EXTERNAL_MODELS,
     AGY_CLI_V1532_GEMINI_MODELS,
     AGY_CLI_V1532_RETIRED_STANDALONE_SLUGS,
+    AGY_CLI_V161_CATALOG_MODELS,
+    AGY_CLI_V161_RETIRED_STANDALONE_SLUGS,
     BUILTIN_SUBAGENT_TYPES,
     EXPECTED_AGENTS,
     FORBIDDEN_AGENT_TOOLS,
@@ -345,11 +347,16 @@ class TestCliV1532SdkAlignment(unittest.TestCase):
                     for line in models_res.stdout.splitlines()
                     if "\t" in line and line.split("\t", 1)[0].strip()
                 }
-                for slug in sorted(AGY_CLI_V1532_CATALOG_MODELS):
-                    self.assertIn(slug, models_res.stdout, f"Missing live v1.5.32 slug '{slug}' in `agy models`")
+                exp_cat, exp_ret = (
+                    (AGY_CLI_V161_CATALOG_MODELS, AGY_CLI_V161_RETIRED_STANDALONE_SLUGS)
+                    if ver_tuple >= (1, 6, 0)
+                    else (AGY_CLI_V1532_CATALOG_MODELS, AGY_CLI_V1532_RETIRED_STANDALONE_SLUGS)
+                )
+                for slug in sorted(exp_cat):
+                    self.assertIn(slug, models_res.stdout, f"Missing live catalog slug '{slug}' in `agy models`")
                 if parsed_slugs:
-                    self.assertEqual(parsed_slugs, set(AGY_CLI_V1532_CATALOG_MODELS))
-                    self.assertTrue(parsed_slugs.isdisjoint(AGY_CLI_V1532_RETIRED_STANDALONE_SLUGS))
+                    self.assertEqual(parsed_slugs, set(exp_cat))
+                    self.assertTrue(parsed_slugs.isdisjoint(exp_ret))
 
     def test_02_windows_com_launcher_posix_escape_verbs_and_tokenized_deny_force_ask(self):
         # Verify 0 direct respond_json calls in pre_tool_use_policy.py (AST invariant)

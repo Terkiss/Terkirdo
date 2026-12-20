@@ -1847,9 +1847,9 @@ class TestHeliumCodexWorker(unittest.TestCase):
             )
             .countTestCases()
         )
-        self.assertEqual(discovered_total, 148)
+        self.assertGreaterEqual(discovered_total, 148)
         readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("Harness_Tests-148_Passed", readme_text)
+        self.assertIn(f"Harness_Tests-{discovered_total}_Passed", readme_text)
 
         self.assertFalse((REPO_ROOT / ".agents" / "hooks" / "__pycache__").exists())
 

@@ -97,8 +97,9 @@ CUSTOM_ASSET_SKIP_DIRS = {
     "site-packages",
     "skillopt-engine",
 }
-AGENTS_ROOT_PRESERVED_FILES = {"hooks.json", ".gitignore", ".gitkeep"}
+AGENTS_ROOT_PRESERVED_FILES = {"hooks.json", "skills.json", ".gitignore", ".gitkeep"}
 CORE_AGENTS_SUBDIRS = {"hooks", "skills", "rules", "schemas", "state"}
+_WINDOWS_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
 
 CLOSED_PROJECT_CUSTOM_RE = re.compile(
     r"<!--\s*PROJECT-CUSTOM:START\s*-->.*?<!--\s*PROJECT-CUSTOM:END\s*-->",
@@ -698,6 +699,165 @@ def sync_hooks_json(source_root: Path, target_root: Path, previous_manifest: dic
     return managed_hook_keys
 
 
+def _is_symlink_or_junction(p: Path) -> bool:
+    try:
+        if p.is_symlink():
+            return True
+    except OSError:
+        return True
+    if hasattr(os.path, "isjunction"):
+        try:
+            if os.path.isjunction(p):
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def _assert_skills_json_containment(target_root: Path) -> Path:
+    resolved_target = target_root.resolve()
+    agents_dir = target_root / ".agents"
+    dst_skills_path = agents_dir / "skills.json"
+
+    for label, cand in ((".agents", agents_dir), (".agents/skills.json", dst_skills_path)):
+        if _is_symlink_or_junction(cand):
+            raise ValueError(
+                f"Containment violation: '{label}' under {target_root} must not be a symlink or NTFS junction"
+            )
+        try:
+            cand.resolve(strict=False).relative_to(resolved_target)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ValueError(
+                f"Containment violation: '{label}' resolves outside target root {resolved_target}"
+            ) from exc
+
+    return resolved_target
+
+
+def _validate_downstream_skills_entry(
+    entry: object,
+    target_root: Path,
+    resolved_target: Path,
+) -> tuple[dict, str, str] | None:
+    if not isinstance(entry, dict):
+        return None
+    raw_p = entry.get("path")
+    if not isinstance(raw_p, str) or not raw_p.strip() or "\x00" in raw_p:
+        return None
+
+    clean_p = raw_p.strip()
+    if (
+        clean_p.lower().startswith("file:")
+        or clean_p.startswith(("~", "/", "\\", "\\\\", "//"))
+        or bool(_WINDOWS_DRIVE_PREFIX_RE.match(clean_p))
+        or os.path.isabs(clean_p)
+    ):
+        return None
+
+    segments = [seg for seg in clean_p.replace("\\", "/").split("/") if seg != ""]
+    if not segments or ".." in segments or "." in segments or any(":" in seg for seg in segments):
+        return None
+
+    cur = target_root
+    for seg in segments:
+        cur = cur / seg
+        if _is_symlink_or_junction(cur):
+            return None
+        try:
+            cur.resolve(strict=False).relative_to(resolved_target)
+        except (OSError, RuntimeError, ValueError):
+            return None
+
+    if not cur.is_dir():
+        return None
+
+    canonical_rel = "/".join(segments)
+    cleaned_entry = dict(entry)
+    cleaned_entry["path"] = canonical_rel
+    return cleaned_entry, canonical_rel, canonical_rel.lower()
+
+
+def sync_skills_json(source_root: Path, target_root: Path, previous_manifest: dict, stats: dict) -> list[str]:
+    del previous_manifest
+    resolved_target = _assert_skills_json_containment(target_root)
+
+    src_skills_path = source_root / ".agents" / "skills.json"
+    if not src_skills_path.is_file():
+        return []
+
+    source_raw = src_skills_path.read_bytes()
+    source_data = json.loads(source_raw.decode("utf-8-sig"))
+    if not isinstance(source_data, dict) or not isinstance(source_data.get("entries"), list):
+        return []
+
+    dst_skills_path = target_root / ".agents" / "skills.json"
+    dst_skills_path.parent.mkdir(parents=True, exist_ok=True)
+    _assert_skills_json_containment(target_root)
+
+    seen_keys: set[str] = set()
+    merged_entries: list[dict] = []
+    managed_entry_paths: list[str] = []
+    for m_entry in source_data["entries"]:
+        if isinstance(m_entry, dict) and isinstance(m_entry.get("path"), str):
+            m_clean = m_entry["path"].strip().replace("\\", "/").strip("/")
+            m_key = m_clean.lower()
+            if m_key and m_key not in seen_keys:
+                seen_keys.add(m_key)
+                merged_entries.append(m_entry)
+                managed_entry_paths.append(m_clean)
+
+    existing_raw: bytes | None = None
+    desired_bytes = source_raw
+
+    if dst_skills_path.is_file():
+        existing_raw = dst_skills_path.read_bytes()
+        try:
+            target_data = json.loads(existing_raw.decode("utf-8-sig"))
+        except Exception:
+            target_data = None
+
+        if isinstance(target_data, dict) and isinstance(target_data.get("entries"), list):
+            kept_custom_paths: list[str] = []
+            for t_entry in target_data["entries"]:
+                validated = _validate_downstream_skills_entry(t_entry, target_root, resolved_target)
+                if validated is None:
+                    continue
+                cleaned_entry, canonical_rel, norm_key = validated
+                if norm_key not in seen_keys:
+                    seen_keys.add(norm_key)
+                    merged_entries.append(cleaned_entry)
+                    kept_custom_paths.append(canonical_rel)
+                    entry_label = f".agents/skills.json#{canonical_rel}"
+                    _append_unique(stats["preserved_custom_files"], entry_label)
+                    _append_unique(stats["preserved"], entry_label)
+
+            if not kept_custom_paths:
+                desired_bytes = source_raw
+            else:
+                merged_obj = dict(source_data)
+                merged_obj["entries"] = merged_entries
+                sep = "\r\n" if b"\r\n" in source_raw else "\n"
+                serialized = json.dumps(merged_obj, indent=2, ensure_ascii=False) + "\n"
+                if sep == "\r\n":
+                    serialized = serialized.replace("\n", "\r\n")
+                desired_bytes = serialized.encode("utf-8")
+
+    if existing_raw is None:
+        dst_skills_path.write_bytes(desired_bytes)
+        stats["added"].append(".agents/skills.json")
+    elif existing_raw != desired_bytes:
+        try:
+            os.chmod(dst_skills_path, stat.S_IWRITE)
+        except Exception:
+            pass
+        dst_skills_path.write_bytes(desired_bytes)
+        stats["updated"].append(".agents/skills.json")
+    else:
+        stats["unchanged"] += 1
+
+    return managed_entry_paths
+
+
 def _collect_preserved_custom_assets(
     source_root: Path,
     target_root: Path,
@@ -809,6 +969,8 @@ def sync_harness(source_root: Path, target_root: Path, run_verification: bool = 
     if not target_root.is_dir():
         raise FileNotFoundError(f"Target directory does not exist: {target_root}")
 
+    _assert_skills_json_containment(target_root)
+
     stats = {
         "added": [],
         "updated": [],
@@ -853,9 +1015,10 @@ def sync_harness(source_root: Path, target_root: Path, run_verification: bool = 
     # Step 4: Retire removed upstream files safely (preserving locally modified ones)
     retire_removed_managed_files(target_root, previous_manifest, new_managed_files, stats)
 
-    # Step 5: Structured extension merge for AGENTS.md and .agents/hooks.json
+    # Step 5: Structured extension merge for AGENTS.md, .agents/hooks.json, and .agents/skills.json
     sync_agents_md(source_root, target_root, stats)
     managed_hook_keys = sync_hooks_json(source_root, target_root, previous_manifest, stats)
+    sync_skills_json(source_root, target_root, previous_manifest, stats)
 
     # Step 6: Seed missing project docs & preserve existing README.md, MEMORY.md, Trajectory, and custom assets
     seed_missing_docs(source_root, target_root, stats)

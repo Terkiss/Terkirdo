@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,8 @@ from validate_harness import (  # noqa: E402
     AGY_CLI_V1516_CATALOG_MODELS,
     AGY_CLI_V1520_CATALOG_MODELS,
     AGY_CLI_V1520_GEMINI_MODELS,
+    AGY_CLI_V161_CATALOG_MODELS,
+    AGY_CLI_V161_GEMINI_MODELS,
     EXPECTED_AGENT_MODELS,
     EXPECTED_AGENTS,
     FORBIDDEN_AGENT_TOOLS,
@@ -88,6 +91,23 @@ class TestCliV1516V58Alignment(unittest.TestCase):
         if not agy_bin:
             self.skipTest("agy CLI not found on PATH")
 
+        ver_tuple = (0, 0, 0)
+        try:
+            ver_res = subprocess.run(
+                [agy_bin, "--version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
+            ver_m = re.search(r"(\d+)\.(\d+)\.(\d+)", f"{ver_res.stdout}\n{ver_res.stderr}")
+            if ver_m:
+                ver_tuple = tuple(int(g) for g in ver_m.groups())
+        except subprocess.TimeoutExpired:
+            self.skipTest("agy --version timed out")
+
         try:
             res = subprocess.run(
                 [agy_bin, "models"],
@@ -114,24 +134,27 @@ class TestCliV1516V58Alignment(unittest.TestCase):
                 if slug:
                     parsed_slugs.add(slug)
 
-        for gemini_slug in sorted(AGY_CLI_V1520_GEMINI_MODELS):
+        expected_gemini = AGY_CLI_V161_GEMINI_MODELS if ver_tuple >= (1, 6, 0) else AGY_CLI_V1520_GEMINI_MODELS
+        expected_catalog = AGY_CLI_V161_CATALOG_MODELS if ver_tuple >= (1, 6, 0) else AGY_CLI_V1520_CATALOG_MODELS
+
+        for gemini_slug in sorted(expected_gemini):
             self.assertIn(
                 gemini_slug,
                 res.stdout,
-                f"Expected active Gemini 4 slug '{gemini_slug}' missing from `agy models` output",
+                f"Expected active Gemini slug '{gemini_slug}' missing from `agy models` output",
             )
 
-        for full_slug in sorted(AGY_CLI_V1520_CATALOG_MODELS):
+        for full_slug in sorted(expected_catalog):
             self.assertIn(
                 full_slug,
                 res.stdout,
-                f"Expected active CLI v1.5.20 catalog slug '{full_slug}' missing from `agy models` output",
+                f"Expected active CLI catalog slug '{full_slug}' missing from `agy models` output",
             )
 
         if parsed_slugs:
             self.assertTrue(
-                AGY_CLI_V1520_CATALOG_MODELS.issubset(parsed_slugs),
-                f"Catalog slugs missing in parsed output: {AGY_CLI_V1520_CATALOG_MODELS - parsed_slugs}",
+                expected_catalog.issubset(parsed_slugs),
+                f"Catalog slugs missing in parsed output: {expected_catalog - parsed_slugs}",
             )
 
     def test_run_workflow_unconditional_permanent_deny_in_hook(self):
