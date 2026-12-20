@@ -24,7 +24,7 @@ description: >-
 
 ## 2. Mandatory 2-Tier `Helium Codex Operator` Dispatch Contract
 
-When `/codex` or `/codex-worker` is active, `Terukirdo` dispatches an **untagged** `TypeName="self"` controller subagent and **MUST forward `/codex` (or `/codex-worker`) in `Prompt`** so `.agents/hooks/pre_tool_use_policy.py` verifies 3-point slash authorization (`Prompt` + `lastUserInput` / `transcript.jsonl` / `rootConversationId`):
+When `/codex` or `/codex-worker` is active on **Antigravity CLI `v1.6.1` (`v1.6.0`+ 23-slug `AGY_CLI_V161_CATALOG_MODELS`, including native `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}`)**, `Terukirdo` dispatches an **untagged** `TypeName="self"` controller subagent and **MUST forward `/codex` (or `/codex-worker`) in `Prompt`** so `.agents/hooks/pre_tool_use_policy.py` verifies 3-point slash authorization (`Prompt` + `lastUserInput` / `transcript.jsonl` / `rootConversationId`):
 
 ```text
 invoke_subagent(

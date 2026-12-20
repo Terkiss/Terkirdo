@@ -11,6 +11,7 @@ import json
 import posixpath
 import shlex
 import os
+import stat
 import subprocess
 import urllib.parse
 from pathlib import Path
@@ -400,6 +401,65 @@ EXEC_HIJACK_ENV_NAMES = frozenset(
         "HOSTALIASES",
         "LESSOPEN",
         "LESSCLOSE",
+        "HGMERGE",
+        "HGEDITOR",
+        "HGRCPATH",
+        "CHGHG",
+        "P4MERGE",
+        "P4EDITOR",
+        "P4PAGER",
+        "P4CONFIG",
+        "P4DIFF",
+        "PYTHONEXECUTABLE",
+        "RUNFILES_DIR",
+        "RUNFILES_MANIFEST_FILE",
+        "JAVABIN",
+        "JVM_FLAGS",
+        "CURL_HOME",
+    }
+)
+AMBIGUOUS_UPPERCASE_EXEC_ENV_NAMES = frozenset({"HG", "DIFF", "MERGE", "PWD"})
+AGY_FORCE_ASK_FLAGS = frozenset(
+    {
+        "--hub",
+        "--hub-port",
+        "--server",
+        "--remote-control",
+        "--remote-agent",
+        "--dangerously-skip-permissions",
+    }
+)
+AGY_TWO_ARG_FLAGS = frozenset(
+    {
+        "--hub-port",
+        "--settings",
+        "--model",
+        "-m",
+        "--effort",
+        "--conversation",
+        "-c",
+        "--add-dir",
+        "--output-format",
+        "-p",
+        "--print",
+        "--prompt",
+        "-i",
+        "--prompt-interactive",
+        "--mode",
+        "--approval-mode",
+    }
+)
+AGY_RO_ALLOWED_FLAGS = frozenset(
+    {
+        "--json",
+        "--strict",
+        "--status",
+        "--no-server",
+        "-h",
+        "--help",
+        "-v",
+        "-V",
+        "--version",
     }
 )
 PS_ENV_ASSIGN_MASKED_RE = re.compile(
@@ -1856,6 +1916,223 @@ def _check_readonly_codex_worker_args(
     )
 
 
+def _check_write_role_agy_args(rest: list[str]) -> tuple[str, str]:
+    if not rest:
+        return "allow", ""
+
+    pos: list[str] = []
+    has_help = False
+    idx = 0
+    while idx < len(rest):
+        tok = rest[idx]
+        low = tok.lower()
+        if tok == "--":
+            pos.extend(t.lower() for t in rest[idx + 1 :])
+            break
+        flag_head = low.split("=", 1)[0]
+        if flag_head in AGY_FORCE_ASK_FLAGS:
+            return (
+                "force_ask",
+                f"Antigravity daemon/hub/remote-control/permission flag '{tok}' requires explicit user confirmation.",
+            )
+        if tok in {"-h", "--help"}:
+            has_help = True
+            idx += 1
+            continue
+        if low in AGY_TWO_ARG_FLAGS:
+            idx += 2
+            continue
+        if "=" in tok and flag_head in AGY_TWO_ARG_FLAGS:
+            idx += 1
+            continue
+        if (
+            tok.startswith(("-p", "-i", "-c", "-m"))
+            and not tok.startswith("--")
+            and len(tok) > 2
+        ):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        pos.append(low)
+        idx += 1
+
+    if not pos:
+        return "allow", ""
+
+    sub = pos[0]
+    sub_act = pos[1] if len(pos) >= 2 else ""
+
+    if sub == "conversations" and sub_act == "clean" and not has_help:
+        return (
+            "force_ask",
+            "Cleaning Antigravity conversation history ('agy conversations clean') requires explicit user confirmation.",
+        )
+
+    if sub == "server":
+        if has_help or sub_act in {"status", "help"}:
+            return "allow", ""
+        label = f"agy server {sub_act}".strip()
+        return (
+            "force_ask",
+            f"Antigravity server daemon lifecycle operation ('{label}') requires explicit user confirmation.",
+        )
+
+    if sub == "remote-control":
+        if has_help or sub_act in {"status", "help"}:
+            return "allow", ""
+        label = f"agy remote-control {sub_act}".strip()
+        return (
+            "force_ask",
+            f"Antigravity remote-control lifecycle operation ('{label}') requires explicit user confirmation.",
+        )
+
+    if sub in {"mic-serve", "install", "update", "logout"} and not has_help:
+        return (
+            "force_ask",
+            f"Antigravity host/account operation ('agy {sub}') requires explicit user confirmation.",
+        )
+
+    return "allow", ""
+
+
+def _check_readonly_agy_args(rest: list[str], active_role: str) -> tuple[str, str]:
+    if not rest:
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive 'agy'.",
+        )
+
+    pos: list[str] = []
+    seen_flags_low: set[str] = set()
+    has_help = False
+    has_version_or_help = False
+    idx = 0
+    while idx < len(rest):
+        tok = rest[idx]
+        low = tok.lower()
+        if tok == "--":
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '--' argument separator to 'agy'.",
+            )
+        if tok.startswith("-"):
+            if tok in AGY_RO_ALLOWED_FLAGS or low in {
+                "--json",
+                "--strict",
+                "--status",
+                "--no-server",
+                "--help",
+                "--version",
+            }:
+                seen_flags_low.add(low)
+                if tok in {"-h"} or low == "--help":
+                    has_help = True
+                    has_version_or_help = True
+                if tok in {"-v", "-V"} or low == "--version":
+                    has_version_or_help = True
+                idx += 1
+                continue
+            if low == "--output-format":
+                if idx + 1 >= len(rest) or not rest[idx + 1].strip() or rest[idx + 1].startswith("-"):
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Missing format value after 'agy {tok}'.",
+                    )
+                seen_flags_low.add("--output-format")
+                idx += 2
+                continue
+            if low.startswith("--output-format="):
+                fmt_val = tok.split("=", 1)[1].strip()
+                if not fmt_val:
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Empty format value in 'agy {tok}'.",
+                    )
+                seen_flags_low.add("--output-format")
+                idx += 1
+                continue
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass non-allowlisted flag '{tok}' to 'agy'.",
+            )
+        pos.append(low)
+        idx += 1
+
+    if not pos:
+        if has_version_or_help and seen_flags_low.issubset(
+            {"-h", "--help", "-v", "--version", "--no-server"}
+        ):
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive 'agy' without an allowlisted read subcommand.",
+        )
+
+    sub = pos[0]
+    if sub in {"version", "models", "usage", "changelog"}:
+        if len(pos) == 1:
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass extra positional arguments to 'agy {sub}'.",
+        )
+
+    if sub == "help":
+        if len(pos) <= 2:
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass extra arguments to 'agy help'.",
+        )
+
+    if sub == "conversations":
+        if (len(pos) == 1 and has_help) or (len(pos) == 2 and pos[1] == "list"):
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy conversations list'.",
+        )
+
+    if sub == "plugin":
+        if (len(pos) == 1 and has_help) or (len(pos) in {2, 3} and pos[1] == "validate"):
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy plugin validate'.",
+        )
+
+    if sub == "login":
+        if len(pos) == 1 and ("--status" in seen_flags_low or has_help):
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy login --status'.",
+        )
+
+    if sub == "acp":
+        if len(pos) == 1 and has_help:
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy acp --help'.",
+        )
+
+    if sub in {"server", "remote-control"}:
+        if (len(pos) == 1 and has_help) or (len(pos) == 2 and pos[1] == "status"):
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy {sub} status'.",
+        )
+
+    return (
+        "deny",
+        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'agy {sub}'.",
+    )
+
+
 def _check_tokenized_deny_or_force_ask(
     verb: str, rest: list[str], _tok_depth: int = 0
 ) -> tuple[str, str]:
@@ -2307,6 +2584,9 @@ def _check_tokenized_deny_or_force_ask(
         if len(pos) >= 2 and pos[0] == "db" and pos[1] in {"reset", "push"}:
             return "force_ask", "Database mutation (supabase db reset/push) requires user approval."
 
+    elif verb == "agy":
+        return _check_write_role_agy_args(rest)
+
     return "allow", ""
 
 
@@ -2550,6 +2830,15 @@ def _check_readonly_role_command_mode(
             "deny",
             f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot redirect command output to files.",
         )
+
+    comp_amb_dec, comp_amb_rsn = _check_compound_ambiguous_env_exports(
+        segments,
+        posix_quotes=posix_quotes,
+        is_readonly_role=True,
+        active_role=active_role,
+    )
+    if comp_amb_dec != "allow":
+        return comp_amb_dec, comp_amb_rsn
 
     for seg_idx, seg in enumerate(segments):
         clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
@@ -3361,55 +3650,9 @@ def _check_readonly_role_command_mode(
                 idx_i += 1
 
         elif verb == "agy":
-            if not rest:
-                return (
-                    "deny",
-                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive 'agy'.",
-                )
-            for atok in rest:
-                alow = atok.lower()
-                if (
-                    atok in {"-p", "-i"}
-                    or alow in {"--prompt", "--prompt-interactive", "--yolo", "--auto", "--approval-mode"}
-                    or alow.startswith(("--prompt=", "--prompt-interactive=", "--approval-mode="))
-                    or (atok.startswith(("-p", "-i")) and not atok.startswith("--") and len(atok) > 2)
-                ):
-                    return (
-                        "deny",
-                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot spawn agent turns via 'agy {atok}'.",
-                    )
-            if all(a in {"--version", "-v", "-V", "--help", "-h"} for a in rest):
-                pass
-            else:
-                agy_sub = rest[0].lower()
-                agy_tail = [a.lower() for a in rest[1:]]
-                if agy_sub in {"version", "help", "models", "usage", "changelog"}:
-                    pass
-                elif agy_sub == "conversations":
-                    if not (agy_tail in (["--help"], ["-h"]) or (agy_tail and agy_tail[0] == "list")):
-                        return (
-                            "deny",
-                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy conversations list'.",
-                        )
-                elif agy_sub == "plugin":
-                    if not (agy_tail in (["--help"], ["-h"]) or (agy_tail and agy_tail[0] == "validate")):
-                        return (
-                            "deny",
-                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy plugin validate'.",
-                        )
-                elif agy_sub == "login":
-                    if "--status" not in agy_tail and agy_tail not in (["--help"], ["-h"]):
-                        return (
-                            "deny",
-                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy login --status'.",
-                        )
-                elif agy_sub == "acp" and agy_tail in (["--help"], ["-h"]):
-                    pass
-                else:
-                    return (
-                        "deny",
-                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'agy {rest[0]}'.",
-                    )
+            agy_ro_dec, agy_ro_rsn = _check_readonly_agy_args(rest, active_role)
+            if agy_ro_dec != "allow":
+                return agy_ro_dec, agy_ro_rsn
 
         elif verb == "tar":
             if not rest:
@@ -3841,7 +4084,11 @@ def _extract_posix_env_lhs(tok: str) -> str | None:
 
 
 def _classify_env_var_name(
-    var_name: str, is_readonly_role: bool, active_role: str = ""
+    var_name: str,
+    is_readonly_role: bool,
+    active_role: str = "",
+    *,
+    allow_ambiguous_exec: bool = False,
 ) -> tuple[str, str]:
     clean_var = var_name.strip()
     if not clean_var:
@@ -3852,7 +4099,11 @@ def _classify_env_var_name(
             "deny",
             f"Control-plane environment variable tampering blocked: assignment to '{clean_var}' is strictly denied.",
         )
-    if up in EXEC_HIJACK_ENV_NAMES or any(up.startswith(pref) for pref in EXEC_HIJACK_ENV_PREFIXES):
+    if (
+        up in EXEC_HIJACK_ENV_NAMES
+        or any(up.startswith(pref) for pref in EXEC_HIJACK_ENV_PREFIXES)
+        or (allow_ambiguous_exec and up in AMBIGUOUS_UPPERCASE_EXEC_ENV_NAMES)
+    ):
         if is_readonly_role:
             role_label = active_role or "read-only"
             return (
@@ -4557,12 +4808,42 @@ def _scan_env_assignments(
     decisions: list[tuple[str, str]] = []
     role_label = active_role or "read-only"
 
+    eq_assigned_upper: set[str] = set()
+    saw_env_or_priv_wrapper = False
+    for t_i, t_val in enumerate(tokens[: max(verb_idx, len(tokens))]):
+        lhs_cand = _extract_posix_env_lhs(t_val)
+        if lhs_cand is not None:
+            eq_assigned_upper.add(lhs_cand.upper())
+        elif t_i < verb_idx:
+            nl = _normalize_cmd_verb(
+                t_val,
+                posix_escape=_tok_posix_escape(posix_quotes, token_unquoted, t_i),
+            )
+            if nl in {"env", "sudo", "doas", "runas"}:
+                saw_env_or_priv_wrapper = True
+
+    leading_propagates_to_child = (verb_idx < len(tokens)) or saw_env_or_priv_wrapper
+
     for v_name in leading_env_vars or []:
-        decisions.append(_classify_env_var_name(v_name, is_readonly_role, active_role))
+        allow_ambig_lead = leading_propagates_to_child and (
+            v_name.strip().upper() in eq_assigned_upper
+        )
+        decisions.append(
+            _classify_env_var_name(
+                v_name,
+                is_readonly_role,
+                active_role,
+                allow_ambiguous_exec=allow_ambig_lead,
+            )
+        )
 
     for m_ps in PS_ENV_ASSIGN_MASKED_RE.finditer(seg_masked):
         ps_var = m_ps.group(1) or m_ps.group(2) or ""
-        decisions.append(_classify_env_var_name(ps_var, is_readonly_role, active_role))
+        decisions.append(
+            _classify_env_var_name(
+                ps_var, is_readonly_role, active_role, allow_ambiguous_exec=True
+            )
+        )
 
     for m_dn in DOTNET_SET_ENV_MASKED_RE.finditer(seg_masked):
         if is_readonly_role:
@@ -4593,7 +4874,11 @@ def _scan_env_assignments(
             (arg0[0] == "'" and arg0[-1] == "'") or (arg0[0] == '"' and arg0[-1] == '"')
         ):
             dn_var = arg0[1:-1].strip()
-            decisions.append(_classify_env_var_name(dn_var, is_readonly_role, active_role))
+            decisions.append(
+                _classify_env_var_name(
+                    dn_var, is_readonly_role, active_role, allow_ambiguous_exec=True
+                )
+            )
         else:
             decisions.append(
                 (
@@ -4621,18 +4906,30 @@ def _scan_env_assignments(
 
         if verb == "export":
             after_dd = False
+            has_unexport_or_print = False
             for et in rest:
                 if not after_dd and et == "--":
                     after_dd = True
                     continue
                 if not after_dd and et.startswith("-") and "=" not in et:
+                    if any(ch in et[1:] for ch in ("n", "p")):
+                        has_unexport_or_print = True
                     continue
+                has_eq_e = "=" in et
                 lhs_e = et.split("=", 1)[0].rstrip("+").split("[", 1)[0].strip()
                 if lhs_e:
-                    decisions.append(_classify_env_var_name(lhs_e, is_readonly_role, active_role))
+                    decisions.append(
+                        _classify_env_var_name(
+                            lhs_e,
+                            is_readonly_role,
+                            active_role,
+                            allow_ambiguous_exec=(has_eq_e and not has_unexport_or_print),
+                        )
+                    )
 
         elif verb in {"declare", "typeset", "local", "readonly"}:
             has_export_flag = False
+            has_unexport_flag = False
             has_print_flag = False
             decl_items: list[tuple[str, bool]] = []
             after_dd = False
@@ -4643,6 +4940,8 @@ def _scan_env_assignments(
                 if not after_dd and dt.startswith(("-", "+")) and "=" not in dt:
                     if dt.startswith("-") and "x" in dt[1:]:
                         has_export_flag = True
+                    if dt.startswith("+") and "x" in dt[1:]:
+                        has_unexport_flag = True
                     if dt.startswith("-") and "p" in dt[1:]:
                         has_print_flag = True
                     continue
@@ -4652,7 +4951,21 @@ def _scan_env_assignments(
                     decl_items.append((lhs_d, has_eq))
             for dv, has_eq in decl_items:
                 if has_eq or (has_export_flag and not has_print_flag):
-                    decisions.append(_classify_env_var_name(dv, is_readonly_role, active_role))
+                    allow_ambig_decl = bool(
+                        has_eq
+                        and has_export_flag
+                        and not has_unexport_flag
+                        and not has_print_flag
+                        and verb in {"declare", "typeset"}
+                    )
+                    decisions.append(
+                        _classify_env_var_name(
+                            dv,
+                            is_readonly_role,
+                            active_role,
+                            allow_ambiguous_exec=allow_ambig_decl,
+                        )
+                    )
 
         elif verb == "unset":
             is_func_unset = False
@@ -4686,7 +4999,9 @@ def _scan_env_assignments(
                 sx_var = st.split("=", 1)[0].strip()
                 break
             if sx_var:
-                c_dec, c_rsn = _classify_env_var_name(sx_var, is_readonly_role, active_role)
+                c_dec, c_rsn = _classify_env_var_name(
+                    sx_var, is_readonly_role, active_role, allow_ambiguous_exec=True
+                )
                 if c_dec == "deny":
                     decisions.append((c_dec, c_rsn))
                 elif is_readonly_role:
@@ -4753,7 +5068,12 @@ def _scan_env_assignments(
                         lhs_s = rt.split("=", 1)[0].rstrip("+*/%-&|^<>").strip()
                         if lhs_s and not lhs_s.startswith(("-", "+")):
                             decisions.append(
-                                _classify_env_var_name(lhs_s, is_readonly_role, active_role)
+                                _classify_env_var_name(
+                                    lhs_s,
+                                    is_readonly_role,
+                                    active_role,
+                                    allow_ambiguous_exec=True,
+                                )
                             )
                         found_eq = True
                         break
@@ -4818,6 +5138,16 @@ def _scan_env_assignments(
             "clear-content",
             "clc",
         }:
+            is_env_set_op = verb in {
+                "set-item",
+                "si",
+                "new-item",
+                "ni",
+                "set-content",
+                "sc",
+                "add-content",
+                "ac",
+            }
             saw_env_drive_only = False
             item_name_arg = ""
             pi = 0
@@ -4844,7 +5174,12 @@ def _scan_env_assignments(
                     m_ep = PS_ENV_PATH_RE.match(cand_p)
                     if m_ep:
                         decisions.append(
-                            _classify_env_var_name(m_ep.group(1), is_readonly_role, active_role)
+                            _classify_env_var_name(
+                                m_ep.group(1),
+                                is_readonly_role,
+                                active_role,
+                                allow_ambiguous_exec=is_env_set_op,
+                            )
                         )
                     elif re.match(r"^env:", cand_p, re.IGNORECASE):
                         decisions.append(
@@ -4857,7 +5192,12 @@ def _scan_env_assignments(
             if saw_env_drive_only and item_name_arg:
                 if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", item_name_arg):
                     decisions.append(
-                        _classify_env_var_name(item_name_arg, is_readonly_role, active_role)
+                        _classify_env_var_name(
+                            item_name_arg,
+                            is_readonly_role,
+                            active_role,
+                            allow_ambiguous_exec=is_env_set_op,
+                        )
                     )
                 else:
                     decisions.append(
@@ -4867,6 +5207,170 @@ def _scan_env_assignments(
                         )
                     )
 
+    return _merge_hook_decisions(decisions)
+
+
+_PS_ACTION_PREFERENCES = frozenset(
+    {"stop", "continue", "silentlycontinue", "ignore", "inquire", "break", "suspend"}
+)
+
+
+def _check_compound_ambiguous_env_exports(
+    segments: list[str],
+    *,
+    posix_quotes: bool,
+    is_readonly_role: bool,
+    active_role: str = "",
+) -> tuple[str, str]:
+    if not segments:
+        return "allow", ""
+
+    assigned_ambig: dict[str, str] = {}
+    exported_ambig: set[str] = set()
+    allexport_enabled = False
+
+    def _inspect_seg(raw_s: str, depth: int = 0) -> None:
+        nonlocal allexport_enabled
+        if depth > 4:
+            return
+        clean_s = _strip_unquoted_safe_redirects(raw_s, posix_quotes=posix_quotes)
+        if not clean_s:
+            return
+        unwrapped = _unwrap_grouping_segment(clean_s, posix_quotes=posix_quotes)
+        if unwrapped is not None:
+            if unwrapped:
+                _, inner_segs = _mask_quoted_and_split_segments(unwrapped, posix_quotes=posix_quotes)
+                for in_s in inner_segs:
+                    _inspect_seg(in_s, depth + 1)
+            return
+
+        rich = _tokenize_command_segment_rich(clean_s, posix_quotes=posix_quotes)
+        if not rich:
+            return
+        toks = [t for t, _, _ in rich]
+        unq = [u for _, _, u in rich]
+
+        lead_assigns: list[str] = []
+        k = 0
+        while k < len(toks):
+            lhs_k = _extract_posix_env_lhs(toks[k])
+            if lhs_k is None:
+                break
+            lead_assigns.append(lhs_k)
+            k += 1
+        if k >= len(toks):
+            for la_name in lead_assigns:
+                if la_name.upper() in AMBIGUOUS_UPPERCASE_EXEC_ENV_NAMES:
+                    assigned_ambig.setdefault(la_name.upper(), la_name)
+            return
+
+        v_idx, _, _, _, _ = _consume_leading_env_and_wrappers(
+            toks,
+            is_readonly_role=is_readonly_role,
+            active_role=active_role,
+            posix_quotes=posix_quotes,
+            token_unquoted=unq,
+        )
+        if v_idx >= len(toks):
+            return
+        v = _normalize_cmd_verb(
+            toks[v_idx],
+            posix_escape=_tok_posix_escape(posix_quotes, unq, v_idx),
+        )
+        r = toks[v_idx + 1 :]
+
+        if v == "set":
+            idx_s = 0
+            while idx_s < len(r):
+                rt = r[idx_s]
+                rl = rt.lower()
+                if rt == "--":
+                    break
+                if rl in {"-o", "--o"}:
+                    opt_v = r[idx_s + 1].strip().lower() if idx_s + 1 < len(r) else ""
+                    if opt_v == "allexport":
+                        allexport_enabled = True
+                    idx_s += 2
+                    continue
+                if rl == "+o":
+                    idx_s += 2
+                    continue
+                if rt.startswith("-") and not rt.startswith("--") and len(rt) > 1 and "=" not in rt:
+                    if rl == "-ea" and idx_s + 1 < len(r) and r[idx_s + 1].strip().lower() in _PS_ACTION_PREFERENCES:
+                        idx_s += 2
+                        continue
+                    if all(ch in "abefhkmnptuvxBCEHPT" for ch in rt[1:]) and "a" in rt[1:]:
+                        allexport_enabled = True
+                idx_s += 1
+        elif v == "shopt":
+            low_r = [x.lower() for x in r]
+            if "allexport" in low_r and any(
+                t.startswith("-") and not t.startswith("--") and "s" in t[1:] for t in r
+            ):
+                allexport_enabled = True
+        elif v == "setopt":
+            for xt in r:
+                xl = xt.lower().replace("_", "")
+                if xl == "allexport" or (
+                    xt.startswith("-") and not xt.startswith("--") and "a" in xt[1:]
+                ):
+                    allexport_enabled = True
+        elif v == "export":
+            after_dd = False
+            has_np = False
+            for et in r:
+                if not after_dd and et == "--":
+                    after_dd = True
+                    continue
+                if not after_dd and et.startswith("-") and "=" not in et:
+                    if any(ch in et[1:] for ch in ("n", "p")):
+                        has_np = True
+                    continue
+                lhs_e = et.split("=", 1)[0].rstrip("+").split("[", 1)[0].strip()
+                if lhs_e.upper() in AMBIGUOUS_UPPERCASE_EXEC_ENV_NAMES and not has_np:
+                    exported_ambig.add(lhs_e.upper())
+                    if "=" in et:
+                        assigned_ambig.setdefault(lhs_e.upper(), lhs_e)
+        elif v in {"declare", "typeset", "local", "readonly"}:
+            after_dd = False
+            has_x = False
+            has_plus_x = False
+            has_p = False
+            for dt in r:
+                if not after_dd and dt == "--":
+                    after_dd = True
+                    continue
+                if not after_dd and dt.startswith("-") and "=" not in dt:
+                    if "x" in dt[1:]:
+                        has_x = True
+                    if "p" in dt[1:]:
+                        has_p = True
+                    continue
+                if not after_dd and dt.startswith("+") and "=" not in dt:
+                    if "x" in dt[1:]:
+                        has_plus_x = True
+                    continue
+                lhs_d = dt.split("=", 1)[0].rstrip("+").split("[", 1)[0].strip()
+                if lhs_d.upper() in AMBIGUOUS_UPPERCASE_EXEC_ENV_NAMES:
+                    if "=" in dt:
+                        assigned_ambig.setdefault(lhs_d.upper(), lhs_d)
+                    if has_x and not has_plus_x and not has_p and v in {"declare", "typeset"}:
+                        exported_ambig.add(lhs_d.upper())
+
+    for seg_item in segments:
+        _inspect_seg(seg_item, 0)
+
+    decisions: list[tuple[str, str]] = []
+    for amb_up, orig_name in assigned_ambig.items():
+        if allexport_enabled or amb_up in exported_ambig:
+            decisions.append(
+                _classify_env_var_name(
+                    orig_name,
+                    is_readonly_role,
+                    active_role,
+                    allow_ambiguous_exec=True,
+                )
+            )
     return _merge_hook_decisions(decisions)
 
 
@@ -6490,9 +6994,11 @@ def _check_command_segment(
                 sub_results.append((x_dec, x_rsn))
 
     if verb == "agy":
-        non_flag_agy = [t.lower() for t in rest if not t.startswith("-")]
-        if len(non_flag_agy) >= 2 and non_flag_agy[0] == "conversations" and non_flag_agy[1] == "clean":
-            return "force_ask", "Cleaning Antigravity conversation history ('agy conversations clean') requires explicit user confirmation."
+        agy_w_dec, agy_w_rsn = _check_write_role_agy_args(rest)
+        if agy_w_dec == "deny":
+            return "deny", agy_w_rsn
+        if agy_w_dec != "allow":
+            sub_results.append((agy_w_dec, agy_w_rsn))
 
     if not _is_exempt_search_or_echo_or_radio_segment(verb, rest):
         for dtok in tokens:
@@ -6529,6 +7035,15 @@ def _check_command_line_mode(
 ) -> tuple[str, str]:
     _, segments = _mask_quoted_and_split_segments(cmd, posix_quotes=posix_quotes)
     seg_results: list[tuple[str, str]] = []
+    comp_amb_dec, comp_amb_rsn = _check_compound_ambiguous_env_exports(
+        segments,
+        posix_quotes=posix_quotes,
+        is_readonly_role=False,
+    )
+    if comp_amb_dec == "deny":
+        return "deny", comp_amb_rsn
+    if comp_amb_dec != "allow":
+        seg_results.append((comp_amb_dec, comp_amb_rsn))
     mutated_so_far = cwd_mutated
     for seg in segments:
         seg_dec, seg_reason = _check_command_segment(
@@ -6805,6 +7320,21 @@ def _is_within_prefix(normalized_target: str, prefix: str) -> bool:
     return target_cmp == clean_prefix or target_cmp.startswith(clean_prefix + "/")
 
 
+def _is_symlink_or_junction(p: Path) -> bool:
+    try:
+        if p.is_symlink():
+            return True
+    except OSError:
+        return True
+    if hasattr(os.path, "isjunction"):
+        try:
+            if os.path.isjunction(p):
+                return True
+        except OSError:
+            return True
+    return False
+
+
 def check_file_write(
     tool_name: str,
     args: dict,
@@ -6915,7 +7445,47 @@ def check_file_write(
     file_name = raw_base_clean or lex_base_clean
     content = _extract_written_content(args)
 
-    if any(b in {".env", "secrets", "credentials"} for b in (raw_base_clean, lex_base_clean, res_base_clean) if b):
+    if any(b == "cli-server.lock" for b in (raw_base_clean, lex_base_clean, res_base_clean) if b):
+        abs_lock = Path(os.path.abspath(str(target_path)))
+        norm_root_boundaries = {
+            normalize_path(p).rstrip("/").lower() if os.name == "nt" else normalize_path(p).rstrip("/")
+            for p in (*allowed_prefixes, repo_root_str)
+            if isinstance(p, str) and p.strip()
+        }
+        for cand_p in (target_path, abs_lock, *abs_lock.parents):
+            cand_norm = normalize_path(str(cand_p)).rstrip("/")
+            cand_key = cand_norm.lower() if os.name == "nt" else cand_norm
+            if cand_p not in (target_path, abs_lock) and cand_key in norm_root_boundaries:
+                break
+            if _is_symlink_or_junction(cand_p):
+                return (
+                    "deny",
+                    f"Security Violation: Writing to '{file_name}' via symlink or NTFS junction is strictly denied.",
+                )
+            if cand_key in norm_root_boundaries:
+                break
+        try:
+            lock_lexists = os.path.lexists(target_path)
+        except OSError:
+            return "deny", f"Security Violation: Unable to inspect '{file_name}' safely."
+        if lock_lexists:
+            try:
+                lock_st = os.lstat(target_path)
+            except OSError:
+                return "deny", f"Security Violation: Unable to lstat existing '{file_name}'."
+            if not stat.S_ISREG(lock_st.st_mode) or bool(
+                getattr(lock_st, "st_file_attributes", 0) & 0x400
+            ):
+                return (
+                    "deny",
+                    f"Security Violation: Existing '{file_name}' is not a regular file (or is a reparse point) and cannot be written.",
+                )
+
+    if any(
+        b in {".env", "secrets", "credentials", "auth.json", "remote_auth.json"}
+        for b in (raw_base_clean, lex_base_clean, res_base_clean)
+        if b
+    ):
         if check_secret_in_content(content):
             return "deny", f"Writing literal secrets directly to {file_name} is strictly denied."
         return "force_ask", f"Writing/modifying sensitive file {file_name} requires explicit user approval."

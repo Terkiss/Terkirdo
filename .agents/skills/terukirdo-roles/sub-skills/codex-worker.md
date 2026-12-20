@@ -1,6 +1,6 @@
 # Helium Codex Operator Sub-Skill (`/codex` · `scripts/harness/codex_worker.py`)
 
-Operational manual for **Terukirdo Protocol v6.0** **STRICT SLASH-COMMAND ONLY (`/codex` or `/codex-worker`)** 2-Tier heterologous OpenAI Codex GPT worker orchestration (`Terukirdo` -> `Helium Codex Operator` [`TypeName="self"`] -> `scripts/harness/codex_worker.py` -> `codex exec` / `resume` / `review`). Native CLI `/codex` autocomplete is registered via `.agents/skills.json` -> [docs/harness/slash-skills/codex/SKILL.md](../../../../docs/harness/slash-skills/codex/SKILL.md).
+Operational manual for **Terukirdo Protocol v6.0** (aligned to **Antigravity CLI `v1.6.1` / `v1.6.0`**, `AGY_CLI_V161_CATALOG_MODELS` 23-slug catalog, `60s` non-interactive subagent approval auto-timeout, and `sync_skills_json` downstream `.agents/skills.json` propagation) **STRICT SLASH-COMMAND ONLY (`/codex` or `/codex-worker`)** 2-Tier heterologous OpenAI Codex GPT worker orchestration (`Terukirdo` -> `Helium Codex Operator` [`TypeName="self"`] -> `scripts/harness/codex_worker.py` -> `codex exec` / `resume` / `review`). Native CLI `/codex` autocomplete is registered via `.agents/skills.json` -> [docs/harness/slash-skills/codex/SKILL.md](../../../../docs/harness/slash-skills/codex/SKILL.md).
 
 ---
 

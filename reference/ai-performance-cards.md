@@ -43,10 +43,10 @@
 
 ---
 
-## Gemini 4 & Multi-Provider Full-Spectrum Ecosystem (테르키르도 v6.0 Zero-Tax 9-Role Skill Engine — 5-Mode Adaptive Session Spine, Verifiers & Gatekeepers)
+## Gemini 4, Gemini Helium & Multi-Provider Full-Spectrum Ecosystem (테르키르도 v6.0 Zero-Tax 9-Role Skill Engine — 6-Mode Adaptive Session Spine, Verifiers & Gatekeepers)
 
-**검증일:** 2026-12-17 (Protocol v6.0 × Antigravity CLI v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.28 / v1.5.23 / v1.5.20 [Live 20-Slug Catalog `AGY_CLI_V1532_CATALOG_MODELS == AGY_CLI_V1531_CATALOG_MODELS == AGY_CLI_V1530_CATALOG_MODELS == AGY_CLI_V1529_CATALOG_MODELS == AGY_CLI_V1528_CATALOG_MODELS == AGY_CLI_V1523_CATALOG_MODELS == AGY_CLI_V1520_CATALOG_MODELS` · `AGY_ADC_AUTH` Live Default-Config Catalog · v1.5.16 27-Slug Historical Alias · v1.5.12 Wire Baseline · Python SDK v0.1.24] Zero-Tax `TypeName="self"` 9-Role Skill Engine 전면 정렬)
-**아키텍처:** Zero-Tax Built-in `TypeName="self"` Carrier (`1.00x` 쿼터 요율 + `86.8%` Turn-1 KV 캐시 적중 [`6.4x` 미캐시 입력 토큰 절감]; `#1890` `2026-11-30` 서버 측 `4.00x` 롤백 이후에도 KV 캐시 경제성 및 차세대 어뷰징 제재 면역을 위해 `.agents/agents/*` 영구 퇴역 유지) × `.agents/skills/terukirdo-roles/personas/<role>.md` × 5-Mode Adaptive Session Spine (`inherit`: `Gemini 4 Carbon` · `Gemini 4 Neon` · `Orchestrator [gemini-pro-orchestrator / gemini-pro-orchestrator-neon / gemini-pro-orchestrator-argon]` (`--effort none|low|medium|high|xhigh|max`, 기본 `high`, `v1.5.28`+ Gemini Enterprise/Vertex AI/ADC 동적 `Orchestrator` 해석 및 `customModels` `thinkingLevel` `xhigh|max` 지원) · `Gemini 4 Hydrogen [Low/Medium/High/XHigh]` · `Multi-Provider Cross-AI Spine [claude-opus-5-5-low|medium|high · claude-sonnet-5-5-low|medium|high]`, 총 20개 활성 슬러그 `AGY_CLI_V1532_CATALOG_MODELS == AGY_CLI_V1531_CATALOG_MODELS == AGY_CLI_V1530_CATALOG_MODELS == AGY_CLI_V1529_CATALOG_MODELS == AGY_CLI_V1523_CATALOG_MODELS == AGY_CLI_V1520_CATALOG_MODELS` [`AGY_CLI_V1532_GEMINI_MODELS` 14 + `AGY_CLI_V1532_EXTERNAL_MODELS` 6]; `AGY_ADC_AUTH`/GCP pay-as-you-go 세션은 Google Cloud default-config 라이브 모델 카탈로그 동적 조회; `GEMINI_API_KEY` 단독 인증 시 CLI `v1.5.29`+ 기본값 `gemini-3.1-flash-lite` 폴백) × Cross-Model Judge (`pro`: `Gemini 4 Hydrogen Tiered XHigh` / `gemini-4-hydrogen-tiered-xhigh`) × Physical Gatekeeper (`flash`/`flash_lite`: `Gemini 4 Hydrogen Tiered High` / `gemini-4-hydrogen-tiered-high` · `Gemini 3.5 Flash-Lite` / `gemini-3.5-flash-lite`) × Programmatic Interop (`google-antigravity` Python SDK `v0.1.24`: `LocalAgentConfig` · `LiteRTAgentConfig`)
+**검증일:** 2026-12-20 (Protocol v6.0 × Antigravity CLI v1.6.1 / v1.6.0 [Live 23-Slug Catalog `AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS` adding `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}` & retiring `gemini-pro-orchestrator-argon` in `v1.6.0+`] & Historical v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.28 / v1.5.23 / v1.5.20 [20-Slug `AGY_CLI_V1532_CATALOG_MODELS == AGY_CLI_V1531_CATALOG_MODELS == AGY_CLI_V1530_CATALOG_MODELS == AGY_CLI_V1529_CATALOG_MODELS == AGY_CLI_V1528_CATALOG_MODELS == AGY_CLI_V1523_CATALOG_MODELS == AGY_CLI_V1520_CATALOG_MODELS` · `AGY_ADC_AUTH` Live Default-Config Catalog · v1.5.16 27-Slug Historical Alias · v1.5.12 Wire Baseline · Python SDK v0.1.24] Zero-Tax `TypeName="self"` 9-Role Skill Engine 전면 정렬)
+**아키텍처:** Zero-Tax Built-in `TypeName="self"` Carrier (`1.00x` 쿼터 요율 + `86.8%` Turn-1 KV 캐시 적중 [`6.4x` 미캐시 입력 토큰 절감]; `#1890` `2026-11-30` 서버 측 `4.00x` 롤백 이후에도 KV 캐시 경제성 및 차세대 어뷰징 제재 면역을 위해 `.agents/agents/*` 영구 퇴역 유지) × `.agents/skills/terukirdo-roles/personas/<role>.md` × 6-Mode Adaptive Session Spine (`inherit`: `Gemini 4 Carbon` · `Gemini 4 Neon` · `Gemini Helium [gemini-helium-low|medium|high|xhigh]` · `Orchestrator [gemini-pro-orchestrator / gemini-pro-orchestrator-neon; 역사적 gemini-pro-orchestrator-argon은 v1.6.0+ 퇴역]` (`--effort none|low|medium|high|xhigh|max`, 기본 `high`, `v1.5.28`+ Gemini Enterprise/Vertex AI/ADC 동적 `Orchestrator` 해석 및 `customModels` `thinkingLevel` `xhigh|max` 지원) · `Gemini 4 Hydrogen [Low/Medium/High/XHigh]` · `Multi-Provider Cross-AI Spine [claude-opus-5-5-low|medium|high · claude-sonnet-5-5-low|medium|high]`, 총 23개 활성 슬러그 `AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS` [`AGY_CLI_V161_GEMINI_MODELS` 17 + `AGY_CLI_V161_EXTERNAL_MODELS` 6]; `AGY_ADC_AUTH`/GCP pay-as-you-go 세션은 Google Cloud default-config 라이브 모델 카탈로그 동적 조회; `GEMINI_API_KEY` 단독 인증 시 CLI `v1.5.29`+ 기본값 `gemini-3.1-flash-lite` 폴백) × Cross-Model Judge (`pro`: `Gemini 4 Hydrogen Tiered XHigh` / `gemini-4-hydrogen-tiered-xhigh`) × Physical Gatekeeper (`flash`/`flash_lite`: `Gemini 4 Hydrogen Tiered High` / `gemini-4-hydrogen-tiered-high` · `Gemini 3.5 Flash-Lite` / `gemini-3.5-flash-lite`) × Programmatic Interop (`google-antigravity` Python SDK `v0.1.24`: `LocalAgentConfig` · `LiteRTAgentConfig`)
 
 ### 능력치: Gemini 4 Carbon (`gemini-4-carbon-low|medium|high`) — 플래그십 정밀 오케스트레이터 & 코어 워커 (`inherit`)
 
@@ -68,12 +68,19 @@
 | 처리 속도 & 비용 효율 | ⭐⭐⭐⭐⭐ | 약 **84 tok/s** P50 처리량 및 기본 `high` 티어 기준 `Carbon` 대비 과업당 약 **32%** 비용 절감; API 가격 **$3.00** (입력) / **$15.00** (출력) / **$0.15** (캐시) per 1M tokens |
 | 컨텍스트 & 장문 디코드 | ⭐⭐⭐⭐⭐ | **1M** 통합 멀티모달 컨텍스트 윈도우(Antigravity 하네스 활성 표면 **512K**), **64K** 기본 동기 출력 및 **1M** 백그라운드 롱디코드 출력 지원 |
 
-### 능력치: Orchestrator (`gemini-pro-orchestrator` · `gemini-pro-orchestrator-neon` · `gemini-pro-orchestrator-argon`) — 플래너↔Hydrogen 양방향 동적 라우팅 매트릭스 (`inherit`)
+### 능력치: Gemini Helium (`gemini-helium-low|medium|high|xhigh`) — CLI `v1.6.0+` 고속 고밀도 에이전틱 주력기 & `/codex` 컨트롤러 (`inherit`)
 
 | 영역 | 점수 | 근거 |
 |---|---|---|
-| 3종 프론티어 플래너 매트릭스 | ⭐⭐⭐⭐⭐ | `Orchestrator (Carbon)` (`gemini-pro-orchestrator`), `Orchestrator (Neon)` (`gemini-pro-orchestrator-neon`), `Orchestrator (Argon)` (`gemini-pro-orchestrator-argon`) 3종 슬러그 제공 |
-| 양방향 라우팅 & 자동 복구 | ⭐⭐⭐⭐⭐ | 프론티어 플래너/리뷰어(`Carbon` / `Neon` / `Argon`)와 고속 실행기(`Gemini 4 Hydrogen`)를 양방향 전환하며, 실행 중 난관 봉착 시 플래너가 즉시 개입하는 궤적 중 복구(mid-trajectory recovery) 수행 |
+| 에이전틱 추론·구현 밀도 | ⭐⭐⭐⭐⭐ | `GEMINI_CLI_HELIUM_MODELS` (`gemini-helium-low|medium|high|xhigh`) 4종 티어로 빠른 회전율과 고밀도 멀티파일 합성(`agy-worker`, `legion-worker`) 및 `UltimateMake` 스웜 핀닝 지원 |
+| `/codex` 컨트롤러 척추 | ⭐⭐⭐⭐⭐ | `Helium Codex Operator`(`Model="inherit"` on Helium) 기본 세션 척추로 구동되어 `86.8%` Turn-1 KV 캐시 적중과 무오버헤드 서브프로세스 오케스트레이션 달성 |
+
+### 능력치: Orchestrator (`gemini-pro-orchestrator` · `gemini-pro-orchestrator-neon`; 역사적 `gemini-pro-orchestrator-argon`은 `v1.6.0+` 단독 퇴역) — 플래너↔Hydrogen 양방향 동적 라우팅 매트릭스 (`inherit`)
+
+| 영역 | 점수 | 근거 |
+|---|---|---|
+| 프론티어 플래너 매트릭스 | ⭐⭐⭐⭐⭐ | CLI `v1.6.0+` 활성 `Orchestrator (Carbon)` (`gemini-pro-orchestrator`) 및 `Orchestrator (Neon)` (`gemini-pro-orchestrator-neon`) 2종 제공 (`gemini-pro-orchestrator-argon`은 `v1.6.0+` `AGY_CLI_V161_RETIRED_STANDALONE_SLUGS`로 퇴역, `v1.5.12–v1.5.32` 역사적 상수 보존) |
+| 양방향 라우팅 & 자동 복구 | ⭐⭐⭐⭐⭐ | 프론티어 플래너/리뷰어(`Carbon` / `Neon`)와 고속 실행기(`Gemini 4 Hydrogen`)를 양방향 전환하며, 실행 중 난관 봉착 시 플래너가 즉시 개입하는 궤적 중 복구(mid-trajectory recovery) 수행 |
 | 쿼터 절감 & 척추 호환성 | ⭐⭐⭐⭐⭐ | 단독 플래그십 대비 약 24% 쿼터 절감 효과를 달성하며 `model: inherit` 체인을 통해 하위 워커까지 하이브리드 정책 무손실 계승 |
 
 ### 능력치: Gemini 4 Hydrogen (`gemini-4-hydrogen-low|medium|high|xhigh`) — 1M 컨텍스트 초고속 데일리 에이전틱 엔진 (`inherit`)
@@ -84,13 +91,13 @@
 | XHigh 심층 추론 (`gemini-4-hydrogen-xhigh`) | ⭐⭐⭐⭐⭐ | 전용 `xhigh` 추론 티어 탑재로 고속 생성과 복잡한 멀티파일 코드 합성 능력을 동시에 확보 |
 | 1M 장문 컨텍스트 & 쿼터 수명 | ⭐⭐⭐⭐⭐ | 대규모 코드베이스 전수 스캔 및 통합 Gemini 쿼터 풀 절감에 최적화된 데일리 드라이버 |
 
-### 능력치: Gemini 4 Hydrogen Tiered XHigh (`Model="pro"` → `gemini-4-hydrogen-tiered-xhigh`; `gemini-pro-orchestrator-argon` 활성 / 단독 `gemini-4-argon-*` `AGY_CLI_V1523_RETIRED_STANDALONE_SLUGS` 퇴역)
+### 능력치: Gemini 4 Hydrogen Tiered XHigh (`Model="pro"` → `gemini-4-hydrogen-tiered-xhigh`; 단독 `gemini-4-argon-*` 및 `v1.6.0+` `gemini-pro-orchestrator-argon` `AGY_CLI_V161_RETIRED_STANDALONE_SLUGS` 퇴역)
 
 | 영역 | 점수 | 근거 |
 |---|---|---|
 | 정밀 실행 계획 | ⭐⭐⭐⭐⭐ | `UltimateMake` 이후 세부 마일스톤 분해 및 Execution Card 설계 (`terukirdo-plan`) |
 | 1차 마이크로 리뷰 | ⭐⭐⭐⭐⭐ | AST/구문 린트, AC 준수, 인터페이스 계약 심층 검토 (`first-reviewer`) |
-| 아키텍처/보안 교차 감사 | ⭐⭐⭐⭐⭐ | 경계 누수, 꼼수 코딩(`<NoWarn>`), 미검증 우회 차단; 단독 `gemini-4-argon-low|medium|high` CLI 슬러그 퇴역 이후에도 `gemini-pro-orchestrator-argon` 및 CLI `v1.5.12` ~ `v1.5.23` 서브에이전트 `Model="pro"`(`gemini-4-hydrogen-tiered-xhigh`)는 100% 활성 유지되어 교차 모델 분리 심판 보장 (`tech-expert`) |
+| 아키텍처/보안 교차 감사 | ⭐⭐⭐⭐⭐ | 경계 누수, 꼼수 코딩(`<NoWarn>`), 미검증 우회 차단; 단독 `gemini-4-argon-low|medium|high` 및 `v1.6.0+` `gemini-pro-orchestrator-argon` CLI 슬러그 퇴역 이후에도 CLI `v1.5.12` ~ `v1.6.1` 서브에이전트 `Model="pro"`(`gemini-4-hydrogen-tiered-xhigh`)는 100% 활성 유지되어 교차 모델 분리 심판 보장 (`tech-expert`) |
 
 ### 능력치: Gemini 4 Hydrogen Tiered High & Gemini 3.5 Flash-Lite (`Model="flash"` / `"flash_lite"` → `gemini-4-hydrogen-tiered-high` · `gemini-3.5-flash-lite`; 단독 `gemini-3.8-flash-*` `AGY_CLI_V1523_RETIRED_STANDALONE_SLUGS` 퇴역)
 
@@ -128,14 +135,14 @@
 
 ---
 
-## 최적 팀 편성 (v6.0 × CLI v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.23 / v1.5.20 [Live 20-Slug Catalog `AGY_CLI_V1532_CATALOG_MODELS == AGY_CLI_V1530_CATALOG_MODELS` · v1.5.16 Historical Alias · v1.5.12 Wire Baseline · SDK v0.1.24] Zero-Tax Ecosystem)
+## 최적 팀 편성 (v6.0 × CLI v1.6.1 / v1.6.0 [Live 23-Slug Catalog `AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS`] & Historical v1.5.32 / v1.5.30 / v1.5.29 / v1.5.23 / v1.5.20 / v1.5.16 / v1.5.12 · SDK v0.1.24 Zero-Tax Ecosystem)
 
 ```
 주인님 (Human / Sovereign Master)
 ├── 최종 의사결정, 승인 하달 (Master Approval Gate)
 │
-├── 테르키르도 지휘 척추 & 코어 구현 (`TypeName="self"`, `Model="inherit"` — 5-Mode Adaptive Session Spine)
-│   ├── [세션 모드 선택: Gemini 4 Carbon | Gemini 4 Neon (`High`/`XHigh`) | Orchestrator (`gemini-pro-orchestrator` / `-neon` / `-argon`) | Gemini 4 Hydrogen (`High`/`XHigh`) | Claude Opus/Sonnet 5.5]
+├── 테르키르도 지휘 척추 & 코어 구현 (`TypeName="self"`, `Model="inherit"` — 6-Mode Adaptive Session Spine)
+│   ├── [세션 모드 선택: Gemini 4 Carbon | Gemini 4 Neon (`High`/`XHigh`) | Gemini Helium (`High`/`XHigh`) | Orchestrator (`gemini-pro-orchestrator` / `-neon`; `-argon`은 `v1.6.0+` 퇴역) | Gemini 4 Hydrogen (`High`/`XHigh`) | Claude Opus/Sonnet 5.5]
 │   ├── 최상위 오케스트레이터 (Terukirdo — 단일 파티션 Tier 2 시 직접 Ralph Orchestrator 겸임 가능) & UltimateMake 기획 (Phase 2+3 Native `swarm` + Phase 4 전 `kill`)
 │   ├── 자동 검토 사령관 (`[TERUKIRDO_ROLE: legion-commander]` — Slash-Command Only, `personas/legion-commander.md`)
 │   ├── 단위 루프 지휘 (`[TERUKIRDO_ROLE: ralph-orchestrator]` — `personas/ralph-orchestrator.md`)
