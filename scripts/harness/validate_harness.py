@@ -867,6 +867,151 @@ def validate_skills_directory(base_dir, strict=False):
     return errors
 
 
+def validate_skills_json(base_dir: Path | str) -> list[str]:
+    base_root = Path(base_dir)
+    skills_json_path = base_root / ".agents" / "skills.json"
+    try:
+        exists_or_link = skills_json_path.exists() or skills_json_path.is_symlink()
+    except OSError:
+        exists_or_link = False
+    if not exists_or_link:
+        return []
+
+    if skills_json_path.is_symlink() or not skills_json_path.is_file():
+        return [".agents/skills.json must be a regular file inside workspace boundary"]
+
+    errors: list[str] = []
+    try:
+        raw_bytes = skills_json_path.read_bytes()
+    except Exception as e:
+        return [f"Failed to read .agents/skills.json: {e}"]
+
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        errors.append("UTF-8 BOM detected in .agents/skills.json")
+        raw_bytes = raw_bytes[3:]
+
+    try:
+        data = json.loads(raw_bytes.decode("utf-8"))
+    except Exception as e:
+        return [*errors, f"Invalid JSON in .agents/skills.json: {e}"]
+
+    if not isinstance(data, dict):
+        return [*errors, ".agents/skills.json root must be a JSON object"]
+
+    entries = data.get("entries")
+    if not isinstance(entries, list) or not entries:
+        errors.append(".agents/skills.json must define a non-empty 'entries' list")
+        return errors
+
+    resolved_base = base_root.resolve(strict=False)
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            errors.append(f".agents/skills.json entries[{idx}] must be a JSON object")
+            continue
+        raw_p = entry.get("path")
+        if not isinstance(raw_p, str) or not raw_p.strip():
+            errors.append(f".agents/skills.json entries[{idx}] missing non-empty string 'path'")
+            continue
+        clean_p = raw_p.strip()
+        if (
+            clean_p.lower().startswith("file:")
+            or clean_p.startswith(("~", "/", "\\", "\\\\", "//"))
+            or bool(_WINDOWS_DRIVE_PREFIX_RE.match(clean_p))
+            or os.path.isabs(clean_p)
+        ):
+            errors.append(
+                f".agents/skills.json entries[{idx}].path '{raw_p}' must be a workspace-relative path inside repository root"
+            )
+            continue
+        segments = [seg for seg in clean_p.replace("\\", "/").split("/") if seg != ""]
+        if not segments or ".." in segments or "." in segments:
+            errors.append(
+                f".agents/skills.json entries[{idx}].path '{raw_p}' must not contain '..' or '.' traversal segments"
+            )
+            continue
+        cand_dir = base_root.joinpath(*segments)
+        try:
+            cand_dir.resolve(strict=False).relative_to(resolved_base)
+        except (OSError, RuntimeError, ValueError):
+            errors.append(
+                f".agents/skills.json entries[{idx}].path '{raw_p}' resolves outside workspace boundary"
+            )
+            continue
+        if cand_dir.is_symlink() or not cand_dir.is_dir():
+            errors.append(
+                f".agents/skills.json entries[{idx}].path '{raw_p}' does not exist as a directory"
+            )
+
+    return errors
+
+
+def _validate_slash_codex_skill_md(base_dir: Path | str) -> list[str]:
+    base_root = Path(base_dir)
+    resolved_base = base_root.resolve(strict=False)
+    rel_skill = "docs/harness/slash-skills/codex/SKILL.md"
+    skill_md = base_root / "docs" / "harness" / "slash-skills" / "codex" / "SKILL.md"
+    if skill_md.is_symlink():
+        return [f"Symlinked slash-skill definition is forbidden: {rel_skill}"]
+    if not skill_md.is_file():
+        return [f"Missing required slash-skill definition: {rel_skill}"]
+    try:
+        skill_md.resolve(strict=False).relative_to(resolved_base)
+    except (OSError, RuntimeError, ValueError):
+        return [f"Slash-skill definition resolves outside workspace boundary: {rel_skill}"]
+
+    errors: list[str] = []
+    try:
+        raw_bytes = skill_md.read_bytes()
+        if raw_bytes.startswith(b"\xef\xbb\xbf"):
+            errors.append(f"UTF-8 BOM detected in {rel_skill}")
+            raw_bytes = raw_bytes[3:]
+        text = raw_bytes.decode("utf-8")
+    except Exception as e:
+        return [f"Failed to read {rel_skill}: {e}"]
+
+    metadata, _ = parse_frontmatter(text)
+    if not isinstance(metadata, dict):
+        errors.append(f"Invalid frontmatter in {rel_skill}: {metadata}")
+    else:
+        if metadata.get("name") != "codex":
+            errors.append(
+                f"Slash-skill name mismatch in {rel_skill}: frontmatter name '{metadata.get('name')}' != 'codex'"
+            )
+        desc = metadata.get("description")
+        if not isinstance(desc, str) or not desc.strip():
+            errors.append(f"Missing or empty description in {rel_skill} frontmatter")
+        elif "/codex" not in desc:
+            errors.append(f"Slash-skill {rel_skill} frontmatter description must document '/codex'")
+
+    for forbidden in FORBIDDEN_SKILL_PATTERNS:
+        if forbidden in text:
+            errors.append(f"Forbidden pattern '{forbidden}' found in {rel_skill}")
+
+    stripped = strip_code_blocks_and_inline(text)
+    for match in MD_LINK_RE.finditer(stripped):
+        raw_target = match.group(2).strip()
+        target = raw_target.split("#", 1)[0].strip()
+        if not target or target.startswith(("http://", "https://", "mailto:")):
+            continue
+        resolved = (skill_md.parent / target).resolve(strict=False)
+        try:
+            resolved.relative_to(resolved_base)
+        except (OSError, RuntimeError, ValueError):
+            errors.append(
+                f"Relative markdown link '{raw_target}' in {rel_skill} resolves outside workspace boundary"
+            )
+            continue
+        if not resolved.exists():
+            errors.append(f"Broken relative markdown link '{raw_target}' in {rel_skill}")
+
+    for match in SKILL_REL_PATH_RE.finditer(stripped):
+        ref_rel = match.group(0).rstrip(".,;:)")
+        if not (base_root / ref_rel).exists():
+            errors.append(f"Missing referenced skill path '{ref_rel}' in {rel_skill}")
+
+    return errors
+
+
 def validate_agents_md(base_dir: Path | str, strict: bool = False) -> list[str]:
     agents_md_path = Path(base_dir) / "AGENTS.md"
     if not agents_md_path.is_file():
@@ -1127,12 +1272,23 @@ def validate_harness(strict=False, base_dir=None):
     if strict:
         required_harness_scripts = [
             os.path.join("scripts", "hermes_guest.py"),
+            os.path.join("scripts", "harness", "codex_worker.py"),
         ]
         for rel_script in required_harness_scripts:
             full_script = os.path.join(base_dir, rel_script)
             if not os.path.isfile(full_script):
                 errors.append(f"Missing required harness script: {rel_script.replace(os.sep, '/')}")
+        if (Path(base_dir) / ".agents" / "skills" / "terukirdo-roles" / "SKILL.md").is_file():
+            sub_skill_rel = os.path.join(
+                ".agents", "skills", "terukirdo-roles", "sub-skills", "codex-worker.md"
+            )
+            if not os.path.isfile(os.path.join(base_dir, sub_skill_rel)):
+                errors.append(
+                    "Missing required sub-skill manual: .agents/skills/terukirdo-roles/sub-skills/codex-worker.md"
+                )
+        errors.extend(_validate_slash_codex_skill_md(base_path))
 
+    errors.extend(validate_skills_json(base_path))
     errors.extend(validate_agents_md(base_path, strict=strict))
     errors.extend(validate_gemini_md(base_path))
     errors.extend(validate_rules_directory(base_dir))

@@ -1,0 +1,239 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CodexWorkerEnvelope",
+  "description": "Canonical single-line ASCII-safe JSON stdout envelope (success or IETF RFC 9457 Problem Details) emitted by scripts/harness/codex_worker.py.",
+  "oneOf": [
+    {
+      "title": "CodexWorkerSuccessEnvelope",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["preflight", "exec", "resume", "review"]
+        },
+        "status": {
+          "type": "integer",
+          "const": 200
+        },
+        "exit_code": {
+          "type": "integer",
+          "const": 0
+        },
+        "session": {
+          "type": ["string", "null"]
+        },
+        "thread_id": {
+          "type": ["string", "null"]
+        },
+        "ephemeral": {
+          "type": "boolean"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "binary_path": {
+          "type": "string"
+        },
+        "binary_version": {
+          "type": "string"
+        },
+        "sandbox": {
+          "type": "string",
+          "enum": ["read-only", "workspace-write"]
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "usage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "input_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cached_input_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "output_tokens": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reasoning_output_tokens": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "input_tokens",
+            "cached_input_tokens",
+            "output_tokens",
+            "reasoning_output_tokens"
+          ]
+        },
+        "changed_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "last_message": {
+          "type": "string"
+        },
+        "last_message_truncated": {
+          "type": "boolean"
+        },
+        "structured_output": {
+          "type": ["object", "array", "string", "number", "boolean", "null"]
+        },
+        "stderr_excerpt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "schema_version",
+        "run_id",
+        "mode",
+        "status",
+        "exit_code",
+        "session",
+        "thread_id",
+        "ephemeral",
+        "round",
+        "binary_path",
+        "binary_version",
+        "sandbox",
+        "cwd",
+        "duration_ms",
+        "usage",
+        "changed_files",
+        "last_message",
+        "last_message_truncated",
+        "structured_output",
+        "stderr_excerpt"
+      ]
+    },
+    {
+      "title": "CodexWorkerProblemDetailsEnvelope",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^urn:terukirdo:codex-worker:problem:[a-z0-9-]+$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer",
+          "enum": [400, 401, 403, 408, 409, 422, 429, 502, 503, 504]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string",
+          "pattern": "^urn:terukirdo:codex-worker:run:[0-9a-fA-F-]+$"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": false
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "exit_code": {
+          "type": "integer",
+          "enum": [1, 2, 3, 4]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "session": {
+          "type": ["string", "null"]
+        },
+        "thread_id": {
+          "type": ["string", "null"]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changed_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "violations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "out_of_scope",
+                  "protected_tamper",
+                  "vcs_state",
+                  "reparse_escape",
+                  "hardlink_escape"
+                ]
+              }
+            },
+            "required": ["path", "kind"]
+          }
+        },
+        "stderr_excerpt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "status",
+        "detail",
+        "instance",
+        "ok",
+        "schema_version",
+        "exit_code",
+        "retryable",
+        "mode",
+        "session",
+        "thread_id",
+        "duration_ms",
+        "changed_files",
+        "violations",
+        "stderr_excerpt"
+      ]
+    }
+  ]
+}

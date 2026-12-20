@@ -63,6 +63,14 @@ FORCE_ASK_CMD_REGEX = [
 ]
 
 SLASH_TRIGGER_PATTERN = re.compile(r"(?:^|\s|\[|\"|\'|>)(/agent-legion|/legion)(?=$|\s|\]|\"|\'|:|<)")
+CODEX_SLASH_TRIGGER_PATTERN = re.compile(
+    r"(?:^|\s|\[|\"|\'|>)(/codex-worker|/codex)(?=$|\s|\]|\"|\'|:|<|,|\.|!|\?)",
+    re.IGNORECASE,
+)
+CODEX_OPERATOR_PROMPT_RE = re.compile(
+    r"(?:codex_worker\.py|sub-skills/codex-worker\.md|slash-skills/codex/SKILL\.md|\[HELIUM_CODEX_OPERATOR\])",
+    re.IGNORECASE,
+)
 SWARM_SLASH_PATTERN = re.compile(r"(?:^|\s|\[|\"|\'|>)(/swarm)(?=$|\s|\]|\"|\'|:|<|,|\.|!|\?)")
 ULTIMATE_MAKE_SLASH_PATTERN = re.compile(r"(?:^|\s|\[|\"|\'|>)(/ultimate-make)(?=$|\s|\]|\"|\'|:|<|,|\.|!|\?)")
 ULTIMATE_MAKE_USER_PATTERN = re.compile(
@@ -839,6 +847,39 @@ def check_swarm_invocation(args: dict, payload: dict) -> tuple[str, str]:
     )
 
 
+def _has_verified_user_codex_slash(payload: dict) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    last_user_input = payload.get("lastUserInput")
+    has_last_input = isinstance(last_user_input, str) and bool(last_user_input.strip())
+
+    transcript_path = _resolve_transcript_path(payload)
+    user_inputs: list[str] = []
+    if transcript_path is not None and transcript_path.is_file():
+        user_inputs = _parse_transcript_signals(transcript_path)["user_inputs"]
+    has_tx_user_input = bool(user_inputs)
+
+    has_verified_user_source = has_last_input or has_tx_user_input
+    last_input_ok = (not has_last_input) or bool(
+        CODEX_SLASH_TRIGGER_PATTERN.search(last_user_input)
+    )
+    tx_input_ok = (not has_tx_user_input) or bool(
+        CODEX_SLASH_TRIGGER_PATTERN.search(user_inputs[-1])
+    )
+
+    if not has_last_input and not has_tx_user_input:
+        root_tx = _resolve_root_transcript_path(payload)
+        if root_tx is not None:
+            root_user_inputs = _parse_transcript_signals(root_tx)["user_inputs"]
+            if root_user_inputs:
+                has_verified_user_source = True
+                tx_input_ok = bool(
+                    CODEX_SLASH_TRIGGER_PATTERN.search(root_user_inputs[-1])
+                )
+
+    return bool(has_verified_user_source and last_input_ok and tx_input_ok)
+
+
 def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
     type_name = (args.get("TypeName") or "").strip().lower()
     prompt = args.get("Prompt") or ""
@@ -944,6 +985,31 @@ def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
             return (
                 "deny",
                 f"Cross-Model Separation Violation: Role '{explicit_role_id}' requires Model='{expected_tier}', but got Model='{effective_model}'.",
+            )
+
+    raw_role_str = str(args.get("Role") or "").strip().lower()
+    is_codex_operator = (
+        explicit_role_id is None
+        and implied_role is None
+        and (
+            "codex" in raw_role_str
+            or bool(CODEX_OPERATOR_PROMPT_RE.search(prompt))
+        )
+    )
+    if is_codex_operator:
+        prompt_has_codex_slash = bool(CODEX_SLASH_TRIGGER_PATTERN.search(prompt))
+        user_has_codex_slash = _has_verified_user_codex_slash(payload)
+        if not (prompt_has_codex_slash and user_has_codex_slash):
+            if prompt_has_codex_slash and not user_has_codex_slash:
+                return (
+                    "deny",
+                    "Slash-Command-Only Policy Violation: Missing verified user input (/codex or /codex-worker); "
+                    "prompt-only self-authorization of 'Helium Codex Operator' is blocked.",
+                )
+            return (
+                "deny",
+                "Slash-Command-Only Policy Violation: 'Helium Codex Operator' CANNOT be triggered via natural language conversation. "
+                "It may ONLY be invoked when the user explicitly enters the '/codex' or '/codex-worker' slash command.",
             )
 
     return "allow", ""
@@ -1286,9 +1352,642 @@ def _extract_positional_cli_subcommands(
     return pos
 
 
-def _check_tokenized_deny_or_force_ask(verb: str, rest: list[str]) -> tuple[str, str]:
+def _is_codex_package_spec(spec: str) -> bool:
+    s = spec.strip().strip('"').strip("'").lower()
+    return (
+        s == "codex"
+        or s.startswith("codex@")
+        or s == "@openai/codex"
+        or s.startswith("@openai/codex@")
+    )
+
+
+def _is_safe_codex_info_only_args(args_list: list[str]) -> bool:
+    return bool(args_list) and all(
+        a in {"--version", "-V", "-v", "--help", "-h"} for a in args_list
+    )
+
+
+def _is_codex_worker_script_token(tok: str) -> bool:
+    norm = tok.strip().strip('"').strip("'").replace("\\", "/")
+    return os.path.basename(norm).lower() in {"codex_worker.py", "codex_worker"}
+
+
+def _format_inner_tokens_command(inner_tokens: list[str]) -> str:
+    parts: list[str] = []
+    for t in inner_tokens:
+        if not t:
+            parts.append('""')
+        elif any(c.isspace() or c in ";|&<>()" for c in t):
+            if '"' not in t:
+                parts.append(f'"{t}"')
+            elif "'" not in t:
+                parts.append(f"'{t}'")
+            else:
+                parts.append(t)
+        else:
+            parts.append(t)
+    return " ".join(parts)
+
+
+def _extract_js_runner_call_strings(verb: str, rest: list[str]) -> list[str]:
+    calls: list[str] = []
+    if verb in {"npx", "bunx"}:
+        inspect_c_short = True
+    elif verb in {"npm", "yarn", "pnpm", "bun"}:
+        pos = _extract_positional_cli_subcommands(
+            rest,
+            {
+                "-c",
+                "--call",
+                "--prefix",
+                "--cwd",
+                "--dir",
+                "--loglevel",
+                "--userconfig",
+                "--globalconfig",
+                "--cache",
+                "--registry",
+                "-w",
+                "--workspace",
+                "--package",
+                "-p",
+            },
+        )
+        inspect_c_short = bool(pos and pos[0] in {"exec", "dlx", "x"})
+    else:
+        return calls
+
+    idx = 0
+    while idx < len(rest):
+        rt = rest[idx]
+        rl = rt.lower()
+        if rt == "--":
+            break
+        if rl == "--call" or (inspect_c_short and rl == "-c"):
+            if idx + 1 < len(rest):
+                calls.append(rest[idx + 1])
+            idx += 2
+            continue
+        if rl.startswith("--call="):
+            calls.append(rt.split("=", 1)[1])
+            idx += 1
+            continue
+        if (
+            inspect_c_short
+            and rt.startswith("-c")
+            and not rt.startswith("--")
+            and len(rt) > 2
+        ):
+            calls.append(rt[2:].lstrip("="))
+            idx += 1
+            continue
+        idx += 1
+    return calls
+
+
+def _extract_py_runner_inner(
+    verb: str, rest: list[str]
+) -> tuple[str, list[str], bool] | None:
+    uv_pkg_two_arg = {
+        "--from",
+        "-w",
+        "--with",
+        "--with-editable",
+        "--with-requirements",
+        "-c",
+        "--constraints",
+        "-b",
+        "--build-constraints",
+        "--overrides",
+        "-i",
+        "--index",
+        "--default-index",
+        "--index-url",
+        "--extra-index-url",
+        "-f",
+        "--find-links",
+        "--upgrade-package",
+        "-P",
+        "--reinstall-package",
+        "--index-strategy",
+        "--keyring-provider",
+        "--resolution",
+        "--prerelease",
+        "--fork-strategy",
+        "--exclude-newer",
+        "--link-mode",
+        "-p",
+        "--python",
+        "--python-platform",
+        "--python-preference",
+        "--directory",
+        "--project",
+        "--config-file",
+        "--cache-dir",
+        "--color",
+        "--env-file",
+        "--group",
+        "--only-group",
+        "--extra",
+        "--package",
+        "--allow-insecure-host",
+    }
+
+    def _scan_pkg_runner_args(args_slice: list[str]) -> tuple[list[str], bool]:
+        saw_codex = False
+        i = 0
+        while i < len(args_slice):
+            t = args_slice[i]
+            tl = t.lower()
+            if t == "--":
+                return args_slice[i + 1 :], saw_codex
+            if tl in {"--from", "--spec", "-w", "--with"}:
+                val = args_slice[i + 1] if i + 1 < len(args_slice) else ""
+                if _is_codex_package_spec(val):
+                    saw_codex = True
+                i += 2
+                continue
+            if tl.startswith(("--from=", "--spec=", "--with=")):
+                val = t.split("=", 1)[1]
+                if _is_codex_package_spec(val):
+                    saw_codex = True
+                i += 1
+                continue
+            if tl in uv_pkg_two_arg or tl in {"--pip-args"}:
+                i += 2
+                continue
+            if t.startswith("-"):
+                i += 1
+                continue
+            return args_slice[i:], saw_codex
+        return [], saw_codex
+
+    if verb == "uvx":
+        inner, saw_c = _scan_pkg_runner_args(rest)
+        return ("pkg_exec", inner, saw_c)
+
+    if verb == "uv":
+        uv_global_two_arg = {
+            "--directory",
+            "--project",
+            "--config-file",
+            "--cache-dir",
+            "--python-preference",
+            "--color",
+            "--allow-insecure-host",
+        }
+        i = 0
+        sub = ""
+        sub_tail: list[str] = []
+        while i < len(rest):
+            t = rest[i]
+            tl = t.lower()
+            if t == "--":
+                break
+            if tl in uv_global_two_arg:
+                i += 2
+                continue
+            if t.startswith("-"):
+                i += 1
+                continue
+            sub = tl
+            sub_tail = rest[i + 1 :]
+            break
+        if sub == "tool":
+            j = 0
+            while j < len(sub_tail):
+                tt = sub_tail[j]
+                ttl = tt.lower()
+                if ttl in uv_global_two_arg:
+                    j += 2
+                    continue
+                if tt.startswith("-"):
+                    j += 1
+                    continue
+                if ttl == "run":
+                    inner, saw_c = _scan_pkg_runner_args(sub_tail[j + 1 :])
+                    return ("pkg_exec", inner, saw_c)
+                break
+            return ("other", sub_tail, False)
+        if sub == "run":
+            saw_c = False
+            k = 0
+            while k < len(sub_tail):
+                rt = sub_tail[k]
+                rtl = rt.lower()
+                if rt == "--":
+                    return ("cmd_exec", sub_tail[k + 1 :], saw_c)
+                if rt == "-m" or rtl == "--module":
+                    mod_name = sub_tail[k + 1] if k + 1 < len(sub_tail) else ""
+                    mod_rest = sub_tail[k + 2 :] if k + 1 < len(sub_tail) else []
+                    return ("cmd_exec", ["python", "-m", mod_name, *mod_rest], saw_c)
+                if rtl.startswith("--module="):
+                    mod_name = rt.split("=", 1)[1]
+                    return ("cmd_exec", ["python", "-m", mod_name, *sub_tail[k + 1 :]], saw_c)
+                if rt == "-s" or rtl in {"--script", "--gui-script"}:
+                    scr = sub_tail[k + 1] if k + 1 < len(sub_tail) else ""
+                    scr_rest = sub_tail[k + 2 :] if k + 1 < len(sub_tail) else []
+                    return ("cmd_exec", ["python", scr, *scr_rest], saw_c)
+                if rtl.startswith(("--script=", "--gui-script=")):
+                    scr = rt.split("=", 1)[1]
+                    return ("cmd_exec", ["python", scr, *sub_tail[k + 1 :]], saw_c)
+                if rtl in {"-w", "--with"}:
+                    val = sub_tail[k + 1] if k + 1 < len(sub_tail) else ""
+                    if _is_codex_package_spec(val):
+                        saw_c = True
+                    k += 2
+                    continue
+                if rtl.startswith("--with="):
+                    if _is_codex_package_spec(rt.split("=", 1)[1]):
+                        saw_c = True
+                    k += 1
+                    continue
+                if rtl in uv_pkg_two_arg:
+                    k += 2
+                    continue
+                if rt.startswith("-") and rt != "-":
+                    k += 1
+                    continue
+                return ("cmd_exec", sub_tail[k:], saw_c)
+            return ("cmd_exec", [], saw_c)
+        return ("other", rest, False)
+
+    if verb == "pipx":
+        i = 0
+        sub = ""
+        sub_tail = []
+        while i < len(rest):
+            t = rest[i]
+            if t.startswith("-"):
+                i += 1
+                continue
+            sub = t.lower()
+            sub_tail = rest[i + 1 :]
+            break
+        if sub == "run":
+            inner, saw_c = _scan_pkg_runner_args(sub_tail)
+            return ("pkg_exec", inner, saw_c)
+        return ("other", rest, False)
+
+    if verb == "poetry":
+        i = 0
+        sub = ""
+        sub_tail = []
+        while i < len(rest):
+            t = rest[i]
+            tl = t.lower()
+            if t in {"-C", "-P"} or tl in {"--directory", "--project"}:
+                i += 2
+                continue
+            if t.startswith("-"):
+                i += 1
+                continue
+            sub = tl
+            sub_tail = rest[i + 1 :]
+            break
+        if sub == "run":
+            k = 0
+            while k < len(sub_tail):
+                if sub_tail[k] == "--":
+                    return ("cmd_exec", sub_tail[k + 1 :], False)
+                if sub_tail[k].startswith("-"):
+                    k += 1
+                    continue
+                return ("cmd_exec", sub_tail[k:], False)
+            return ("cmd_exec", [], False)
+        return ("other", rest, False)
+
+    return None
+
+
+def _has_forbidden_codex_worker_flag(args_list: list[str]) -> str | None:
+    forbidden_flags = {
+        "--yolo",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--dangerously-bypass-hook-trust",
+        "--approve-for-me",
+        "--full-auto",
+        "--subagents",
+    }
+    forbidden_cfg_keys = {
+        "sandbox_mode",
+        "approval_policy",
+        "approvals_reviewer",
+        "multi_agent",
+        "multi_agent_v2",
+        "features.multi_agent",
+        "features.multi_agent_v2",
+    }
+    idx = 0
+    n = len(args_list)
+    while idx < n:
+        tok = args_list[idx]
+        low = tok.lower()
+        flag_head = low.split("=", 1)[0]
+        if flag_head in forbidden_flags:
+            return tok
+        if (
+            low == "danger-full-access"
+            or low.endswith("=danger-full-access")
+            or low == "-sdanger-full-access"
+        ):
+            return tok
+        if flag_head in {"-c", "--config"} or (
+            tok.startswith("-c") and not tok.startswith("--") and len(tok) > 2
+        ):
+            if "=" in tok and flag_head in {"-c", "--config"}:
+                kv = tok.split("=", 1)[1]
+            elif tok.startswith("-c") and not tok.startswith("--") and len(tok) > 2:
+                kv = tok[2:]
+            else:
+                kv = args_list[idx + 1] if idx + 1 < n else ""
+            cfg_k = kv.split("=", 1)[0].strip().lower()
+            if cfg_k in forbidden_cfg_keys or cfg_k.startswith(
+                ("sandbox_mode.", "approval_policy.")
+            ):
+                return f"{tok} {kv}".strip()
+        idx += 1
+    return None
+
+
+def _check_readonly_codex_worker_args(
+    script_args: list[str], active_role: str
+) -> tuple[str, str]:
+    if not script_args:
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke 'codex_worker.py' without an explicit read-only subcommand.",
+        )
+
+    bad_flag = _has_forbidden_codex_worker_flag(script_args)
+    if bad_flag is not None:
+        return (
+            "deny",
+            f"Forbidden Codex bypass/escalation flag '{bad_flag}' on codex_worker.py is strictly denied.",
+        )
+
+    if all(a in {"-h", "--help"} for a in script_args):
+        return "allow", ""
+
+    for tok in script_args:
+        low = tok.lower()
+        if (
+            low == "workspace-write"
+            or low.endswith("=workspace-write")
+            or low == "-sworkspace-write"
+        ):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run 'codex_worker.py' with 'workspace-write' sandbox.",
+            )
+        if low == "--allowed-file" or low.startswith("--allowed-file="):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '--allowed-file' to 'codex_worker.py'.",
+            )
+
+    two_arg_global = {
+        "--cwd",
+        "--codex-bin",
+        "--store-dir",
+        "--run-budget",
+        "--idle-budget",
+        "--model",
+        "-m",
+        "--reasoning",
+    }
+    eq_global_prefixes = (
+        "--cwd=",
+        "--codex-bin=",
+        "--store-dir=",
+        "--run-budget=",
+        "--idle-budget=",
+        "--model=",
+        "--reasoning=",
+    )
+    subcmd: str | None = None
+    sub_tail: list[str] = []
+    idx = 0
+    saw_help = False
+    while idx < len(script_args):
+        tok = script_args[idx]
+        low = tok.lower()
+        if tok in {"-h", "--help"}:
+            saw_help = True
+            idx += 1
+            continue
+        if low in two_arg_global:
+            idx += 2
+            continue
+        if low.startswith(eq_global_prefixes):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass unsupported global option '{tok}' to 'codex_worker.py'.",
+            )
+        subcmd = low
+        sub_tail = script_args[idx + 1 :]
+        break
+
+    if subcmd is None:
+        if saw_help:
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires an allowlisted read-only 'codex_worker.py' subcommand.",
+        )
+
+    if subcmd in {"preflight", "review"}:
+        return "allow", ""
+
+    if subcmd in {"exec", "resume"}:
+        if sub_tail and all(a in {"-h", "--help"} for a in sub_tail):
+            return "allow", ""
+        saw_explicit_readonly = False
+        s_idx = 0
+        while s_idx < len(sub_tail):
+            stok = sub_tail[s_idx]
+            slow = stok.lower()
+            if stok in {"-s", "--sandbox"}:
+                sval = sub_tail[s_idx + 1].strip().lower() if s_idx + 1 < len(sub_tail) else ""
+                if sval != "read-only":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires '--sandbox read-only' on 'codex_worker.py {subcmd}'.",
+                    )
+                saw_explicit_readonly = True
+                s_idx += 2
+                continue
+            if slow.startswith("--sandbox="):
+                sval = slow.split("=", 1)[1].strip()
+                if sval != "read-only":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires '--sandbox=read-only' on 'codex_worker.py {subcmd}'.",
+                    )
+                saw_explicit_readonly = True
+                s_idx += 1
+                continue
+            if stok.startswith("-s") and not stok.startswith("--") and len(stok) > 2:
+                sval = stok[2:].lstrip("=").strip().lower()
+                if sval != "read-only":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires '-s read-only' on 'codex_worker.py {subcmd}'.",
+                    )
+                saw_explicit_readonly = True
+                s_idx += 1
+                continue
+            s_idx += 1
+
+        if not saw_explicit_readonly:
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' must explicitly specify '--sandbox read-only' / '-s read-only' on 'codex_worker.py {subcmd}'.",
+            )
+        return "allow", ""
+
+    return (
+        "deny",
+        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'codex_worker.py {subcmd}'.",
+    )
+
+
+def _check_tokenized_deny_or_force_ask(
+    verb: str, rest: list[str], _tok_depth: int = 0
+) -> tuple[str, str]:
+    if _tok_depth > 5:
+        return "deny", "Nested command runner wrapper depth limit exceeded."
     if not verb or _is_exempt_search_or_echo_or_radio_segment(verb, rest):
         return "allow", ""
+
+    if verb == "codex":
+        if _is_safe_codex_info_only_args(rest):
+            return "allow", ""
+        return (
+            "deny",
+            "Direct raw 'codex' CLI execution is prohibited by Terukirdo safety policy. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+        )
+
+    if _is_codex_worker_script_token(verb):
+        bad_cw_direct = _has_forbidden_codex_worker_flag(rest)
+        if bad_cw_direct is not None:
+            return (
+                "deny",
+                f"Forbidden Codex bypass/escalation flag '{bad_cw_direct}' on codex_worker.py is strictly denied.",
+            )
+
+    if verb in {"npx", "bunx", "npm", "yarn", "pnpm", "bun"}:
+        for call_str in _extract_js_runner_call_strings(verb, rest):
+            for posix_flag in (False, True):
+                _, call_segs = _mask_quoted_and_split_segments(call_str, posix_quotes=posix_flag)
+                for c_seg in call_segs:
+                    c_rich = _tokenize_command_segment_rich(c_seg, posix_quotes=posix_flag)
+                    if not c_rich:
+                        continue
+                    c_toks = [t for t, _, _ in c_rich]
+                    c_unq = [u for _, _, u in c_rich]
+                    c_v = _normalize_cmd_verb(
+                        c_toks[0],
+                        posix_escape=_tok_posix_escape(posix_flag, c_unq, 0),
+                    )
+                    c_dec, c_rsn = _check_tokenized_deny_or_force_ask(
+                        c_v, c_toks[1:], _tok_depth + 1
+                    )
+                    if c_dec != "allow":
+                        return c_dec, c_rsn
+
+    if verb in {"npx", "bunx"}:
+        saw_codex_pkg = False
+        tool_tail: list[str] = []
+        r_i = 0
+        while r_i < len(rest):
+            rt = rest[r_i]
+            rl = rt.lower()
+            if rt == "--":
+                r_i += 1
+                if r_i < len(rest):
+                    cand_t = rest[r_i]
+                    if _is_codex_package_spec(cand_t) or _normalize_cmd_verb(cand_t) == "codex":
+                        saw_codex_pkg = True
+                        tool_tail = rest[r_i + 1 :]
+                    elif saw_codex_pkg:
+                        tool_tail = rest[r_i + 1 :]
+                break
+            if rl in {"-p", "--package"}:
+                pkg_v = rest[r_i + 1] if r_i + 1 < len(rest) else ""
+                if _is_codex_package_spec(pkg_v):
+                    saw_codex_pkg = True
+                r_i += 2
+                continue
+            if rl.startswith("--package="):
+                pkg_v = rt.split("=", 1)[1]
+                if _is_codex_package_spec(pkg_v):
+                    saw_codex_pkg = True
+                r_i += 1
+                continue
+            if rl in {"-c", "--call"}:
+                call_v = rest[r_i + 1] if r_i + 1 < len(rest) else ""
+                if "codex" in call_v.lower():
+                    return (
+                        "deny",
+                        "Direct raw '@openai/codex' execution via npx/bunx is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+                    )
+                r_i += 2
+                continue
+            if rl.startswith("--call="):
+                if "codex" in rt.split("=", 1)[1].lower():
+                    return (
+                        "deny",
+                        "Direct raw '@openai/codex' execution via npx/bunx is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+                    )
+                r_i += 1
+                continue
+            if rt.startswith("-"):
+                r_i += 1
+                continue
+            if _is_codex_package_spec(rt) or _normalize_cmd_verb(rt) == "codex":
+                saw_codex_pkg = True
+                tool_tail = rest[r_i + 1 :]
+            elif saw_codex_pkg:
+                tool_tail = rest[r_i + 1 :]
+            break
+        if saw_codex_pkg and not _is_safe_codex_info_only_args(tool_tail):
+            return (
+                "deny",
+                "Direct raw '@openai/codex' execution via npx/bunx is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+            )
+
+    if verb in {"node", "nodejs"}:
+        n_i = 0
+        while n_i < len(rest):
+            nt = rest[n_i]
+            nl = nt.lower()
+            if nt == "--":
+                n_i += 1
+                break
+            if nl in {"-e", "--eval", "-p", "--print"} or nl.startswith(("--eval=", "--print=")):
+                break
+            if nl in {"-r", "--require", "--import", "--loader", "--experimental-loader", "--conditions"} or nt == "-C":
+                n_i += 2
+                continue
+            if nt.startswith("-"):
+                n_i += 1
+                continue
+            break
+        if n_i < len(rest):
+            script_tok = rest[n_i].strip().strip('"').strip("'").replace("\\", "/")
+            script_base = os.path.basename(script_tok).lower()
+            if script_base in {"codex.js", "codex.mjs", "codex.cjs"} or "@openai/codex" in script_tok.lower():
+                node_tail = rest[n_i + 1 :]
+                if not _is_safe_codex_info_only_args(node_tail):
+                    return (
+                        "deny",
+                        "Direct raw 'node *codex.js' execution is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+                    )
 
     if verb == "format-volume":
         return "deny", "Destructive command detected: destructive disk formatting (Format-Volume)"
@@ -1420,11 +2119,21 @@ def _check_tokenized_deny_or_force_ask(verb: str, rest: list[str]) -> tuple[str,
                 "Production-impacting command: Fastlane mobile release action requires explicit confirmation.",
             )
 
-    elif verb in {"npm", "yarn", "pnpm"}:
+    elif verb in {"npm", "yarn", "pnpm", "bun"}:
+        saw_pkg_codex = False
+        for r_idx, r_tok in enumerate(rest):
+            r_low = r_tok.lower()
+            if r_low in {"--package", "-p"} and r_idx + 1 < len(rest):
+                if _is_codex_package_spec(rest[r_idx + 1]):
+                    saw_pkg_codex = True
+            elif r_low.startswith("--package="):
+                if _is_codex_package_spec(r_tok.split("=", 1)[1]):
+                    saw_pkg_codex = True
         pos = _extract_positional_cli_subcommands(
             rest,
             {
                 "-c",
+                "--call",
                 "--prefix",
                 "--cwd",
                 "--dir",
@@ -1435,9 +2144,46 @@ def _check_tokenized_deny_or_force_ask(verb: str, rest: list[str]) -> tuple[str,
                 "--registry",
                 "-w",
                 "--workspace",
+                "--package",
+                "-p",
             },
         )
-        if pos and pos[0] == "install":
+        if pos and pos[0] in {"exec", "dlx", "x"}:
+            target_pkg = pos[1] if len(pos) >= 2 else ""
+            if saw_pkg_codex or _is_codex_package_spec(target_pkg) or _normalize_cmd_verb(target_pkg) == "codex":
+                sub_pos_idx = -1
+                for idx_r, rt in enumerate(rest):
+                    if rt.lower() == pos[0]:
+                        sub_pos_idx = idx_r
+                        break
+                tail_after_sub = rest[sub_pos_idx + 1 :] if sub_pos_idx >= 0 else []
+                cleaned_tail: list[str] = []
+                skip_next = False
+                dropped_target = False
+                for tt in tail_after_sub:
+                    if skip_next:
+                        skip_next = False
+                        continue
+                    tl = tt.lower()
+                    if tt == "--":
+                        continue
+                    if tl in {"--package", "-p"}:
+                        skip_next = True
+                        continue
+                    if tl.startswith("--package=") or tl in {"-y", "--yes", "-q", "--quiet"}:
+                        continue
+                    if not dropped_target and (
+                        _is_codex_package_spec(tt) or _normalize_cmd_verb(tt) == "codex"
+                    ):
+                        dropped_target = True
+                        continue
+                    cleaned_tail.append(tt)
+                if not _is_safe_codex_info_only_args(cleaned_tail):
+                    return (
+                        "deny",
+                        f"Direct raw '@openai/codex' execution via '{verb} {pos[0]}' is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+                    )
+        if verb != "bun" and pos and pos[0] == "install":
             return (
                 "force_ask",
                 "Production-impacting command: package dependency installation requires explicit confirmation.",
@@ -1499,6 +2245,13 @@ def _check_tokenized_deny_or_force_ask(verb: str, rest: list[str]) -> tuple[str,
                             "force_ask",
                             "Production-impacting command: python package installation requires explicit confirmation.",
                         )
+                if mod_name == "codex_worker" or mod_name.endswith(".codex_worker"):
+                    bad_mod_flag = _has_forbidden_codex_worker_flag(mod_tail)
+                    if bad_mod_flag is not None:
+                        return (
+                            "deny",
+                            f"Forbidden Codex bypass/escalation flag '{bad_mod_flag}' on codex_worker.py is strictly denied.",
+                        )
                 break
             if pt in {"-X", "-W", "--check-hash-based-pycs"}:
                 idx_p += 2
@@ -1506,7 +2259,40 @@ def _check_tokenized_deny_or_force_ask(verb: str, rest: list[str]) -> tuple[str,
             if pt.startswith("-"):
                 idx_p += 1
                 continue
+            if _is_codex_worker_script_token(pt):
+                bad_cw_flag = _has_forbidden_codex_worker_flag(rest[idx_p + 1 :])
+                if bad_cw_flag is not None:
+                    return (
+                        "deny",
+                        f"Forbidden Codex bypass/escalation flag '{bad_cw_flag}' on codex_worker.py is strictly denied.",
+                    )
             break
+
+    elif verb in {"uv", "uvx", "pipx", "poetry"}:
+        py_run = _extract_py_runner_inner(verb, rest)
+        if py_run is not None:
+            r_kind, r_tokens, saw_codex_flag = py_run
+            if r_kind == "pkg_exec":
+                first_tok = r_tokens[0] if r_tokens else ""
+                tail_toks = r_tokens[1:] if len(r_tokens) > 1 else []
+                if saw_codex_flag or _is_codex_package_spec(first_tok) or _normalize_cmd_verb(first_tok) == "codex":
+                    if not _is_safe_codex_info_only_args(tail_toks):
+                        return (
+                            "deny",
+                            f"Direct raw '@openai/codex' execution via '{verb}' is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+                        )
+            elif saw_codex_flag:
+                return (
+                    "deny",
+                    f"Direct raw '@openai/codex' execution via '{verb}' is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+                )
+            if r_kind in {"pkg_exec", "cmd_exec"} and r_tokens:
+                inner_v = _normalize_cmd_verb(r_tokens[0])
+                inner_dec, inner_rsn = _check_tokenized_deny_or_force_ask(
+                    inner_v, r_tokens[1:], _tok_depth + 1
+                )
+                if inner_dec != "allow":
+                    return inner_dec, inner_rsn
 
     elif verb in {"flutter", "dart"}:
         pos = _extract_positional_cli_subcommands(rest, {"-d", "--device-id", "--packages"})
@@ -2052,12 +2838,18 @@ def _check_readonly_role_command_mode(
                     saw_info_flag = True
                     idx += 1
                     continue
-                if tok in {"-X", "-W"}:
+                if tok in {"-X", "-W", "--check-hash-based-pycs"}:
                     idx += 2
                     continue
                 if tok.startswith("-"):
                     idx += 1
                     continue
+                if _is_codex_worker_script_token(tok):
+                    cw_dec, cw_rsn = _check_readonly_codex_worker_args(
+                        rest[idx + 1 :], active_role
+                    )
+                    if cw_dec != "allow":
+                        return cw_dec, cw_rsn
                 ran_explicit_target = True
                 break
 
@@ -2066,6 +2858,11 @@ def _check_readonly_role_command_mode(
                     "deny",
                     f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke interactive or piped stdin Python without an explicit script or allowlisted module.",
                 )
+
+        elif _is_codex_worker_script_token(verb) or _is_codex_worker_script_token(raw_verb_tok):
+            cw_dec, cw_rsn = _check_readonly_codex_worker_args(rest, active_role)
+            if cw_dec != "allow":
+                return cw_dec, cw_rsn
 
         elif verb in {"powershell", "pwsh"}:
             idx = 0
@@ -2253,7 +3050,7 @@ def _check_readonly_role_command_mode(
                     f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot launch interactive 'wsl'.",
                 )
 
-        elif verb == "npx":
+        elif verb in {"npx", "bunx"}:
             if not rest:
                 return (
                     "deny",
@@ -2297,7 +3094,7 @@ def _check_readonly_role_command_mode(
             if sub_dec != "allow":
                 return sub_dec, sub_rsn
 
-        elif verb in {"npm", "pnpm", "yarn"}:
+        elif verb in {"npm", "pnpm", "yarn", "bun"}:
             low_rest = [a.lower() for a in rest]
             sub_idx = 0
             saw_info = False
@@ -2360,6 +3157,48 @@ def _check_readonly_role_command_mode(
             t_dec, t_rsn = _check_readonly_tool_or_formatter(verb, rest, active_role)
             if t_dec != "allow":
                 return t_dec, t_rsn
+
+        elif verb in {"uv", "uvx", "pipx", "poetry"}:
+            py_ro = _extract_py_runner_inner(verb, rest)
+            if py_ro is None:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute '{verb}'.",
+                )
+            ro_kind, ro_inner, _ = py_ro
+            if ro_kind == "pkg_exec":
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute ephemeral package runner '{verb}'.",
+                )
+            if ro_kind == "cmd_exec":
+                if not ro_inner or ro_inner[0] == "-":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke bare or stdin '{verb} run'.",
+                    )
+                ro_inner_cmd = _format_inner_tokens_command(ro_inner)
+                ro_sub_dec, ro_sub_rsn = check_readonly_role_command(
+                    ro_inner_cmd, active_role, _depth + 1, shell_mode=inherited_mode
+                )
+                if ro_sub_dec != "allow":
+                    return ro_sub_dec, ro_sub_rsn
+            else:
+                non_flag_ro = [t.lower() for t in rest if not t.startswith("-")]
+                if not rest:
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke bare '{verb}'.",
+                    )
+                if all(t in {"--version", "-V", "-v", "--help", "-h"} for t in rest):
+                    pass
+                elif non_flag_ro and non_flag_ro[0] in {"version", "help", "check", "show", "about", "list"}:
+                    pass
+                else:
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute mutating '{verb}' subcommand.",
+                    )
 
         elif verb == "curl":
             idx_c = 0
@@ -4932,6 +5771,37 @@ def _check_command_segment(
                 )
                 return _merge_hook_decisions([*sub_results, nested_res])
             break
+    elif verb in {"npx", "bunx", "npm", "yarn", "pnpm", "bun"}:
+        for call_cmd in _extract_js_runner_call_strings(verb, rest):
+            if call_cmd.strip():
+                nested_res = check_command_line(
+                    call_cmd,
+                    repo_root_str,
+                    _depth + 1,
+                    shell_mode="auto",
+                    cwd_str=effective_cwd,
+                    _cwd_mutated=local_cwd_mutated,
+                )
+                if nested_res[0] == "deny":
+                    return nested_res
+                if nested_res[0] != "allow":
+                    sub_results.append(nested_res)
+    elif verb in {"uv", "uvx", "pipx", "poetry"}:
+        py_seg = _extract_py_runner_inner(verb, rest)
+        if py_seg is not None and py_seg[0] in {"pkg_exec", "cmd_exec"} and py_seg[1]:
+            inner_py_cmd = _format_inner_tokens_command(py_seg[1])
+            nested_res = check_command_line(
+                inner_py_cmd,
+                repo_root_str,
+                _depth + 1,
+                shell_mode=inherited_mode,
+                cwd_str=effective_cwd,
+                _cwd_mutated=local_cwd_mutated,
+            )
+            if nested_res[0] == "deny":
+                return nested_res
+            if nested_res[0] != "allow":
+                sub_results.append(nested_res)
 
     if verb == "git":
         idx = 0
@@ -6119,6 +6989,441 @@ def build_allowed_prefixes(payload: dict, repo_root_str: str) -> list[str]:
     return allowed_prefixes
 
 
+def _codex_worker_args_require_slash(worker_args: list[str]) -> bool:
+    if not worker_args:
+        return True
+    if all(a in {"-h", "--help"} for a in worker_args):
+        return False
+
+    two_arg_global = {
+        "--cwd",
+        "--codex-bin",
+        "--store-dir",
+        "--run-budget",
+        "--idle-budget",
+        "--model",
+        "-m",
+        "--reasoning",
+    }
+    eq_global_prefixes = (
+        "--cwd=",
+        "--codex-bin=",
+        "--store-dir=",
+        "--run-budget=",
+        "--idle-budget=",
+        "--model=",
+        "--reasoning=",
+    )
+    subcmd: str | None = None
+    sub_tail: list[str] = []
+    idx = 0
+    saw_help = False
+    while idx < len(worker_args):
+        tok = worker_args[idx]
+        low = tok.lower()
+        if tok in {"-h", "--help"}:
+            saw_help = True
+            idx += 1
+            continue
+        if low in two_arg_global:
+            idx += 2
+            continue
+        if low.startswith(eq_global_prefixes):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            return True
+        subcmd = low
+        sub_tail = worker_args[idx + 1 :]
+        break
+
+    if subcmd is None:
+        return not saw_help
+
+    if subcmd == "preflight":
+        preflight_two_arg_local = {
+            "--cwd",
+            "--codex-bin",
+            "--store-dir",
+            "--run-budget",
+            "--idle-budget",
+            "--timeout",
+            "--model",
+            "-m",
+            "--reasoning",
+        }
+        preflight_eq_local_prefixes = (
+            "--cwd=",
+            "--codex-bin=",
+            "--store-dir=",
+            "--run-budget=",
+            "--idle-budget=",
+            "--timeout=",
+            "--model=",
+            "-m=",
+            "--reasoning=",
+        )
+        p_idx = 0
+        while p_idx < len(sub_tail):
+            ptok = sub_tail[p_idx]
+            plow = ptok.lower()
+            if ptok in {"-h", "--help"}:
+                p_idx += 1
+                continue
+            if plow in preflight_two_arg_local:
+                if p_idx + 1 >= len(sub_tail):
+                    return True
+                p_idx += 2
+                continue
+            if plow.startswith(preflight_eq_local_prefixes):
+                p_idx += 1
+                continue
+            # Fail-closed on --live-probe, abbreviated --live/--li*, unknown options, or positional args
+            return True
+        return False
+
+    if subcmd in {"exec", "resume", "review"}:
+        if sub_tail and all(a in {"-h", "--help"} for a in sub_tail):
+            return False
+        return True
+
+    return True
+
+
+def _command_requires_codex_slash_mode(
+    cmd: str, _depth: int, posix_quotes: bool
+) -> bool:
+    if _depth > 5 or not cmd.strip():
+        return False
+
+    _, segments = _mask_quoted_and_split_segments(cmd, posix_quotes=posix_quotes)
+    inherited_mode = "posix" if posix_quotes else "windows"
+
+    for seg in segments:
+        clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
+        if not clean_seg:
+            continue
+
+        unwrapped = _unwrap_grouping_segment(clean_seg, posix_quotes=posix_quotes)
+        if unwrapped is not None:
+            if unwrapped and _command_requires_codex_slash(
+                unwrapped, _depth + 1, shell_mode=inherited_mode
+            ):
+                return True
+            continue
+
+        for sub_expr in _extract_command_substitutions(clean_seg, posix_quotes=posix_quotes):
+            if _command_requires_codex_slash(
+                sub_expr, _depth + 1, shell_mode=inherited_mode
+            ):
+                return True
+
+        seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
+        rich_tokens = _tokenize_command_segment_rich(clean_seg, posix_quotes=posix_quotes)
+        if not rich_tokens:
+            continue
+        tokens = [t for t, _, _ in rich_tokens]
+        tok_offsets = [off for _, off, _ in rich_tokens]
+        tok_unquoted = [u for _, _, u in rich_tokens]
+
+        verb_idx, _, split_strings, _, _ = _consume_leading_env_and_wrappers(
+            tokens,
+            is_readonly_role=False,
+            active_role="",
+            posix_quotes=posix_quotes,
+            token_unquoted=tok_unquoted,
+        )
+        for sp_cmd in split_strings:
+            if _command_requires_codex_slash(
+                sp_cmd, _depth + 1, shell_mode=inherited_mode
+            ):
+                return True
+
+        m_ps_var_m = PS_VAR_ASSIGN_SEG_RE.match(seg_masked)
+        m_ps_var_c = PS_VAR_ASSIGN_SEG_RE.match(clean_seg) if m_ps_var_m else None
+        if m_ps_var_m and m_ps_var_c:
+            rhs_masked = seg_masked[m_ps_var_m.end() :].strip()
+            rhs_clean = clean_seg[m_ps_var_c.end() :].strip()
+            if rhs_masked and not PS_PURE_SCALAR_RHS_MASKED_RE.fullmatch(rhs_masked):
+                if _command_requires_codex_slash(
+                    rhs_clean, _depth + 1, shell_mode=inherited_mode
+                ):
+                    return True
+            continue
+
+        if verb_idx >= len(tokens):
+            continue
+
+        if verb_idx > 0 and tokens[verb_idx].lstrip().startswith(("(", "{", "$(")):
+            rem_sub = clean_seg[tok_offsets[verb_idx] :].strip()
+            post_unwrapped = _unwrap_grouping_segment(rem_sub, posix_quotes=posix_quotes)
+            if post_unwrapped is not None:
+                if post_unwrapped and _command_requires_codex_slash(
+                    post_unwrapped, _depth + 1, shell_mode=inherited_mode
+                ):
+                    return True
+                continue
+
+        raw_verb_tok = tokens[verb_idx]
+        verb = _normalize_cmd_verb(
+            raw_verb_tok,
+            posix_escape=_tok_posix_escape(posix_quotes, tok_unquoted, verb_idx),
+        )
+        rest = tokens[verb_idx + 1 :]
+        if not verb or _is_exempt_search_or_echo_or_radio_segment(verb, rest):
+            continue
+
+        if _is_codex_worker_script_token(verb) or _is_codex_worker_script_token(raw_verb_tok):
+            if _codex_worker_args_require_slash(rest):
+                return True
+            continue
+
+        if PYTHON_EXEC_RE.match(verb):
+            idx_p = 0
+            while idx_p < len(rest):
+                pt = rest[idx_p]
+                if pt == "-":
+                    break
+                if pt == "-c" or (pt.startswith("-c") and len(pt) > 2):
+                    inline_code = (
+                        (rest[idx_p + 1] if idx_p + 1 < len(rest) else "")
+                        if pt == "-c"
+                        else pt[2:]
+                    )
+                    if re.search(
+                        r"\bcodex_worker\b[\s\S]*\b(?:main|run_codex_worker|execute_codex_process)\s*\(",
+                        inline_code,
+                    ):
+                        return True
+                    break
+                if pt == "-m" or (pt.startswith("-m") and len(pt) > 2):
+                    if pt == "-m":
+                        mod_name = rest[idx_p + 1].strip().lower() if idx_p + 1 < len(rest) else ""
+                        mod_tail = rest[idx_p + 2 :] if idx_p + 1 < len(rest) else []
+                    else:
+                        mod_name = pt[2:].strip().strip('"').strip("'").lower()
+                        mod_tail = rest[idx_p + 1 :]
+                    if mod_name == "codex_worker" or mod_name.endswith(".codex_worker"):
+                        if _codex_worker_args_require_slash(mod_tail):
+                            return True
+                    break
+                if pt in {"-X", "-W", "--check-hash-based-pycs"}:
+                    idx_p += 2
+                    continue
+                if pt.startswith("-"):
+                    idx_p += 1
+                    continue
+                if _is_codex_worker_script_token(pt):
+                    if _codex_worker_args_require_slash(rest[idx_p + 1 :]):
+                        return True
+                break
+            continue
+
+        if verb in {"powershell", "pwsh"}:
+            for scan_idx, scan_tok in enumerate(rest):
+                low_scan = scan_tok.lower()
+                if low_scan in {"-f", "-file", "/f"}:
+                    if scan_idx + 1 < len(rest) and _is_codex_worker_script_token(rest[scan_idx + 1]):
+                        if _codex_worker_args_require_slash(rest[scan_idx + 2 :]):
+                            return True
+                    break
+                if _is_pwsh_command_flag(low_scan):
+                    inner_cmd = " ".join(rest[scan_idx + 1 :]).strip()
+                    if inner_cmd and _command_requires_codex_slash(
+                        inner_cmd, _depth + 1, shell_mode="windows"
+                    ):
+                        return True
+                    break
+                if _is_pwsh_encoded_flag(low_scan) and scan_idx + 1 < len(rest):
+                    try:
+                        decoded_bytes = base64.b64decode(rest[scan_idx + 1].strip(), validate=True)
+                        decoded_cmd = decoded_bytes.decode("utf-16-le")
+                    except Exception:
+                        return True
+                    if _command_requires_codex_slash(
+                        decoded_cmd, _depth + 1, shell_mode="windows"
+                    ):
+                        return True
+                    break
+            idx_ps = 0
+            while idx_ps < len(rest):
+                tok_ps = rest[idx_ps]
+                low_ps = tok_ps.lower()
+                if low_ps in {
+                    "-noprofile", "-nop", "-noninteractive", "-noni", "-nologo", "-nol",
+                    "-noexit", "-noe", "-sta", "-mta", "-login", "-l",
+                }:
+                    idx_ps += 1
+                    continue
+                if low_ps in {
+                    "-workingdirectory", "-wd", "-configurationfile", "-settingsfile",
+                    "-custompipename", "-configurationname", "-cn", "-config", "-version",
+                    "-v", "-executionpolicy", "-ep", "-windowstyle", "-w", "-inputformat",
+                    "-if", "-outputformat", "-of",
+                }:
+                    idx_ps += 2
+                    continue
+                if low_ps in {"-f", "-file", "/f"} or _is_pwsh_command_flag(low_ps) or _is_pwsh_encoded_flag(low_ps):
+                    break
+                if not low_ps.startswith("-"):
+                    inner_cmd = " ".join(rest[idx_ps:]).strip()
+                    if inner_cmd and _command_requires_codex_slash(
+                        inner_cmd, _depth + 1, shell_mode="windows"
+                    ):
+                        return True
+                    break
+                idx_ps += 1
+            continue
+
+        if verb == "cmd":
+            idx_c = 0
+            while idx_c < len(rest):
+                tok_c = rest[idx_c]
+                low_c = tok_c.lower()
+                if low_c in {"/d", "/s", "/q", "/a", "/u"} or low_c.startswith(("/e:", "/v:", "/f:")):
+                    idx_c += 1
+                    continue
+                if low_c in {"/c", "/k"} or (low_c.startswith(("/c", "/k")) and len(tok_c) > 2):
+                    inner_parts = rest[idx_c + 1 :] if len(tok_c) == 2 else [tok_c[2:]] + rest[idx_c + 1 :]
+                    inner_cmd = " ".join(inner_parts).strip()
+                    if inner_cmd and _command_requires_codex_slash(
+                        inner_cmd, _depth + 1, shell_mode="windows"
+                    ):
+                        return True
+                    break
+                idx_c += 1
+            continue
+
+        if verb in {"bash", "sh", "zsh"}:
+            idx_b = 0
+            while idx_b < len(rest):
+                tok_b = rest[idx_b]
+                if re.match(r"^-[A-Za-z]*c$", tok_b):
+                    if idx_b + 1 < len(rest) and _command_requires_codex_slash(
+                        rest[idx_b + 1], _depth + 1, shell_mode="posix"
+                    ):
+                        return True
+                    break
+                m_att = re.match(r"^-[A-Za-z]*c(.+)$", tok_b)
+                if m_att:
+                    if _command_requires_codex_slash(
+                        m_att.group(1).strip(), _depth + 1, shell_mode="posix"
+                    ):
+                        return True
+                    break
+                if tok_b in {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}:
+                    idx_b += 2
+                    continue
+                if tok_b.startswith(("-", "+")):
+                    idx_b += 1
+                    continue
+                if _is_codex_worker_script_token(tok_b) and _codex_worker_args_require_slash(rest[idx_b + 1 :]):
+                    return True
+                break
+            continue
+
+        if verb == "wsl":
+            idx_w = 0
+            while idx_w < len(rest):
+                tok_w = rest[idx_w]
+                if tok_w in {"-d", "--distribution", "-u", "--user", "--cd"}:
+                    idx_w += 2
+                    continue
+                if tok_w in {"-e", "--exec", "--"}:
+                    inner_cmd = " ".join(rest[idx_w + 1 :]).strip()
+                    if inner_cmd and _command_requires_codex_slash(
+                        inner_cmd, _depth + 1, shell_mode="posix"
+                    ):
+                        return True
+                    break
+                if tok_w.startswith("-"):
+                    idx_w += 1
+                    continue
+                inner_cmd = " ".join(rest[idx_w:]).strip()
+                if inner_cmd and _command_requires_codex_slash(
+                    inner_cmd, _depth + 1, shell_mode="posix"
+                ):
+                    return True
+                break
+            continue
+
+        if verb in {"npx", "bunx", "npm", "yarn", "pnpm", "bun"}:
+            for call_cmd in _extract_js_runner_call_strings(verb, rest):
+                if call_cmd.strip() and _command_requires_codex_slash(
+                    call_cmd, _depth + 1, shell_mode="auto"
+                ):
+                    return True
+            continue
+
+        if verb in {"uv", "uvx", "pipx", "poetry"}:
+            py_seg = _extract_py_runner_inner(verb, rest)
+            if py_seg is not None and py_seg[0] in {"pkg_exec", "cmd_exec"} and py_seg[1]:
+                if _command_requires_codex_slash(
+                    _format_inner_tokens_command(py_seg[1]),
+                    _depth + 1,
+                    shell_mode=inherited_mode,
+                ):
+                    return True
+            continue
+
+        if verb == "xargs":
+            x_toks = _extract_xargs_command(rest)
+            if x_toks and _command_requires_codex_slash(
+                _format_inner_tokens_command(x_toks),
+                _depth + 1,
+                shell_mode=inherited_mode,
+            ):
+                return True
+            continue
+
+        if verb == "find":
+            f_i = 0
+            while f_i < len(rest):
+                if rest[f_i].lower() in {"-exec", "-execdir", "-ok", "-okdir"}:
+                    end_i = f_i + 1
+                    while end_i < len(rest) and rest[end_i] not in {";", "+"}:
+                        end_i += 1
+                    inner_f = [t for t in rest[f_i + 1 : end_i] if t != "{}"]
+                    if inner_f and _command_requires_codex_slash(
+                        _format_inner_tokens_command(inner_f),
+                        _depth + 1,
+                        shell_mode=inherited_mode,
+                    ):
+                        return True
+                    f_i = end_i + 1
+                    continue
+                f_i += 1
+
+    return False
+
+
+def _command_requires_codex_slash(
+    cmd: str, _depth: int = 0, shell_mode: str = "auto"
+) -> bool:
+    if not isinstance(cmd, str) or not cmd.strip() or _depth > 5:
+        return False
+    if shell_mode == "windows":
+        return _command_requires_codex_slash_mode(cmd, _depth, posix_quotes=False)
+    if shell_mode == "posix":
+        return _command_requires_codex_slash_mode(cmd, _depth, posix_quotes=True)
+    return _command_requires_codex_slash_mode(
+        cmd, _depth, posix_quotes=False
+    ) or _command_requires_codex_slash_mode(cmd, _depth, posix_quotes=True)
+
+
+def check_codex_slash_command_gate(cmd: str, payload: dict) -> tuple[str, str]:
+    if not _command_requires_codex_slash(cmd):
+        return "allow", ""
+    if _has_verified_user_codex_slash(payload):
+        return "allow", ""
+    return (
+        "deny",
+        "Slash-Command-Only Policy Violation: 'codex_worker.py' live GPT execution "
+        "(exec/resume/review/--live-probe) CANNOT be triggered via natural language conversation. "
+        "It requires an explicit '/codex' or '/codex-worker' user slash command.",
+    )
+
+
 def main() -> int:
     try:
         try:
@@ -6193,6 +7498,10 @@ def main() -> int:
                 return 0
             raw_cwd = payload.get("cwd")
             effective_cwd = raw_cwd.strip() if isinstance(raw_cwd, str) and raw_cwd.strip() else repo_root_str
+            codex_slash_dec, codex_slash_rsn = check_codex_slash_command_gate(cmd, payload)
+            if codex_slash_dec != "allow":
+                respond_pre_tool_decision(codex_slash_dec, codex_slash_rsn)
+                return 0
             active_role = _resolve_active_role(payload)
             if active_role in READ_ONLY_ROLES:
                 ro_decision, ro_reason = check_readonly_role_command(cmd, active_role)

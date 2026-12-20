@@ -153,3 +153,4 @@ git diff --cached --check
 * **`google-antigravity` Python SDK `0.1.24` & 차분 동기화 (`sync_harness.py`)**:
   - 외부 러너는 `google-antigravity` (`0.1.24`)의 `LocalAgentConfig`(`vertex=True`), `LiteRTAgentConfig`, `BudgetConfig`, `PreToolHookDecision`을 사용하되 코어 하네스·훅·스킬 스크립트는 100% Python stdlib을 유지한다.
   - `scripts/harness/sync_harness.py`는 `.agents/state/harness_manifest.json` 차분 동기화로 커스텀 자산·수정 퇴역 파일(`sha_dst != sha_old`) 및 하위 `AGENTS.md` `PROJECT-CUSTOM:START`~`PROJECT-CUSTOM:END`를 보존한다.
+* **Helium Codex Operator (`/codex` | `/codex-worker` Only, `scripts/harness/codex_worker.py`)**: Slash-only untagged `TypeName="self"` (`inherit`/`flash`) bridge for `codex exec|resume|review` (`.agents/skills/terukirdo-roles/sub-skills/codex-worker.md`).
