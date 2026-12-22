@@ -1,0 +1,57 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "HermesReviewVerdict",
+  "description": "Strict 4-element defect review verdict schema for Helium Hermes Operator (/hermes review and --output-schema).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["PASS", "REWORK_REQUIRED"]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": ["P1", "P2", "P3"]
+          },
+          "violated_contract": {
+            "type": "string"
+          },
+          "concrete_trigger": {
+            "type": "string"
+          },
+          "file_path": {
+            "type": "string"
+          },
+          "line_number": {
+            "type": ["integer", "null"]
+          },
+          "material_consequence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "violated_contract",
+          "concrete_trigger",
+          "file_path",
+          "line_number",
+          "material_consequence"
+        ]
+      }
+    }
+  },
+  "required": [
+    "verdict",
+    "summary",
+    "findings"
+  ]
+}

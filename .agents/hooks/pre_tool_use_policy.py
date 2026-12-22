@@ -72,6 +72,70 @@ CODEX_OPERATOR_PROMPT_RE = re.compile(
     r"(?:codex_worker\.py|sub-skills/codex-worker\.md|slash-skills/codex/SKILL\.md|\[HELIUM_CODEX_OPERATOR\])",
     re.IGNORECASE,
 )
+HERMES_SLASH_TRIGGER_PATTERN = re.compile(
+    r"(?:^|\s|\[|\"|\'|>)(/hermes-worker|/hermes)(?=$|\s|\]|\"|\'|:|<|,|!|\?|\.(?=$|\s|\]|\"|\'))",
+    re.IGNORECASE,
+)
+HERMES_OPERATOR_ROLE_RE = re.compile(
+    r"\bhermes[\s_-]*(?:operator|worker)\b",
+    re.IGNORECASE,
+)
+HERMES_OPERATOR_PROMPT_RE = re.compile(
+    r"(?:hermes_worker\.py|sub-skills/hermes-worker\.md|slash-skills/hermes/SKILL\.md|\[HELIUM_HERMES_OPERATOR\])",
+    re.IGNORECASE,
+)
+HERMES_LOOPBACK_NETLOC_RE = re.compile(r"\A(127\.0\.0\.1|\[::1\]):([0-9]{1,5})\Z")
+HERMES_SECRET_READ_VERBS = frozenset(
+    {
+        "cat",
+        "type",
+        "get-content",
+        "gc",
+        "more",
+        "less",
+        "head",
+        "tail",
+        "select-string",
+        "sls",
+        "grep",
+        "egrep",
+        "fgrep",
+        "rg",
+        "ripgrep",
+        "findstr",
+        "copy",
+        "copy-item",
+        "cp",
+        "cpi",
+        "ci",
+        "xcopy",
+        "robocopy",
+        "certutil",
+        "strings",
+        "base64",
+        "xxd",
+        "hexdump",
+        "od",
+        "format-hex",
+        "fhx",
+        "move",
+        "move-item",
+        "mv",
+        "mi",
+    }
+)
+HERMES_SEARCH_VERBS = frozenset(
+    {"select-string", "sls", "grep", "egrep", "fgrep", "rg", "ripgrep", "findstr"}
+)
+HERMES_SECRET_TARGET_RE = re.compile(
+    r"(?:"
+    r"hermes_secret_port"
+    r"|(?:^|[/~:$%])\.hermes(?:/|$)"
+    r"|(?:appdata/local|%localappdata%|\$env:localappdata|\$\{env:localappdata\})/hermes(?:/|$)"
+    r"|(?:^|[/~:$%])hermes(?:-agent)?(?:/[^/\s]+)*/(?:\.env(?:\.[a-z0-9_-]+|\*)?|auth\.json\*?|config\.ya?ml\*?)(?:$|[:?#\s'\"])"
+    r")",
+    re.IGNORECASE,
+)
 SWARM_SLASH_PATTERN = re.compile(r"(?:^|\s|\[|\"|\'|>)(/swarm)(?=$|\s|\]|\"|\'|:|<|,|\.|!|\?)")
 ULTIMATE_MAKE_SLASH_PATTERN = re.compile(r"(?:^|\s|\[|\"|\'|>)(/ultimate-make)(?=$|\s|\]|\"|\'|:|<|,|\.|!|\?)")
 ULTIMATE_MAKE_USER_PATTERN = re.compile(
@@ -263,7 +327,7 @@ READONLY_PYTHON_MODULES = {"unittest", "pytest", "py_compile", "ast", "json.tool
 PYTHON_INLINE_WRITE_RE = re.compile(
     r"(?:\bopen\s*\("
     r"|\.\s*(?:open|write_text|write_bytes|touch|unlink|rmdir|mkdir|rename|replace)\s*\("
-    r"|\b(?:shutil|tempfile|subprocess|urllib|socket|requests|httpx|aiohttp|ctypes|importlib|builtins)\b"
+    r"|\b(?:shutil|tempfile|subprocess|urllib|socket|requests|httpx|aiohttp|ctypes|importlib|builtins|runpy)\b"
     r"|\bhttp\s*\.\s*client\b"
     r"|\bio\s*\.\s*(?:open|FileIO)\b"
     r"|\bcodecs\s*\.\s*open\b"
@@ -331,6 +395,7 @@ EXEC_HIJACK_ENV_PREFIXES = frozenset(
         "NPM_CONFIG_",
         "COR_PROFILER",
         "CORECLR_PROFILER",
+        "HERMES_",
     }
 )
 EXEC_HIJACK_ENV_NAMES = frozenset(
@@ -940,6 +1005,39 @@ def _has_verified_user_codex_slash(payload: dict) -> bool:
     return bool(has_verified_user_source and last_input_ok and tx_input_ok)
 
 
+def _has_verified_user_hermes_slash(payload: dict) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    last_user_input = payload.get("lastUserInput")
+    has_last_input = isinstance(last_user_input, str) and bool(last_user_input.strip())
+
+    transcript_path = _resolve_transcript_path(payload)
+    user_inputs: list[str] = []
+    if transcript_path is not None and transcript_path.is_file():
+        user_inputs = _parse_transcript_signals(transcript_path)["user_inputs"]
+    has_tx_user_input = bool(user_inputs)
+
+    has_verified_user_source = has_last_input or has_tx_user_input
+    last_input_ok = (not has_last_input) or bool(
+        HERMES_SLASH_TRIGGER_PATTERN.search(last_user_input)
+    )
+    tx_input_ok = (not has_tx_user_input) or bool(
+        HERMES_SLASH_TRIGGER_PATTERN.search(user_inputs[-1])
+    )
+
+    if not has_last_input and not has_tx_user_input:
+        root_tx = _resolve_root_transcript_path(payload)
+        if root_tx is not None:
+            root_user_inputs = _parse_transcript_signals(root_tx)["user_inputs"]
+            if root_user_inputs:
+                has_verified_user_source = True
+                tx_input_ok = bool(
+                    HERMES_SLASH_TRIGGER_PATTERN.search(root_user_inputs[-1])
+                )
+
+    return bool(has_verified_user_source and last_input_ok and tx_input_ok)
+
+
 def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
     type_name = (args.get("TypeName") or "").strip().lower()
     prompt = args.get("Prompt") or ""
@@ -1070,6 +1168,30 @@ def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
                 "deny",
                 "Slash-Command-Only Policy Violation: 'Helium Codex Operator' CANNOT be triggered via natural language conversation. "
                 "It may ONLY be invoked when the user explicitly enters the '/codex' or '/codex-worker' slash command.",
+            )
+
+    is_hermes_operator = (
+        explicit_role_id is None
+        and implied_role is None
+        and (
+            bool(HERMES_OPERATOR_ROLE_RE.search(raw_role_str))
+            or bool(HERMES_OPERATOR_PROMPT_RE.search(prompt))
+        )
+    )
+    if is_hermes_operator:
+        prompt_has_hermes_slash = bool(HERMES_SLASH_TRIGGER_PATTERN.search(prompt))
+        user_has_hermes_slash = _has_verified_user_hermes_slash(payload)
+        if not (prompt_has_hermes_slash and user_has_hermes_slash):
+            if prompt_has_hermes_slash and not user_has_hermes_slash:
+                return (
+                    "deny",
+                    "Slash-Command-Only Policy Violation: Missing verified user input (/hermes or /hermes-worker); "
+                    "prompt-only self-authorization of 'Helium Hermes Operator' is blocked.",
+                )
+            return (
+                "deny",
+                "Slash-Command-Only Policy Violation: 'Helium Hermes Operator' CANNOT be triggered via natural language conversation. "
+                "It may ONLY be invoked when the user explicitly enters the '/hermes' or '/hermes-worker' slash command.",
             )
 
     return "allow", ""
@@ -1433,6 +1555,507 @@ def _is_codex_worker_script_token(tok: str) -> bool:
     return os.path.basename(norm).lower() in {"codex_worker.py", "codex_worker"}
 
 
+def _is_hermes_package_spec(spec: str) -> bool:
+    s = spec.strip().strip('"').strip("'").lower()
+    return (
+        s in {"hermes-agent", "nous-hermes-agent", "hermes-acp"}
+        or s.startswith(("hermes-agent@", "hermes-agent[", "hermes-agent==", "nous-hermes-agent@"))
+        or "nousresearch/hermes-agent" in s
+    )
+
+
+def _is_hermes_worker_script_token(tok: str) -> bool:
+    norm = tok.strip().strip('"').strip("'").replace("\\", "/")
+    return os.path.basename(norm).lower() in {"hermes_worker.py", "hermes_worker"}
+
+
+def _is_raw_hermes_agent_script_token(tok: str) -> bool:
+    norm = tok.strip().strip('"').strip("'").replace("\\", "/").lower()
+    base = os.path.basename(norm)
+    if base in {"hermes", "hermes.py", "hermes-agent", "hermes-acp"}:
+        return True
+    if ("hermes-agent/" in norm or "hermes_cli/" in norm) and base in {
+        "cli.py",
+        "run_agent.py",
+        "batch_runner.py",
+        "main.py",
+        "gateway_chat.py",
+    }:
+        return True
+    return False
+
+
+def _is_raw_hermes_python_module(mod_name: str) -> bool:
+    m = mod_name.strip().lower()
+    return (
+        m in {"hermes_cli", "agent.legacy_cli", "hermes_agent", "acp_adapter"}
+        or m.startswith(("hermes_cli.", "hermes_agent.", "acp_adapter."))
+    )
+
+
+def _targets_hermes_secret_file(raw_tok: str) -> bool:
+    if not isinstance(raw_tok, str) or not raw_tok.strip():
+        return False
+    s = raw_tok.strip().strip('"').strip("'")
+    if s.startswith("<"):
+        s = s.lstrip("<").strip().strip('"').strip("'")
+    s_low = s.lower()
+    for opt_pref in (
+        "-path:",
+        "-literalpath:",
+        "-lp:",
+        "--file=",
+        "--path=",
+        "--input=",
+    ):
+        if s_low.startswith(opt_pref):
+            s = s[len(opt_pref) :].strip().strip('"').strip("'")
+            break
+    try:
+        s_unq = urllib.parse.unquote(s)
+    except Exception:
+        s_unq = s
+    norm = re.sub(r"[/\\]+", "/", s_unq).lower()
+    return bool(HERMES_SECRET_TARGET_RE.search(norm))
+
+
+def _inline_python_targets_hermes_secret(inline_py: str) -> bool:
+    if not isinstance(inline_py, str) or not inline_py.strip():
+        return False
+    if _targets_hermes_secret_file(inline_py):
+        return True
+    has_secret_leaf = bool(
+        re.search(
+            r"""['"](?:\.env(?:\.[A-Za-z0-9_.-]+)?|auth\.json|config\.yaml|hermes_secret_port)['"]""",
+            inline_py,
+            re.IGNORECASE,
+        )
+    )
+    if has_secret_leaf and (
+        re.search(r"""['"][^'"]*\.hermes['"]""", inline_py, re.IGNORECASE)
+        or (
+            re.search(r"""['"][^'"]*[/\\]?hermes['"]""", inline_py, re.IGNORECASE)
+            and re.search(r"""['"](?:AppData|Local|\.config)['"]""", inline_py, re.IGNORECASE)
+        )
+    ):
+        return True
+    return False
+
+
+def _inline_python_imports_or_executes_worker_bridge(
+    inline_py: str,
+    target_workers: tuple[str, ...] = ("hermes_worker", "codex_worker"),
+) -> str | None:
+    if not isinstance(inline_py, str) or not inline_py.strip():
+        return None
+    has_dyn_loader = bool(
+        re.search(r"\b(?:runpy|run_path|run_module|import_module|__import__)\b", inline_py)
+    )
+    for w_name in target_workers:
+        if re.search(rf"\bfrom\s+[A-Za-z0-9_.]*\b{w_name}\s+import\b", inline_py):
+            return w_name
+        if re.search(rf"\bimport\s+[^\n;#'\"]*\b{w_name}\b", inline_py):
+            return w_name
+        if has_dyn_loader and re.search(rf"\b{w_name}\b", inline_py):
+            return w_name
+        if re.search(
+            rf"\b{w_name}\b[\s\S]*\b(?:main|run_hermes_worker|execute_hermes_process|run_codex_worker|execute_codex_process)\s*\(",
+            inline_py,
+        ):
+            return w_name
+    return None
+
+
+def _check_hermes_secret_read_tokens(verb: str, rest: list[str]) -> tuple[str, str]:
+    for idx_r, rtok in enumerate(rest):
+        if rtok in {"<", "0<"}:
+            if idx_r + 1 < len(rest) and _targets_hermes_secret_file(rest[idx_r + 1]):
+                return (
+                    "deny",
+                    "Zero-Secret-Leakage Policy Violation: Reading Hermes credential/configuration files (.hermes/.env, auth.json, config.yaml, hermes_secret_port) is strictly prohibited.",
+                )
+        elif rtok.startswith(("<", "0<")) and len(rtok) > 1 and _targets_hermes_secret_file(rtok.lstrip("0<")):
+            return (
+                "deny",
+                "Zero-Secret-Leakage Policy Violation: Reading Hermes credential/configuration files (.hermes/.env, auth.json, config.yaml, hermes_secret_port) is strictly prohibited.",
+            )
+
+    if verb not in HERMES_SECRET_READ_VERBS:
+        return "allow", ""
+
+    if verb in HERMES_SEARCH_VERBS:
+        candidate_paths: list[str] = []
+        positional: list[str] = []
+        saw_explicit_pattern = False
+        i = 0
+        after_dd = False
+        while i < len(rest):
+            t = rest[i]
+            tl = t.lower()
+            if not after_dd and t == "--":
+                after_dd = True
+                i += 1
+                continue
+            if not after_dd:
+                if tl in {"-e", "--regexp", "-pattern", "-SimpleMatch".lower()} and tl != "-simplematch":
+                    saw_explicit_pattern = True
+                    i += 2
+                    continue
+                if tl.startswith(("--regexp=", "-pattern:")):
+                    saw_explicit_pattern = True
+                    i += 1
+                    continue
+                if tl in {"-f", "--file", "-path", "-literalpath", "-lp"}:
+                    if i + 1 < len(rest):
+                        candidate_paths.append(rest[i + 1])
+                    i += 2
+                    continue
+                if tl.startswith(("--file=", "-path:", "-literalpath:", "-lp:")):
+                    candidate_paths.append(t)
+                    i += 1
+                    continue
+                if tl in {
+                    "-g",
+                    "--glob",
+                    "-t",
+                    "--type",
+                    "-m",
+                    "--max-count",
+                    "-A",
+                    "-B",
+                    "-C",
+                    "--context",
+                    "-context",
+                    "-encoding",
+                    "-exclude",
+                    "-include",
+                    "-filter",
+                }:
+                    i += 2
+                    continue
+                if t.startswith("-"):
+                    i += 1
+                    continue
+            positional.append(t)
+            i += 1
+
+        if verb in {"select-string", "sls"}:
+            # In PowerShell Select-String, positional[0] is -Pattern unless -Pattern was passed,
+            # EXCEPT when positional[0] itself looks like a path targeting .hermes secrets.
+            for p_arg in positional:
+                if _targets_hermes_secret_file(p_arg):
+                    candidate_paths.append(p_arg)
+        else:
+            file_pos = positional if saw_explicit_pattern else positional[1:]
+            candidate_paths.extend(file_pos)
+
+        for cp_tok in candidate_paths:
+            if _targets_hermes_secret_file(cp_tok):
+                return (
+                    "deny",
+                    f"Zero-Secret-Leakage Policy Violation: Searching or reading Hermes credential/configuration file '{cp_tok}' via '{verb}' is strictly prohibited.",
+                )
+        return "allow", ""
+
+    for rtok in rest:
+        if rtok.startswith("-") and not rtok.lower().startswith(("-path:", "-literalpath:", "-lp:", "--file=")):
+            continue
+        if _targets_hermes_secret_file(rtok):
+            return (
+                "deny",
+                f"Zero-Secret-Leakage Policy Violation: Reading or copying Hermes credential/configuration file '{rtok}' via '{verb}' is strictly prohibited.",
+            )
+    return "allow", ""
+
+
+def _is_valid_hermes_loopback_base_url(raw_url: str) -> bool:
+    if not isinstance(raw_url, str) or not raw_url:
+        return False
+    if (
+        "\\" in raw_url
+        or "%" in raw_url
+        or "@" in raw_url
+        or "?" in raw_url
+        or "#" in raw_url
+        or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in raw_url)
+    ):
+        return False
+    if not raw_url.startswith("http://"):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(raw_url)
+    except ValueError:
+        return False
+    if (
+        parsed.scheme != "http"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        return False
+    m_netloc = HERMES_LOOPBACK_NETLOC_RE.fullmatch(parsed.netloc)
+    if m_netloc is None or parsed.hostname not in {"127.0.0.1", "::1"}:
+        return False
+    port_num = int(m_netloc.group(2))
+    if port_num < 1 or port_num > 65535 or parsed.port != port_num:
+        return False
+    raw_path = parsed.path or ""
+    if raw_path and (not raw_path.startswith("/") or "//" in raw_path or ".." in raw_path.split("/")):
+        return False
+    return True
+
+
+def _extract_hermes_worker_positional_subcommand(
+    args_list: list[str],
+) -> tuple[str | None, list[str], bool, str | None]:
+    two_arg_global = {
+        "--cwd",
+        "--hermes-bin",
+        "--store-dir",
+        "--timeout",
+        "--idle-timeout",
+        "--max-turns",
+        "--preset",
+        "--provider",
+        "--model",
+        "-m",
+        "--base-url",
+        "--reasoning",
+        "--profile",
+    }
+    eq_global_prefixes = (
+        "--cwd=",
+        "--hermes-bin=",
+        "--store-dir=",
+        "--timeout=",
+        "--idle-timeout=",
+        "--max-turns=",
+        "--preset=",
+        "--provider=",
+        "--model=",
+        "-m=",
+        "--base-url=",
+        "--reasoning=",
+        "--profile=",
+    )
+    idx = 0
+    saw_help = False
+    while idx < len(args_list):
+        tok = args_list[idx]
+        low = tok.lower()
+        if tok in {"-h", "--help"}:
+            saw_help = True
+            idx += 1
+            continue
+        if low in two_arg_global:
+            idx += 2
+            continue
+        if low.startswith(eq_global_prefixes):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            return None, [], saw_help, tok
+        return low, args_list[idx + 1 :], saw_help, None
+    return None, [], saw_help, None
+
+
+def _has_forbidden_hermes_worker_flag(args_list: list[str]) -> str | None:
+    forbidden_flags = {
+        "--no-restore-cwd",
+        "--run-budget",
+        "--tui",
+        "--worktree",
+        "-w",
+        "--skills",
+        "--yolo",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--dangerously-bypass-hook-trust",
+        "--approve-for-me",
+        "--full-auto",
+        "--subagents",
+        "--image",
+        "--compact",
+    }
+    allowed_toolsets = {"file", "terminal"}
+    pos_subcmd, _, _, _ = _extract_hermes_worker_positional_subcommand(args_list)
+    saw_read_only_mode = pos_subcmd in {"preflight", "review"}
+    explicit_sandbox: str | None = None
+
+    for idx_s, stok in enumerate(args_list):
+        slow = stok.lower()
+        if stok in {"-s", "--sandbox"} and idx_s + 1 < len(args_list):
+            explicit_sandbox = args_list[idx_s + 1].strip().lower()
+        elif slow.startswith("--sandbox="):
+            explicit_sandbox = slow.split("=", 1)[1].strip()
+        elif stok.startswith("-s") and not stok.startswith("--") and len(stok) > 2:
+            explicit_sandbox = stok[2:].lstrip("=").strip().lower()
+
+    idx = 0
+    n = len(args_list)
+    while idx < n:
+        tok = args_list[idx]
+        low = tok.lower()
+        flag_head = low.split("=", 1)[0]
+        if flag_head in forbidden_flags:
+            return tok
+        if (
+            low == "danger-full-access"
+            or low.endswith("=danger-full-access")
+            or low == "-sdanger-full-access"
+        ):
+            return tok
+        if flag_head == "--base-url":
+            if "=" in tok:
+                bval = tok.split("=", 1)[1]
+            else:
+                bval = args_list[idx + 1] if idx + 1 < n else ""
+            if not _is_valid_hermes_loopback_base_url(bval):
+                return f"{tok} {bval}".strip() if "=" not in tok else tok
+        if flag_head in {"-t", "--toolsets"} or (
+            tok.startswith("-t") and not tok.startswith("--") and len(tok) > 2
+        ):
+            if "=" in tok and flag_head in {"-t", "--toolsets"}:
+                tval = tok.split("=", 1)[1]
+            elif tok.startswith("-t") and not tok.startswith("--") and len(tok) > 2:
+                tval = tok[2:].lstrip("=")
+            else:
+                tval = args_list[idx + 1] if idx + 1 < n else ""
+            items = [p.strip().lower() for p in tval.split(",") if p.strip()]
+            if any(it not in allowed_toolsets for it in items):
+                return f"{tok} {tval}".strip() if "=" not in tok else tok
+            if items and (saw_read_only_mode or explicit_sandbox == "read-only"):
+                return f"{tok} {tval}".strip() if "=" not in tok else tok
+        idx += 1
+    return None
+
+
+def _check_readonly_hermes_worker_args(
+    script_args: list[str], active_role: str
+) -> tuple[str, str]:
+    if not script_args:
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot invoke 'hermes_worker.py' without an explicit read-only subcommand.",
+        )
+
+    bad_flag = _has_forbidden_hermes_worker_flag(script_args)
+    if bad_flag is not None:
+        return (
+            "deny",
+            f"Forbidden Hermes bypass/toolset/SSRF flag '{bad_flag}' on hermes_worker.py is strictly denied.",
+        )
+
+    if all(a in {"-h", "--help"} for a in script_args):
+        return "allow", ""
+
+    for idx_t, tok in enumerate(script_args):
+        low = tok.lower()
+        if (
+            low == "workspace-write"
+            or low.endswith("=workspace-write")
+            or low == "-sworkspace-write"
+        ):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot run 'hermes_worker.py' with 'workspace-write' sandbox.",
+            )
+        if low == "--allowed-file" or low.startswith("--allowed-file="):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '--allowed-file' to 'hermes_worker.py'.",
+            )
+        if low == "--profile" or low.startswith("--profile="):
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass '--profile' to 'hermes_worker.py'.",
+            )
+        if low in {"-t", "--toolsets"}:
+            tval = script_args[idx_t + 1].strip() if idx_t + 1 < len(script_args) else ""
+            if tval:
+                return (
+                    "deny",
+                    f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot enable non-empty toolsets '{tval}' on 'hermes_worker.py'.",
+                )
+        if low.startswith("--toolsets=") and low.split("=", 1)[1].strip():
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot enable non-empty toolsets on 'hermes_worker.py'.",
+            )
+
+    subcmd, sub_tail, saw_help, bad_global_opt = _extract_hermes_worker_positional_subcommand(
+        script_args
+    )
+    if bad_global_opt is not None:
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot pass unsupported global option '{bad_global_opt}' to 'hermes_worker.py'.",
+        )
+
+    if subcmd is None:
+        if saw_help:
+            return "allow", ""
+        return (
+            "deny",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires an allowlisted read-only 'hermes_worker.py' subcommand.",
+        )
+
+    if subcmd in {"preflight", "review"}:
+        return "allow", ""
+
+    if subcmd in {"exec", "resume"}:
+        if sub_tail and all(a in {"-h", "--help"} for a in sub_tail):
+            return "allow", ""
+        saw_explicit_readonly = False
+        s_idx = 0
+        while s_idx < len(sub_tail):
+            stok = sub_tail[s_idx]
+            slow = stok.lower()
+            if stok in {"-s", "--sandbox"}:
+                sval = sub_tail[s_idx + 1].strip().lower() if s_idx + 1 < len(sub_tail) else ""
+                if sval != "read-only":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires '--sandbox read-only' on 'hermes_worker.py {subcmd}'.",
+                    )
+                saw_explicit_readonly = True
+                s_idx += 2
+                continue
+            if slow.startswith("--sandbox="):
+                sval = slow.split("=", 1)[1].strip()
+                if sval != "read-only":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires '--sandbox=read-only' on 'hermes_worker.py {subcmd}'.",
+                    )
+                saw_explicit_readonly = True
+                s_idx += 1
+                continue
+            if stok.startswith("-s") and not stok.startswith("--") and len(stok) > 2:
+                sval = stok[2:].lstrip("=").strip().lower()
+                if sval != "read-only":
+                    return (
+                        "deny",
+                        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' requires '-s read-only' on 'hermes_worker.py {subcmd}'.",
+                    )
+                saw_explicit_readonly = True
+                s_idx += 1
+                continue
+            s_idx += 1
+
+        if not saw_explicit_readonly:
+            return (
+                "deny",
+                f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' must explicitly specify '--sandbox read-only' / '-s read-only' on 'hermes_worker.py {subcmd}'.",
+            )
+        return "allow", ""
+
+    return (
+        "deny",
+        f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'hermes_worker.py {subcmd}'.",
+    )
+
+
 def _format_inner_tokens_command(inner_tokens: list[str]) -> str:
     parts: list[str] = []
     for t in inner_tokens:
@@ -1564,13 +2187,13 @@ def _extract_py_runner_inner(
                 return args_slice[i + 1 :], saw_codex
             if tl in {"--from", "--spec", "-w", "--with"}:
                 val = args_slice[i + 1] if i + 1 < len(args_slice) else ""
-                if _is_codex_package_spec(val):
+                if _is_codex_package_spec(val) or _is_hermes_package_spec(val):
                     saw_codex = True
                 i += 2
                 continue
             if tl.startswith(("--from=", "--spec=", "--with=")):
                 val = t.split("=", 1)[1]
-                if _is_codex_package_spec(val):
+                if _is_codex_package_spec(val) or _is_hermes_package_spec(val):
                     saw_codex = True
                 i += 1
                 continue
@@ -1654,12 +2277,13 @@ def _extract_py_runner_inner(
                     return ("cmd_exec", ["python", scr, *sub_tail[k + 1 :]], saw_c)
                 if rtl in {"-w", "--with"}:
                     val = sub_tail[k + 1] if k + 1 < len(sub_tail) else ""
-                    if _is_codex_package_spec(val):
+                    if _is_codex_package_spec(val) or _is_hermes_package_spec(val):
                         saw_c = True
                     k += 2
                     continue
                 if rtl.startswith("--with="):
-                    if _is_codex_package_spec(rt.split("=", 1)[1]):
+                    val_eq = rt.split("=", 1)[1]
+                    if _is_codex_package_spec(val_eq) or _is_hermes_package_spec(val_eq):
                         saw_c = True
                     k += 1
                     continue
@@ -2138,6 +2762,10 @@ def _check_tokenized_deny_or_force_ask(
 ) -> tuple[str, str]:
     if _tok_depth > 5:
         return "deny", "Nested command runner wrapper depth limit exceeded."
+    if verb:
+        sec_dec, sec_rsn = _check_hermes_secret_read_tokens(verb, rest)
+        if sec_dec != "allow":
+            return sec_dec, sec_rsn
     if not verb or _is_exempt_search_or_echo_or_radio_segment(verb, rest):
         return "allow", ""
 
@@ -2149,12 +2777,28 @@ def _check_tokenized_deny_or_force_ask(
             "Direct raw 'codex' CLI execution is prohibited by Terukirdo safety policy. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
         )
 
+    if verb in {"hermes", "hermes-agent", "hermes-acp"}:
+        if _is_safe_codex_info_only_args(rest):
+            return "allow", ""
+        return (
+            "deny",
+            f"Direct raw '{verb}' CLI execution is prohibited by Terukirdo safety policy. Invoke Hermes Agent exclusively via 'python -B -X utf8 scripts/harness/hermes_worker.py' (under '/hermes'), 'scripts/hermes_guest.py', or 'scripts/hermes_disasm.py'.",
+        )
+
     if _is_codex_worker_script_token(verb):
         bad_cw_direct = _has_forbidden_codex_worker_flag(rest)
         if bad_cw_direct is not None:
             return (
                 "deny",
                 f"Forbidden Codex bypass/escalation flag '{bad_cw_direct}' on codex_worker.py is strictly denied.",
+            )
+
+    if _is_hermes_worker_script_token(verb):
+        bad_hw_direct = _has_forbidden_hermes_worker_flag(rest)
+        if bad_hw_direct is not None:
+            return (
+                "deny",
+                f"Forbidden Hermes bypass/toolset/SSRF flag '{bad_hw_direct}' on hermes_worker.py is strictly denied.",
             )
 
     if verb in {"npx", "bunx", "npm", "yarn", "pnpm", "bun"}:
@@ -2492,7 +3136,30 @@ def _check_tokenized_deny_or_force_ask(
         idx_p = 0
         while idx_p < len(rest):
             pt = rest[idx_p]
-            if pt == "-" or pt == "-c" or (pt.startswith("-c") and len(pt) > 2):
+            if pt == "-":
+                break
+            if pt == "-c" or (pt.startswith("-c") and len(pt) > 2):
+                inline_py = (
+                    (rest[idx_p + 1] if idx_p + 1 < len(rest) else "")
+                    if pt == "-c"
+                    else pt[2:]
+                )
+                if _inline_python_targets_hermes_secret(inline_py):
+                    return (
+                        "deny",
+                        "Zero-Secret-Leakage Policy Violation: Inline Python inspection of Hermes credential/configuration files (.hermes/.env, auth.json, config.yaml, hermes_secret_port) is strictly prohibited.",
+                    )
+                if re.search(r"\b(?:hermes_cli|acp_adapter|agent\.legacy_cli)\b", inline_py):
+                    return (
+                        "deny",
+                        "Direct inline Python invocation of 'hermes_cli' / 'acp_adapter' is prohibited. Use 'scripts/harness/hermes_worker.py'.",
+                    )
+                hit_worker = _inline_python_imports_or_executes_worker_bridge(inline_py)
+                if hit_worker is not None:
+                    return (
+                        "deny",
+                        f"Inline Python '-c' import or dynamic execution of '{hit_worker}' is prohibited. Invoke 'python -B -X utf8 scripts/harness/{hit_worker}.py <subcommand>' directly via CLI argv.",
+                    )
                 break
             if pt == "-m" or (pt.startswith("-m") and len(pt) > 2):
                 if pt == "-m":
@@ -2522,12 +3189,25 @@ def _check_tokenized_deny_or_force_ask(
                             "force_ask",
                             "Production-impacting command: python package installation requires explicit confirmation.",
                         )
+                if _is_raw_hermes_python_module(mod_name):
+                    if not _is_safe_codex_info_only_args(mod_tail):
+                        return (
+                            "deny",
+                            f"Direct Python module execution '-m {mod_name}' is prohibited. Invoke Hermes Agent exclusively via 'python -B -X utf8 scripts/harness/hermes_worker.py'.",
+                        )
                 if mod_name == "codex_worker" or mod_name.endswith(".codex_worker"):
                     bad_mod_flag = _has_forbidden_codex_worker_flag(mod_tail)
                     if bad_mod_flag is not None:
                         return (
                             "deny",
                             f"Forbidden Codex bypass/escalation flag '{bad_mod_flag}' on codex_worker.py is strictly denied.",
+                        )
+                if mod_name == "hermes_worker" or mod_name.endswith(".hermes_worker"):
+                    bad_hmod_flag = _has_forbidden_hermes_worker_flag(mod_tail)
+                    if bad_hmod_flag is not None:
+                        return (
+                            "deny",
+                            f"Forbidden Hermes bypass/toolset/SSRF flag '{bad_hmod_flag}' on hermes_worker.py is strictly denied.",
                         )
                 break
             if pt in {"-X", "-W", "--check-hash-based-pycs"}:
@@ -2536,12 +3216,25 @@ def _check_tokenized_deny_or_force_ask(
             if pt.startswith("-"):
                 idx_p += 1
                 continue
+            if _is_raw_hermes_agent_script_token(pt):
+                if not _is_safe_codex_info_only_args(rest[idx_p + 1 :]):
+                    return (
+                        "deny",
+                        f"Direct raw Hermes Agent script execution '{pt}' is prohibited. Invoke Hermes Agent exclusively via 'python -B -X utf8 scripts/harness/hermes_worker.py'.",
+                    )
             if _is_codex_worker_script_token(pt):
                 bad_cw_flag = _has_forbidden_codex_worker_flag(rest[idx_p + 1 :])
                 if bad_cw_flag is not None:
                     return (
                         "deny",
                         f"Forbidden Codex bypass/escalation flag '{bad_cw_flag}' on codex_worker.py is strictly denied.",
+                    )
+            if _is_hermes_worker_script_token(pt):
+                bad_hw_flag = _has_forbidden_hermes_worker_flag(rest[idx_p + 1 :])
+                if bad_hw_flag is not None:
+                    return (
+                        "deny",
+                        f"Forbidden Hermes bypass/toolset/SSRF flag '{bad_hw_flag}' on hermes_worker.py is strictly denied.",
                     )
             break
 
@@ -2552,16 +3245,22 @@ def _check_tokenized_deny_or_force_ask(
             if r_kind == "pkg_exec":
                 first_tok = r_tokens[0] if r_tokens else ""
                 tail_toks = r_tokens[1:] if len(r_tokens) > 1 else []
-                if saw_codex_flag or _is_codex_package_spec(first_tok) or _normalize_cmd_verb(first_tok) == "codex":
+                first_norm = _normalize_cmd_verb(first_tok)
+                if (
+                    saw_codex_flag
+                    or _is_codex_package_spec(first_tok)
+                    or _is_hermes_package_spec(first_tok)
+                    or first_norm in {"codex", "hermes", "hermes-agent", "hermes-acp"}
+                ):
                     if not _is_safe_codex_info_only_args(tail_toks):
                         return (
                             "deny",
-                            f"Direct raw '@openai/codex' execution via '{verb}' is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+                            f"Direct raw '@openai/codex' or 'hermes-agent' execution via '{verb}' is prohibited. Use the authorized harness worker bridge.",
                         )
             elif saw_codex_flag:
                 return (
                     "deny",
-                    f"Direct raw '@openai/codex' execution via '{verb}' is prohibited. Invoke OpenAI Codex exclusively via 'python -X utf8 scripts/harness/codex_worker.py'.",
+                    f"Direct raw '@openai/codex' or 'hermes-agent' execution via '{verb}' is prohibited. Use the authorized harness worker bridge.",
                 )
             if r_kind in {"pkg_exec", "cmd_exec"} and r_tokens:
                 inner_v = _normalize_cmd_verb(r_tokens[0])
@@ -3099,6 +3798,17 @@ def _check_readonly_role_command_mode(
                         inline_code = rest[idx + 1]
                     else:
                         inline_code = tok[2:].strip().strip('"').strip("'")
+                    if _inline_python_targets_hermes_secret(inline_code):
+                        return (
+                            "deny",
+                            "Zero-Secret-Leakage Policy Violation: Inline Python inspection of Hermes credential/configuration files (.hermes/.env, auth.json, config.yaml, hermes_secret_port) is strictly prohibited.",
+                        )
+                    hit_ro_worker = _inline_python_imports_or_executes_worker_bridge(inline_code)
+                    if hit_ro_worker is not None:
+                        return (
+                            "deny",
+                            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot import or dynamically execute '{hit_ro_worker}' via inline Python '-c'.",
+                        )
                     if PYTHON_INLINE_WRITE_RE.search(inline_code):
                         return (
                             "deny",
@@ -3139,6 +3849,12 @@ def _check_readonly_role_command_mode(
                     )
                     if cw_dec != "allow":
                         return cw_dec, cw_rsn
+                if _is_hermes_worker_script_token(tok):
+                    hw_dec, hw_rsn = _check_readonly_hermes_worker_args(
+                        rest[idx + 1 :], active_role
+                    )
+                    if hw_dec != "allow":
+                        return hw_dec, hw_rsn
                 ran_explicit_target = True
                 break
 
@@ -3152,6 +3868,11 @@ def _check_readonly_role_command_mode(
             cw_dec, cw_rsn = _check_readonly_codex_worker_args(rest, active_role)
             if cw_dec != "allow":
                 return cw_dec, cw_rsn
+
+        elif _is_hermes_worker_script_token(verb) or _is_hermes_worker_script_token(raw_verb_tok):
+            hw_dec, hw_rsn = _check_readonly_hermes_worker_args(rest, active_role)
+            if hw_dec != "allow":
+                return hw_dec, hw_rsn
 
         elif verb in {"powershell", "pwsh"}:
             idx = 0
@@ -7760,9 +8481,11 @@ def _command_requires_codex_slash_mode(
                         if pt == "-c"
                         else pt[2:]
                     )
-                    if re.search(
-                        r"\bcodex_worker\b[\s\S]*\b(?:main|run_codex_worker|execute_codex_process)\s*\(",
-                        inline_code,
+                    if (
+                        _inline_python_imports_or_executes_worker_bridge(
+                            inline_code, ("codex_worker",)
+                        )
+                        is not None
                     ):
                         return True
                     break
@@ -7994,6 +8717,464 @@ def check_codex_slash_command_gate(cmd: str, payload: dict) -> tuple[str, str]:
     )
 
 
+def _hermes_worker_args_require_slash(worker_args: list[str]) -> bool:
+    if not worker_args:
+        return True
+    if all(a in {"-h", "--help"} for a in worker_args):
+        return False
+
+    two_arg_global = {
+        "--cwd",
+        "--hermes-bin",
+        "--store-dir",
+        "--timeout",
+        "--idle-timeout",
+        "--max-turns",
+        "--preset",
+        "--provider",
+        "--model",
+        "-m",
+        "--base-url",
+        "--reasoning",
+        "--profile",
+    }
+    eq_global_prefixes = (
+        "--cwd=",
+        "--hermes-bin=",
+        "--store-dir=",
+        "--timeout=",
+        "--idle-timeout=",
+        "--max-turns=",
+        "--preset=",
+        "--provider=",
+        "--model=",
+        "-m=",
+        "--base-url=",
+        "--reasoning=",
+        "--profile=",
+    )
+    subcmd: str | None = None
+    sub_tail: list[str] = []
+    idx = 0
+    saw_help = False
+    while idx < len(worker_args):
+        tok = worker_args[idx]
+        low = tok.lower()
+        if tok in {"-h", "--help"}:
+            saw_help = True
+            idx += 1
+            continue
+        if low in two_arg_global:
+            if idx + 1 >= len(worker_args):
+                return True
+            idx += 2
+            continue
+        if low.startswith(eq_global_prefixes):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            return True
+        subcmd = low
+        sub_tail = worker_args[idx + 1 :]
+        break
+
+    if subcmd is None:
+        return not saw_help
+
+    if subcmd == "preflight":
+        preflight_two_arg_local = {
+            "--cwd",
+            "--hermes-bin",
+            "--store-dir",
+            "--timeout",
+            "--idle-timeout",
+            "--max-turns",
+            "--preset",
+            "--provider",
+            "--model",
+            "-m",
+            "--base-url",
+            "--reasoning",
+            "--profile",
+        }
+        preflight_eq_local_prefixes = (
+            "--cwd=",
+            "--hermes-bin=",
+            "--store-dir=",
+            "--timeout=",
+            "--idle-timeout=",
+            "--max-turns=",
+            "--preset=",
+            "--provider=",
+            "--model=",
+            "-m=",
+            "--base-url=",
+            "--reasoning=",
+            "--profile=",
+        )
+        p_idx = 0
+        while p_idx < len(sub_tail):
+            ptok = sub_tail[p_idx]
+            plow = ptok.lower()
+            if ptok in {"-h", "--help"} or plow == "--check-local":
+                p_idx += 1
+                continue
+            if plow in preflight_two_arg_local:
+                if p_idx + 1 >= len(sub_tail):
+                    return True
+                p_idx += 2
+                continue
+            if plow.startswith(preflight_eq_local_prefixes):
+                p_idx += 1
+                continue
+            # Fail-closed on --live-probe, abbreviated --live/--li*, unknown options, or positional args
+            return True
+        return False
+
+    if subcmd in {"exec", "resume", "review"}:
+        if sub_tail and all(a in {"-h", "--help"} for a in sub_tail):
+            return False
+        return True
+
+    return True
+
+
+def _command_requires_hermes_slash_mode(
+    cmd: str, _depth: int, posix_quotes: bool
+) -> bool:
+    if _depth > 5 or not cmd.strip():
+        return False
+
+    _, segments = _mask_quoted_and_split_segments(cmd, posix_quotes=posix_quotes)
+    inherited_mode = "posix" if posix_quotes else "windows"
+
+    for seg in segments:
+        clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
+        if not clean_seg:
+            continue
+
+        unwrapped = _unwrap_grouping_segment(clean_seg, posix_quotes=posix_quotes)
+        if unwrapped is not None:
+            if unwrapped and _command_requires_hermes_slash(
+                unwrapped, _depth + 1, shell_mode=inherited_mode
+            ):
+                return True
+            continue
+
+        for sub_expr in _extract_command_substitutions(clean_seg, posix_quotes=posix_quotes):
+            if _command_requires_hermes_slash(
+                sub_expr, _depth + 1, shell_mode=inherited_mode
+            ):
+                return True
+
+        seg_masked, _ = _mask_quoted_and_split_segments(clean_seg, posix_quotes=posix_quotes)
+        rich_tokens = _tokenize_command_segment_rich(clean_seg, posix_quotes=posix_quotes)
+        if not rich_tokens:
+            continue
+        tokens = [t for t, _, _ in rich_tokens]
+        tok_offsets = [off for _, off, _ in rich_tokens]
+        tok_unquoted = [u for _, _, u in rich_tokens]
+
+        verb_idx, _, split_strings, _, _ = _consume_leading_env_and_wrappers(
+            tokens,
+            is_readonly_role=False,
+            active_role="",
+            posix_quotes=posix_quotes,
+            token_unquoted=tok_unquoted,
+        )
+        for sp_cmd in split_strings:
+            if _command_requires_hermes_slash(
+                sp_cmd, _depth + 1, shell_mode=inherited_mode
+            ):
+                return True
+
+        m_ps_var_m = PS_VAR_ASSIGN_SEG_RE.match(seg_masked)
+        m_ps_var_c = PS_VAR_ASSIGN_SEG_RE.match(clean_seg) if m_ps_var_m else None
+        if m_ps_var_m and m_ps_var_c:
+            rhs_masked = seg_masked[m_ps_var_m.end() :].strip()
+            rhs_clean = clean_seg[m_ps_var_c.end() :].strip()
+            if rhs_masked and not PS_PURE_SCALAR_RHS_MASKED_RE.fullmatch(rhs_masked):
+                if _command_requires_hermes_slash(
+                    rhs_clean, _depth + 1, shell_mode=inherited_mode
+                ):
+                    return True
+            continue
+
+        if verb_idx >= len(tokens):
+            continue
+
+        if verb_idx > 0 and tokens[verb_idx].lstrip().startswith(("(", "{", "$(")):
+            rem_sub = clean_seg[tok_offsets[verb_idx] :].strip()
+            post_unwrapped = _unwrap_grouping_segment(rem_sub, posix_quotes=posix_quotes)
+            if post_unwrapped is not None:
+                if post_unwrapped and _command_requires_hermes_slash(
+                    post_unwrapped, _depth + 1, shell_mode=inherited_mode
+                ):
+                    return True
+                continue
+
+        raw_verb_tok = tokens[verb_idx]
+        verb = _normalize_cmd_verb(
+            raw_verb_tok,
+            posix_escape=_tok_posix_escape(posix_quotes, tok_unquoted, verb_idx),
+        )
+        rest = tokens[verb_idx + 1 :]
+        if not verb or _is_exempt_search_or_echo_or_radio_segment(verb, rest):
+            continue
+
+        if _is_hermes_worker_script_token(verb) or _is_hermes_worker_script_token(raw_verb_tok):
+            if _hermes_worker_args_require_slash(rest):
+                return True
+            continue
+
+        if PYTHON_EXEC_RE.match(verb):
+            idx_p = 0
+            while idx_p < len(rest):
+                pt = rest[idx_p]
+                if pt == "-":
+                    break
+                if pt == "-c" or (pt.startswith("-c") and len(pt) > 2):
+                    inline_code = (
+                        (rest[idx_p + 1] if idx_p + 1 < len(rest) else "")
+                        if pt == "-c"
+                        else pt[2:]
+                    )
+                    if (
+                        _inline_python_imports_or_executes_worker_bridge(
+                            inline_code, ("hermes_worker",)
+                        )
+                        is not None
+                    ):
+                        return True
+                    break
+                if pt == "-m" or (pt.startswith("-m") and len(pt) > 2):
+                    if pt == "-m":
+                        mod_name = rest[idx_p + 1].strip().lower() if idx_p + 1 < len(rest) else ""
+                        mod_tail = rest[idx_p + 2 :] if idx_p + 1 < len(rest) else []
+                    else:
+                        mod_name = pt[2:].strip().strip('"').strip("'").lower()
+                        mod_tail = rest[idx_p + 1 :]
+                    if mod_name == "hermes_worker" or mod_name.endswith(".hermes_worker"):
+                        if _hermes_worker_args_require_slash(mod_tail):
+                            return True
+                    break
+                if pt in {"-X", "-W", "--check-hash-based-pycs"}:
+                    idx_p += 2
+                    continue
+                if pt.startswith("-"):
+                    idx_p += 1
+                    continue
+                if _is_hermes_worker_script_token(pt):
+                    if _hermes_worker_args_require_slash(rest[idx_p + 1 :]):
+                        return True
+                break
+            continue
+
+        if verb in {"powershell", "pwsh"}:
+            for scan_idx, scan_tok in enumerate(rest):
+                low_scan = scan_tok.lower()
+                if low_scan in {"-f", "-file", "/f"}:
+                    if scan_idx + 1 < len(rest) and _is_hermes_worker_script_token(rest[scan_idx + 1]):
+                        if _hermes_worker_args_require_slash(rest[scan_idx + 2 :]):
+                            return True
+                    break
+                if _is_pwsh_command_flag(low_scan):
+                    inner_cmd = " ".join(rest[scan_idx + 1 :]).strip()
+                    if inner_cmd and _command_requires_hermes_slash(
+                        inner_cmd, _depth + 1, shell_mode="windows"
+                    ):
+                        return True
+                    break
+                if _is_pwsh_encoded_flag(low_scan) and scan_idx + 1 < len(rest):
+                    try:
+                        decoded_bytes = base64.b64decode(rest[scan_idx + 1].strip(), validate=True)
+                        decoded_cmd = decoded_bytes.decode("utf-16-le")
+                    except Exception:
+                        return True
+                    if _command_requires_hermes_slash(
+                        decoded_cmd, _depth + 1, shell_mode="windows"
+                    ):
+                        return True
+                    break
+            idx_ps = 0
+            while idx_ps < len(rest):
+                tok_ps = rest[idx_ps]
+                low_ps = tok_ps.lower()
+                if low_ps in {
+                    "-noprofile", "-nop", "-noninteractive", "-noni", "-nologo", "-nol",
+                    "-noexit", "-noe", "-sta", "-mta", "-login", "-l",
+                }:
+                    idx_ps += 1
+                    continue
+                if low_ps in {
+                    "-workingdirectory", "-wd", "-configurationfile", "-settingsfile",
+                    "-custompipename", "-configurationname", "-cn", "-config", "-version",
+                    "-v", "-executionpolicy", "-ep", "-windowstyle", "-w", "-inputformat",
+                    "-if", "-outputformat", "-of",
+                }:
+                    idx_ps += 2
+                    continue
+                if low_ps in {"-f", "-file", "/f"} or _is_pwsh_command_flag(low_ps) or _is_pwsh_encoded_flag(low_ps):
+                    break
+                if not low_ps.startswith("-"):
+                    inner_cmd = " ".join(rest[idx_ps:]).strip()
+                    if inner_cmd and _command_requires_hermes_slash(
+                        inner_cmd, _depth + 1, shell_mode="windows"
+                    ):
+                        return True
+                    break
+                idx_ps += 1
+            continue
+
+        if verb == "cmd":
+            idx_c = 0
+            while idx_c < len(rest):
+                tok_c = rest[idx_c]
+                low_c = tok_c.lower()
+                if low_c in {"/d", "/s", "/q", "/a", "/u"} or low_c.startswith(("/e:", "/v:", "/f:")):
+                    idx_c += 1
+                    continue
+                if low_c in {"/c", "/k"} or (low_c.startswith(("/c", "/k")) and len(tok_c) > 2):
+                    inner_parts = rest[idx_c + 1 :] if len(tok_c) == 2 else [tok_c[2:]] + rest[idx_c + 1 :]
+                    inner_cmd = " ".join(inner_parts).strip()
+                    if inner_cmd and _command_requires_hermes_slash(
+                        inner_cmd, _depth + 1, shell_mode="windows"
+                    ):
+                        return True
+                    break
+                idx_c += 1
+            continue
+
+        if verb in {"bash", "sh", "zsh"}:
+            idx_b = 0
+            while idx_b < len(rest):
+                tok_b = rest[idx_b]
+                if re.match(r"^-[A-Za-z]*c$", tok_b):
+                    if idx_b + 1 < len(rest) and _command_requires_hermes_slash(
+                        rest[idx_b + 1], _depth + 1, shell_mode="posix"
+                    ):
+                        return True
+                    break
+                m_att = re.match(r"^-[A-Za-z]*c(.+)$", tok_b)
+                if m_att:
+                    if _command_requires_hermes_slash(
+                        m_att.group(1).strip(), _depth + 1, shell_mode="posix"
+                    ):
+                        return True
+                    break
+                if tok_b in {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}:
+                    idx_b += 2
+                    continue
+                if tok_b.startswith(("-", "+")):
+                    idx_b += 1
+                    continue
+                if _is_hermes_worker_script_token(tok_b) and _hermes_worker_args_require_slash(rest[idx_b + 1 :]):
+                    return True
+                break
+            continue
+
+        if verb == "wsl":
+            idx_w = 0
+            while idx_w < len(rest):
+                tok_w = rest[idx_w]
+                if tok_w in {"-d", "--distribution", "-u", "--user", "--cd"}:
+                    idx_w += 2
+                    continue
+                if tok_w in {"-e", "--exec", "--"}:
+                    inner_cmd = " ".join(rest[idx_w + 1 :]).strip()
+                    if inner_cmd and _command_requires_hermes_slash(
+                        inner_cmd, _depth + 1, shell_mode="posix"
+                    ):
+                        return True
+                    break
+                if tok_w.startswith("-"):
+                    idx_w += 1
+                    continue
+                inner_cmd = " ".join(rest[idx_w:]).strip()
+                if inner_cmd and _command_requires_hermes_slash(
+                    inner_cmd, _depth + 1, shell_mode="posix"
+                ):
+                    return True
+                break
+            continue
+
+        if verb in {"npx", "bunx", "npm", "yarn", "pnpm", "bun"}:
+            for call_cmd in _extract_js_runner_call_strings(verb, rest):
+                if call_cmd.strip() and _command_requires_hermes_slash(
+                    call_cmd, _depth + 1, shell_mode="auto"
+                ):
+                    return True
+            continue
+
+        if verb in {"uv", "uvx", "pipx", "poetry"}:
+            py_seg = _extract_py_runner_inner(verb, rest)
+            if py_seg is not None and py_seg[0] in {"pkg_exec", "cmd_exec"} and py_seg[1]:
+                if _command_requires_hermes_slash(
+                    _format_inner_tokens_command(py_seg[1]),
+                    _depth + 1,
+                    shell_mode=inherited_mode,
+                ):
+                    return True
+            continue
+
+        if verb == "xargs":
+            x_toks = _extract_xargs_command(rest)
+            if x_toks and _command_requires_hermes_slash(
+                _format_inner_tokens_command(x_toks),
+                _depth + 1,
+                shell_mode=inherited_mode,
+            ):
+                return True
+            continue
+
+        if verb == "find":
+            f_i = 0
+            while f_i < len(rest):
+                if rest[f_i].lower() in {"-exec", "-execdir", "-ok", "-okdir"}:
+                    end_i = f_i + 1
+                    while end_i < len(rest) and rest[end_i] not in {";", "+"}:
+                        end_i += 1
+                    inner_f = [t for t in rest[f_i + 1 : end_i] if t != "{}"]
+                    if inner_f and _command_requires_hermes_slash(
+                        _format_inner_tokens_command(inner_f),
+                        _depth + 1,
+                        shell_mode=inherited_mode,
+                    ):
+                        return True
+                    f_i = end_i + 1
+                    continue
+                f_i += 1
+
+    return False
+
+
+def _command_requires_hermes_slash(
+    cmd: str, _depth: int = 0, shell_mode: str = "auto"
+) -> bool:
+    if not isinstance(cmd, str) or not cmd.strip() or _depth > 5:
+        return False
+    if shell_mode == "windows":
+        return _command_requires_hermes_slash_mode(cmd, _depth, posix_quotes=False)
+    if shell_mode == "posix":
+        return _command_requires_hermes_slash_mode(cmd, _depth, posix_quotes=True)
+    return _command_requires_hermes_slash_mode(
+        cmd, _depth, posix_quotes=False
+    ) or _command_requires_hermes_slash_mode(cmd, _depth, posix_quotes=True)
+
+
+def check_hermes_slash_command_gate(cmd: str, payload: dict) -> tuple[str, str]:
+    if not _command_requires_hermes_slash(cmd):
+        return "allow", ""
+    if _has_verified_user_hermes_slash(payload):
+        return "allow", ""
+    return (
+        "deny",
+        "Slash-Command-Only Policy Violation: 'hermes_worker.py' live inference execution "
+        "(exec/resume/review/--live-probe) CANNOT be triggered via natural language conversation. "
+        "It requires an explicit '/hermes' or '/hermes-worker' user slash command.",
+    )
+
+
 def main() -> int:
     try:
         try:
@@ -8071,6 +9252,10 @@ def main() -> int:
             codex_slash_dec, codex_slash_rsn = check_codex_slash_command_gate(cmd, payload)
             if codex_slash_dec != "allow":
                 respond_pre_tool_decision(codex_slash_dec, codex_slash_rsn)
+                return 0
+            hermes_slash_dec, hermes_slash_rsn = check_hermes_slash_command_gate(cmd, payload)
+            if hermes_slash_dec != "allow":
+                respond_pre_tool_decision(hermes_slash_dec, hermes_slash_rsn)
                 return 0
             active_role = _resolve_active_role(payload)
             if active_role in READ_ONLY_ROLES:

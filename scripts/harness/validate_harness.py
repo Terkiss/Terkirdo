@@ -1227,6 +1227,74 @@ def _validate_slash_codex_skill_md(base_dir: Path | str) -> list[str]:
     return errors
 
 
+def _validate_slash_hermes_skill_md(base_dir: Path | str) -> list[str]:
+    base_root = Path(base_dir)
+    resolved_base = base_root.resolve(strict=False)
+    rel_skill = "docs/harness/slash-skills/hermes/SKILL.md"
+    skill_md = base_root / "docs" / "harness" / "slash-skills" / "hermes" / "SKILL.md"
+    contain_errs = _check_workspace_containment_no_escape(
+        skill_md, resolved_base, rel_skill, reject_any_reparse=True
+    )
+    if contain_errs:
+        return contain_errs
+    if _is_symlink_or_junction(skill_md):
+        return [f"Symlinked or junctioned slash-skill definition is forbidden: {rel_skill}"]
+    if not skill_md.is_file():
+        return [f"Missing required slash-skill definition: {rel_skill}"]
+
+    errors: list[str] = []
+    try:
+        raw_bytes = skill_md.read_bytes()
+        if raw_bytes.startswith(b"\xef\xbb\xbf"):
+            errors.append(f"UTF-8 BOM detected in {rel_skill}")
+            raw_bytes = raw_bytes[3:]
+        text = raw_bytes.decode("utf-8")
+    except Exception as e:
+        return [f"Failed to read {rel_skill}: {e}"]
+
+    metadata, _ = parse_frontmatter(text)
+    if not isinstance(metadata, dict):
+        errors.append(f"Invalid frontmatter in {rel_skill}: {metadata}")
+    else:
+        if metadata.get("name") != "hermes":
+            errors.append(
+                f"Slash-skill name mismatch in {rel_skill}: frontmatter name '{metadata.get('name')}' != 'hermes'"
+            )
+        desc = metadata.get("description")
+        if not isinstance(desc, str) or not desc.strip():
+            errors.append(f"Missing or empty description in {rel_skill} frontmatter")
+        elif "/hermes" not in desc:
+            errors.append(f"Slash-skill {rel_skill} frontmatter description must document '/hermes'")
+
+    for forbidden in FORBIDDEN_SKILL_PATTERNS:
+        if forbidden in text:
+            errors.append(f"Forbidden pattern '{forbidden}' found in {rel_skill}")
+
+    stripped = strip_code_blocks_and_inline(text)
+    for match in MD_LINK_RE.finditer(stripped):
+        raw_target = match.group(2).strip()
+        target = raw_target.split("#", 1)[0].strip()
+        if not target or target.startswith(("http://", "https://", "mailto:")):
+            continue
+        resolved = (skill_md.parent / target).resolve(strict=False)
+        try:
+            resolved.relative_to(resolved_base)
+        except (OSError, RuntimeError, ValueError):
+            errors.append(
+                f"Relative markdown link '{raw_target}' in {rel_skill} resolves outside workspace boundary"
+            )
+            continue
+        if not resolved.exists():
+            errors.append(f"Broken relative markdown link '{raw_target}' in {rel_skill}")
+
+    for match in SKILL_REL_PATH_RE.finditer(stripped):
+        ref_rel = match.group(0).rstrip(".,;:)")
+        if not (base_root / ref_rel).exists():
+            errors.append(f"Missing referenced skill path '{ref_rel}' in {rel_skill}")
+
+    return errors
+
+
 def validate_agents_md(base_dir: Path | str, strict: bool = False) -> list[str]:
     base_root = Path(base_dir)
     resolved_base = base_root.resolve(strict=False)
@@ -1561,20 +1629,23 @@ def validate_harness(strict=False, base_dir=None):
         required_harness_scripts = [
             os.path.join("scripts", "hermes_guest.py"),
             os.path.join("scripts", "harness", "codex_worker.py"),
+            os.path.join("scripts", "harness", "hermes_worker.py"),
         ]
         for rel_script in required_harness_scripts:
             full_script = os.path.join(base_dir, rel_script)
             if not os.path.isfile(full_script):
                 errors.append(f"Missing required harness script: {rel_script.replace(os.sep, '/')}")
         if (Path(base_dir) / ".agents" / "skills" / "terukirdo-roles" / "SKILL.md").is_file():
-            sub_skill_rel = os.path.join(
-                ".agents", "skills", "terukirdo-roles", "sub-skills", "codex-worker.md"
-            )
-            if not os.path.isfile(os.path.join(base_dir, sub_skill_rel)):
-                errors.append(
-                    "Missing required sub-skill manual: .agents/skills/terukirdo-roles/sub-skills/codex-worker.md"
+            for sub_name in ("codex-worker.md", "hermes-worker.md"):
+                sub_skill_rel = os.path.join(
+                    ".agents", "skills", "terukirdo-roles", "sub-skills", sub_name
                 )
+                if not os.path.isfile(os.path.join(base_dir, sub_skill_rel)):
+                    errors.append(
+                        f"Missing required sub-skill manual: .agents/skills/terukirdo-roles/sub-skills/{sub_name}"
+                    )
         errors.extend(_validate_slash_codex_skill_md(base_path))
+        errors.extend(_validate_slash_hermes_skill_md(base_path))
 
     errors.extend(validate_skills_json(base_path))
     errors.extend(validate_optional_workspace_security_files(base_path))

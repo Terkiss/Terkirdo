@@ -1,5 +1,5 @@
 ---
-description: "Terukirdo v6.0 harness SSOT: Tier 0-3 routing, Mode x Skill map, 9-role Zero-Tax TypeName=self engine (inherit/pro/flash), Rework handle reuse, 4-element defect contract, slash-only /agent-legion, /codex and /swarm, Approval Binding, and Read-Only Final Control (aligned to agy v1.6.1 / v1.6.0 / v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.23 baseline and Python SDK v0.1.24; details in docs/harness/multi-engine-dispatch.md)."
+description: "Terukirdo v6.0 harness SSOT: Tier 0-3 routing, Mode x Skill map, 9-role Zero-Tax TypeName=self engine (inherit/pro/flash), Rework handle reuse, 4-element defect contract, slash-only /agent-legion, /codex, /hermes and /swarm, Approval Binding, and Read-Only Final Control (aligned to agy v1.6.1 / v1.6.0 / v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.23 baseline and Python SDK v0.1.24; details in docs/harness/multi-engine-dispatch.md)."
 ---
 
 # Project Instructions
@@ -154,3 +154,4 @@ git diff --cached --check
   - 외부 러너는 `google-antigravity` (`0.1.24`)의 `LocalAgentConfig`(`vertex=True`), `LiteRTAgentConfig`, `BudgetConfig`, `PreToolHookDecision`을 사용하되 코어 하네스·훅·스킬 스크립트는 100% Python stdlib을 유지한다.
   - `scripts/harness/sync_harness.py`는 `.agents/state/harness_manifest.json` 및 `sync_skills_json`(`.agents/skills.json`) 차분 동기화로 커스텀 자산·수정 퇴역 파일(`sha_dst != sha_old`) 및 하위 `AGENTS.md` `PROJECT-CUSTOM:START`~`PROJECT-CUSTOM:END`를 보존한다.
 * **Helium Codex Operator (`/codex` | `/codex-worker` Only, `scripts/harness/codex_worker.py`)**: Slash-only untagged `TypeName="self"` (`inherit`/`flash`) bridge for `codex exec|resume|review` (`.agents/skills/terukirdo-roles/sub-skills/codex-worker.md`).
+* **Helium Hermes Operator (`/hermes` | `/hermes-worker` Only, `scripts/harness/hermes_worker.py`)**: Slash-only `TypeName="self"` (`inherit`/`flash`) multi-provider & local-GPU bridge (`.agents/skills/terukirdo-roles/sub-skills/hermes-worker.md`).
