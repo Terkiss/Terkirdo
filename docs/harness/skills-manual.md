@@ -145,9 +145,10 @@
   | **로컬 듀얼 GPU (`0` 쿼터)** | `12g` | `custom` (`http://127.0.0.1:8899/v1`) | `Offrail-27B-12G` | `--safe-mode` + 격리 `HERMES_HOME` + `<1.5s` 프로브 |
   | **로컬 듀얼 GPU (`0` 쿼터)** | `8g` | `custom` (`http://127.0.0.1:8899/v1`) | `Offrail-27B-8G` | `--safe-mode` + 격리 `HERMES_HOME` + `<1.5s` 프로브 |
 
-- **CoralBricks `--preset coral` 전용 핵심 메커니즘**:
+- **CoralBricks `--preset coral` 핵심 메커니즘 & 고추론 텔레메트리 튜닝 (`SPEC-20261224-HERMES-TELEMETRY-TUNING`)**:
   1. **최대 추론 강도 `--reasoning max` & 격리 프로필 자동 바인딩 (`READ_ONLY_ROLES` 호환)**: 무제한 토큰 정액 요금제의 이점을 극대화하기 위해 `--preset coral` / `--preset coralbricks`(및 직접 `--provider coralbricks` / `--profile uc790-ub3d9-01-ud300`)는 `Hermes Agent v1.0.7` OpenAI 호환 및 DeepSeek V4 와이어 추론 강도의 최상한인 **`--reasoning max`**를 기본값으로 적용합니다(명시적 `--reasoning <level>` 지정 시 오버라이드). 또한 `PreToolUse` 정책은 보안상 읽기 전용 역할(`first-reviewer`, `tech-expert` 등)의 임의 `--profile <이름>` 지정을 차단하지만, `--preset coral`은 브리지 내부에서 `-p uc790-ub3d9-01-ud300`을 자동 결합하므로 읽기 전용 에이전트도 정책 완화 없이 안전하게 CoralBricks 리뷰·진단을 호출할 수 있습니다.
   2. **계정 전역 `Concurrency = 1` 스냅샷 선행 FIFO 직렬화**: CoralBricks 계정의 단일 동시 요청 제한(`SOUL.md`: `Concurrency = 1`)을 물리적으로 보장하기 위해, 모든 라이브 실행(`exec`, `resume`, `review`, `preflight --live-probe`)은 무결성 스냅샷(`capture_integrity_snapshot`) 촬영 **직전**에 `(1) 세션 잠금 -> (2) 저장소 쓰기 잠금 -> (3) provider_coralbricks_concurrency_1.lock` 순서로 원자적 잠금을 획득합니다(`0.05s` 간격 폴링, 죽은 PID 자동 회수, 대기 시간 `wall_budget` 자동 차감, 타임아웃 시 `status = 409` `provider-concurrency-locked` `exit 4`, 무토큰 로컬 `preflight`는 잠금 즉시 우회).
+  3. **고추론 자동 예산·턴 스케일링·복구 가능 세션 영속화 & CRLF 청정 비추적 포함 리뷰 (`ADR-01`..`ADR-03`)**: `--preset coral`/`coralbricks`(`--reasoning max`)를 포함한 고추론(`xhigh`/`max`/`ultra`) 경로는 `route`/`prior_record` 해석 후 자동으로 `exec workspace-write` `600s` wall / `300s` idle / `48` max turns(`HIGH_REASONING_WORKSPACE_WRITE_DEFAULT_TURNS`), `resume workspace-write` `480s` wall / `300s` idle, `read-only`·`review` `360s` wall / `240s` idle로 확장되며(표준 추론 `300s`/`150s`/`25`턴 기본값과 명시적 `--timeout`/`--idle-timeout`/`--max-turns` 오버라이드 보존). `stdout` `stream-json` 최종 `"result"` 프레임 도달 전에도 ANSI 정화 `stderr`의 `Session:`/`session_id:` 배너에서 세션 핸들을 회수(`_extract_stderr_session_id`, `STDERR_SESSION_ID_RE`)하고, 깨끗한 무결성(`violations == []`)의 `408` `idle-timeout`·`504` `wall-timeout`·`502` `upstream-turn-failed`·`422` `output-schema-validation-failed` 종료 시 `<session_key>.json`을 원자적으로 보존해 웜 `resume --session <slug>` 연속 실행을 지원합니다(`403`/무결성/범위 밖 쓰기/`T12`/인증 위반 시에는 미저장). 또한 `review --uncommitted`는 모든 `git diff`/`show` 호출에 `--ignore-cr-at-eol`을 적용해 Windows `CRLF` 노이즈를 제거하고, 일반 비리파스 비추적 파일(`git ls-files --others --exclude-standard -z`, 코드/테스트 우선 정렬·바이너리 1줄 안내·`<= 96 KiB`)을 통합 신규 파일 diff로 포함합니다.
 - **복붙용 실전 명령 레시피**:
   ```text
   # 1) 무제한 토큰 CoralBricks(DeepSeek V4.1 Flash 552B MoE)로 반복 초안 구현 위임
@@ -654,14 +655,15 @@ Gemini/Claude 세션에서 구현을 마친 뒤, 다른 모델 계보(OpenAI Cod
 ```
 
 ### 시나리오 F: CoralBricks 무제한 `--preset coral` (`--reasoning max` 기본) 고속 초안·0차 레드팀 리뷰 × Gemini `pro`/`flash` 최종 관제 하이브리드 워크플로우
-주인님의 `$9.99/월` 무제한 토큰 CoralBricks 프로필(`uc790-ub3d9-01-ud300` / `deepseek-v4.1-flash-abliterated-value`, 기본 최대 추론 `--reasoning max`)에 다회차 초안 작성과 0차 적대적 리뷰를 마음껏 부담 없이 맡기면서, 최종 품질과 안전은 Gemini 교차 심판(`pro`)과 물리 관제(`flash`)로 철벽 방어하는 초고효율 하이브리드 코스입니다(`provider_coralbricks_concurrency_1.lock`이 모든 CoralBricks 호출을 `Concurrency = 1` FIFO로 자동 직렬화하므로 `429` 동시성 충돌 걱정이 없습니다):
+주인님의 `$9.99/월` 무제한 토큰 CoralBricks 프로필(`uc790-ub3d9-01-ud300` / `deepseek-v4.1-flash-abliterated-value`, 기본 최대 추론 `--reasoning max`)에 다회차 초안 작성과 0차 적대적 리뷰를 마음껏 부담 없이 맡기면서, 최종 품질과 안전은 Gemini 교차 심판(`pro`)과 물리 관제(`flash`)로 철벽 방어하는 초고효율 하이브리드 코스입니다(`provider_coralbricks_concurrency_1.lock`이 모든 CoralBricks 호출을 `Concurrency = 1` FIFO로 자동 직렬화하므로 `429` 동시성 충돌 걱정이 없습니다). 고추론 `--reasoning max` 경로는 `SPEC-20261224-HERMES-TELEMETRY-TUNING`으로 `exec workspace-write` `600s` wall / `300s` idle / `48` max turns(`resume workspace-write` `480s`/`300s`, `review`·`read-only` `360s`/`240s`)가 자동 스케일링되며, 깨끗한 무결성의 `408`/`504`/`502`/`422` 중단 시에도 `stderr` 세션 ID 폴백으로 `<session_key>.json`이 보존되어 웜 `resume --session <slug>`로 즉시 이어서 작업할 수 있습니다:
 ```text
-# Step 1: 무제한 토큰 CoralBricks 프리셋으로 보일러플레이트/초안 구현 및 최대 3라운드 다듬기 (Gemini 구현 쿼터 절약!)
+# Step 1: 무제한 토큰 CoralBricks 프리셋으로 보일러플레이트/초안 구현 및 최대 3라운드 다듬기 (Gemini 구현 쿼터 절약! 고추론 600s/300s/48t 자동 스케일링)
 /hermes --preset coral src/analytics/aggregator.py와 tests/test_aggregator.py만 수정해서 시간대별 집계 엔진 초안을 구현해줘
 
-# Step 2: 무제한 토큰 CoralBricks 프리셋으로 0차 4요소 스키마 기반 자체 레드팀 diff 리뷰
+# Step 2: 무제한 토큰 CoralBricks 프리셋으로 0차 4요소 스키마 기반 자체 레드팀 diff 리뷰 (CRLF 청정 · 비추적 신규 파일 포함 --uncommitted)
 /hermes review --uncommitted --preset coral
 
 # Step 3: 테르키르도 정규 교차 모델 검증 게이트로 최종 품질 확정 (Gemini Hydrogen Tiered XHigh [pro] + High [flash])
 "방금 작성된 집계 엔진 변경분을 first-reviewer, tech-expert, universal-final-controller, final-approach-control 정식 검증 루프로 태워서 커밋 가능 판정까지 완료해줘"
 ```
+- **복구 & 리뷰 연속성**: `stdout` `stream-json` 최종 `"result"` 프레임 전에 `408`/`504`/`502`/`422`로 멈춰도 `stderr`의 `Session:`/`session_id:` 배너로 세션 ID를 회수해 `<session_key>.json`이 저장되므로, 중단된 작업은 `/hermes`로 웜 `resume --session <slug>` 한 번으로 이어서 완료할 수 있습니다(`403`/무결성/범위 밖 쓰기/`T12`/인증 위반 시에는 저장되지 않음). 또한 `review --uncommitted`는 `--ignore-cr-at-eol`로 Windows `CRLF` 잡음을 제거하고 코드/테스트 우선 정렬된 비추적 신규 파일(`<= 96 KiB`)까지 포함합니다.

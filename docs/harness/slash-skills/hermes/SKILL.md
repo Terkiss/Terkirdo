@@ -14,9 +14,9 @@ description: >-
 ## 1. Slash Invocation Modes & Unified Target Presets
 
 - **Scoped Implementation & Rework (`/hermes [--preset <alias>] <task>`)**:
-  Delegates scoped file edits (`--sandbox workspace-write --allowed-file <repo-relative-path> ...`) and up to 3 warm rework rounds (`exec --session <slug>` -> `resume --session <slug>`, replaying frozen Hermes gateway creation flags).
+  Delegates scoped file edits (`--sandbox workspace-write --allowed-file <repo-relative-path> ...`) and up to 3 warm rework rounds (`exec --session <slug>` -> `resume --session <slug>`, replaying frozen Hermes gateway creation flags, scaling high-reasoning `xhigh`/`max`/`ultra` defaults to `600s/300s/48` turns on `exec` and `480s/300s` on `resume`, and persisting clean-integrity `408`/`504`/`502`/`422` sessions via `stdout`/`stderr` session-ID recovery).
 - **Schema-Validated 4-Element Diff Review (`/hermes review [--uncommitted | --base <branch> | --commit <sha>] [--preset <alias>]`)**:
-  Runs zero-tool (`-t ""`) bounded Git diff (`<= 96 KiB`) review validated against `.agents/schemas/hermes_review_verdict.schema.json`.
+  Runs zero-tool (`-t ""`) bounded Git diff (`<= 96 KiB`, `--ignore-cr-at-eol` CRLF-clean, including code-first regular non-reparse untracked files on `--uncommitted`, `360s/240s` high-reasoning default) review validated against `.agents/schemas/hermes_review_verdict.schema.json`.
 - **Read-Only Root-Cause Diagnosis (`/hermes diagnose [--preset <alias>] <question>`)**:
   Runs ephemeral zero-tool (`-t ""`, `XAI_*` scrubbed, `T12` kill-switch active) analysis (`hermes_worker.py exec --sandbox read-only --ephemeral`).
 - **Unified Presets (`--preset` / `--provider` / `-m`, Zero Silent Model Swap)**:

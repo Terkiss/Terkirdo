@@ -26,6 +26,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+import codecs
 import collections
 import ctypes
 import hashlib
@@ -82,6 +83,18 @@ MODE_BUDGETS: dict[str, tuple[float, float, float]] = {
     "resume": (240.0, 900.0, 150.0),
 }
 
+HIGH_REASONING_EFFORTS: frozenset[str] = frozenset({"xhigh", "max", "ultra"})
+HIGH_REASONING_WORKSPACE_WRITE_DEFAULT_TURNS: int = 48
+HIGH_REASONING_MODE_BUDGETS: dict[tuple[str, str], tuple[float, float, float]] = {
+    # (mode, sandbox) -> (default_wall_s, max_wall_s, default_idle_s)
+    ("preflight", "read-only"): (20.0, 60.0, 15.0),
+    ("review", "read-only"): (360.0, 600.0, 240.0),
+    ("exec", "read-only"): (360.0, 900.0, 240.0),
+    ("exec", "workspace-write"): (600.0, 900.0, 300.0),
+    ("resume", "read-only"): (360.0, 900.0, 240.0),
+    ("resume", "workspace-write"): (480.0, 900.0, 300.0),
+}
+
 VALID_REASONING_LEVELS = frozenset(
     {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 )
@@ -94,6 +107,9 @@ FORBIDDEN_SHIM_EXTENSIONS = frozenset({".cmd", ".bat", ".ps1", ".com"})
 
 SESSION_SLUG_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 HERMES_SESSION_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
+STDERR_SESSION_ID_RE = re.compile(
+    r"(?m)^[ \t]*(?:Session|session_id):[ \t]*([A-Za-z0-9][A-Za-z0-9._:-]{0,127})[ \t]*\r?$"
+)
 SEMVER_RE = re.compile(r"\bv?(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?\b")
 NT_DEVICE_PREFIX_RE = re.compile(r"^(?:\\\\[?.]\\|//[?.]/|\\\?\?\\|/\?\?/)")
 LITERAL_LOOPBACK_NETLOC_RE = re.compile(r"\A(127\.0\.0\.1|\[::1\]):([0-9]{1,5})\Z")
@@ -903,6 +919,19 @@ def validate_hermes_session_id(raw_sid: str) -> str:
             retryable=False,
         )
     return clean
+
+
+def _extract_stderr_session_id(stderr_text: str) -> str | None:
+    if not isinstance(stderr_text, str) or not stderr_text:
+        return None
+    clean_err = strip_ansi(stderr_text)
+    candidate: str | None = None
+    for m in STDERR_SESSION_ID_RE.finditer(clean_err):
+        try:
+            candidate = validate_hermes_session_id(m.group(1))
+        except HermesWorkerError:
+            continue
+    return candidate
 
 
 def validate_hermes_binary_path(
@@ -3564,6 +3593,140 @@ def diff_integrity_snapshot(
     return all_changed, violations
 
 
+def _collect_untracked_review_diff_bytes(
+    repo_root: Path,
+    empty_hooks_dir: Path,
+    current_len: int,
+) -> bytes:
+    if current_len > MAX_REVIEW_DIFF_BYTES:
+        return b""
+    r_untracked = _run_safe_git(
+        repo_root,
+        empty_hooks_dir,
+        ["ls-files", "--others", "--exclude-standard", "-z"],
+    )
+    if r_untracked.returncode != 0 or not r_untracked.stdout:
+        return b""
+
+    resolved_repo = repo_root.resolve(strict=False)
+    seen_rel: set[str] = set()
+    candidates: list[tuple[str, Path, int]] = []
+    for raw_item in r_untracked.stdout.split(b"\x00"):
+        if not raw_item:
+            continue
+        try:
+            rel_raw = raw_item.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if "\x00" in rel_raw or rel_raw.startswith(("/", "\\")):
+            continue
+        rel_p = rel_raw.replace("\\", "/").strip("/")
+        if not rel_p or rel_p in seen_rel or (len(rel_p) >= 2 and rel_p[1] == ":"):
+            continue
+        parts = rel_p.split("/")
+        if any(
+            p in {"", ".", ".."}
+            or p.lower() in VCS_INTERNAL_SEGMENTS
+            or VCS_SHORTNAME_RE.match(p) is not None
+            for p in parts
+        ):
+            continue
+
+        cur_p = repo_root
+        unsafe_entry = False
+        leaf_st: os.stat_result | None = None
+        for idx_seg, seg in enumerate(parts):
+            cur_p = cur_p / seg
+            try:
+                seg_st = os.lstat(cur_p)
+            except OSError:
+                unsafe_entry = True
+                break
+            if (
+                _is_lstat_reparse_or_symlink(seg_st)
+                or cur_p.is_symlink()
+                or (hasattr(os.path, "isjunction") and os.path.isjunction(cur_p))
+            ):
+                unsafe_entry = True
+                break
+            if idx_seg < len(parts) - 1:
+                if not stat.S_ISDIR(seg_st.st_mode):
+                    unsafe_entry = True
+                    break
+            else:
+                if not stat.S_ISREG(seg_st.st_mode):
+                    unsafe_entry = True
+                    break
+                leaf_st = seg_st
+
+        if unsafe_entry or leaf_st is None:
+            continue
+        if not _is_subpath_or_equal(cur_p.resolve(strict=False), resolved_repo):
+            continue
+
+        seen_rel.add(rel_p)
+        candidates.append((rel_p, cur_p, int(leaf_st.st_size)))
+
+    candidates.sort(
+        key=lambda item: (1 if item[0].lower().endswith((".md", ".txt")) else 0, item[0])
+    )
+
+    read_cap = MAX_REVIEW_DIFF_BYTES * 2 + 4096
+    chunks: list[bytes] = []
+    total_len = current_len
+    for rel_p, full_p, file_size in candidates:
+        if total_len > MAX_REVIEW_DIFF_BYTES:
+            break
+        try:
+            with open(full_p, "rb") as fh:
+                raw_chunk = fh.read(read_cap)
+        except OSError:
+            continue
+
+        is_binary = b"\x00" in raw_chunk
+        decoded_text = ""
+        if not is_binary:
+            try:
+                inc_dec = codecs.getincrementaldecoder("utf-8")("strict")
+                decoded_text = inc_dec.decode(raw_chunk, final=(len(raw_chunk) < read_cap))
+            except UnicodeDecodeError:
+                is_binary = True
+
+        if is_binary:
+            block_str = (
+                f"diff --git a/{rel_p} b/{rel_p}\n"
+                f"new file mode 100644\n"
+                f"Binary untracked file {rel_p} ({file_size} bytes) omitted\n"
+            )
+        else:
+            norm_text = decoded_text.replace("\r\n", "\n").replace("\r", "\n")
+            if not norm_text:
+                block_str = (
+                    f"diff --git a/{rel_p} b/{rel_p}\n"
+                    f"new file mode 100644\n"
+                    f"--- /dev/null\n"
+                    f"+++ b/{rel_p}\n"
+                    f"@@ -0,0 +0,0 @@\n"
+                )
+            else:
+                lines = norm_text.splitlines()
+                plus_body = "".join(f"+{ln}\n" for ln in lines)
+                block_str = (
+                    f"diff --git a/{rel_p} b/{rel_p}\n"
+                    f"new file mode 100644\n"
+                    f"--- /dev/null\n"
+                    f"+++ b/{rel_p}\n"
+                    f"@@ -0,0 +1,{len(lines)} @@\n"
+                    f"{plus_body}"
+                )
+
+        block_bytes = block_str.encode("utf-8")
+        chunks.append(block_bytes)
+        total_len += len(block_bytes)
+
+    return b"".join(chunks)
+
+
 def build_bounded_review_prompt(
     repo_root: Path,
     empty_hooks_dir: Path,
@@ -3596,30 +3759,52 @@ def build_bounded_review_prompt(
         r_diff = _run_safe_git(
             repo_root,
             empty_hooks_dir,
-            ["diff", "--no-ext-diff", "--no-textconv", "HEAD", "--"],
+            ["diff", "--no-ext-diff", "--no-textconv", "--ignore-cr-at-eol", "HEAD", "--"],
         )
         if r_diff.returncode == 0:
             diff_bytes = r_diff.stdout
         else:
-            r_wt = _run_safe_git(repo_root, empty_hooks_dir, ["diff", "--no-ext-diff", "--no-textconv"])
+            r_wt = _run_safe_git(
+                repo_root,
+                empty_hooks_dir,
+                ["diff", "--no-ext-diff", "--no-textconv", "--ignore-cr-at-eol"],
+            )
             r_st = _run_safe_git(
                 repo_root,
                 empty_hooks_dir,
-                ["diff", "--cached", "--no-ext-diff", "--no-textconv"],
+                ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--ignore-cr-at-eol"],
             )
             diff_bytes = r_st.stdout + b"\n" + r_wt.stdout
+
+        untracked_bytes = _collect_untracked_review_diff_bytes(
+            repo_root,
+            empty_hooks_dir,
+            len(diff_bytes),
+        )
+        if untracked_bytes:
+            if diff_bytes and not diff_bytes.endswith(b"\n"):
+                diff_bytes = diff_bytes + b"\n" + untracked_bytes
+            else:
+                diff_bytes = diff_bytes + untracked_bytes
     elif base_ref is not None:
         target_desc = f"changes relative to base '{base_ref}'"
         r_diff = _run_safe_git(
             repo_root,
             empty_hooks_dir,
-            ["diff", "--no-ext-diff", "--no-textconv", f"{base_ref}...HEAD", "--"],
+            [
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-cr-at-eol",
+                f"{base_ref}...HEAD",
+                "--",
+            ],
         )
         if r_diff.returncode != 0:
             r_diff = _run_safe_git(
                 repo_root,
                 empty_hooks_dir,
-                ["diff", "--no-ext-diff", "--no-textconv", base_ref, "--"],
+                ["diff", "--no-ext-diff", "--no-textconv", "--ignore-cr-at-eol", base_ref, "--"],
             )
         if r_diff.returncode != 0:
             raise HermesWorkerError(
@@ -3637,7 +3822,15 @@ def build_bounded_review_prompt(
         r_show = _run_safe_git(
             repo_root,
             empty_hooks_dir,
-            ["show", "--no-ext-diff", "--no-textconv", "--format=medium", commit_sha, "--"],
+            [
+                "show",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-cr-at-eol",
+                "--format=medium",
+                commit_sha,
+                "--",
+            ],
         )
         if r_show.returncode != 0:
             raise HermesWorkerError(
@@ -3902,8 +4095,19 @@ def _resolve_budgets(
     mode: str,
     raw_wall: float | None,
     raw_idle: float | None,
+    *,
+    reasoning: str | None = None,
+    sandbox: str = "read-only",
 ) -> tuple[float, float]:
-    def_wall, max_wall, def_idle = MODE_BUDGETS[mode]
+    norm_reas = (reasoning or "").strip().lower()
+    norm_sb = (sandbox or "read-only").strip().lower()
+    if norm_reas in HIGH_REASONING_EFFORTS:
+        def_wall, max_wall, def_idle = HIGH_REASONING_MODE_BUDGETS.get(
+            (mode, norm_sb),
+            MODE_BUDGETS[mode],
+        )
+    else:
+        def_wall, max_wall, def_idle = MODE_BUDGETS[mode]
     wall_b = def_wall if raw_wall is None else float(raw_wall)
     if wall_b <= 0 or wall_b > max_wall:
         raise HermesWorkerError(
@@ -4190,7 +4394,14 @@ def run_hermes_worker(
                     retryable=False,
                 )
 
-            default_turns = 25 if effective_sandbox == "workspace-write" else 1
+            if effective_sandbox == "workspace-write":
+                default_turns = (
+                    HIGH_REASONING_WORKSPACE_WRITE_DEFAULT_TURNS
+                    if route.reasoning.strip().lower() in HIGH_REASONING_EFFORTS
+                    else 25
+                )
+            else:
+                default_turns = 1
             effective_max_turns = default_turns if max_turns_opt is None else int(max_turns_opt)
             prompt_text = _load_prompt_text_no_bom(ns.prompt, ns.prompt_file, stdin_text, required=True)
 
@@ -4311,7 +4522,17 @@ def run_hermes_worker(
             )
             effective_sandbox = str(prior_record["sandbox"])
             effective_toolsets = str(prior_record.get("toolsets", ""))
-            effective_max_turns = int(prior_record.get("max_turns", 25 if effective_sandbox == "workspace-write" else 1))
+            saved_reas_low = str(prior_record.get("reasoning", "medium")).strip().lower()
+            fallback_turns = (
+                (
+                    HIGH_REASONING_WORKSPACE_WRITE_DEFAULT_TURNS
+                    if saved_reas_low in HIGH_REASONING_EFFORTS
+                    else 25
+                )
+                if effective_sandbox == "workspace-write"
+                else 1
+            )
+            effective_max_turns = int(prior_record.get("max_turns", fallback_turns))
             raw_prior_prof = prior_record.get("profile")
             effective_profile = (
                 raw_prior_prof.strip()
@@ -4382,6 +4603,14 @@ def run_hermes_worker(
             effective_max_turns = 1
             round_num = 0
             prompt_text = "Reply with exactly OK"
+
+        wall_budget, idle_budget = _resolve_budgets(
+            mode,
+            timeout_opt,
+            idle_opt,
+            reasoning=route.reasoning,
+            sandbox=effective_sandbox,
+        )
 
         binary_version = verify_hermes_version(
             exe_path,
@@ -4526,9 +4755,15 @@ def run_hermes_worker(
                     violations.append(v2)
 
         stderr_raw = run_res.stderr_tail.decode("utf-8", errors="replace") if run_res else ""
+        fallback_stderr_sid = (
+            _extract_stderr_session_id(stderr_raw)
+            if (run_res is not None and run_res.invalid_session_id_error is None)
+            else None
+        )
         active_hsid = (
             (run_res.hermes_session_id if run_res and run_res.hermes_session_id else None)
             or resume_hermes_sid
+            or fallback_stderr_sid
         )
 
         # Integrity violations ALWAYS override timeouts, kill-switch, and upstream errors (Exit Code 4)
@@ -4596,7 +4831,50 @@ def run_hermes_worker(
                 hermes_session_id=active_hsid,
             )
 
+        def _persist_session_if_valid() -> None:
+            if session_slug is None or session_rec_path is None or not active_hsid:
+                return
+            try:
+                valid_sid = validate_hermes_session_id(active_hsid)
+            except HermesWorkerError:
+                return
+            now_epoch = time.time()
+            created_epoch = (
+                float(prior_record.get("created_epoch", now_epoch))
+                if prior_record is not None
+                else now_epoch
+            )
+            atomic_write_json(
+                session_rec_path,
+                {
+                    "schema_version": SCHEMA_VERSION,
+                    "session": session_slug,
+                    "hermes_session_id": valid_sid,
+                    "cwd": norm_repo,
+                    "preset": route.preset,
+                    "provider": route.provider,
+                    "model": route.model,
+                    "base_url": route.base_url,
+                    "local_gpu": route.local_gpu,
+                    "isolation_flag": route.isolation_flag,
+                    "sandbox": effective_sandbox,
+                    "toolsets": effective_toolsets,
+                    "reasoning": route.reasoning,
+                    "max_turns": effective_max_turns,
+                    "profile": effective_profile,
+                    "allowed_files": validated_allowed,
+                    "isolated_hermes_home": (
+                        str(isolated_hermes_home) if route.provider == "custom" else None
+                    ),
+                    "binary_version": binary_version,
+                    "round_count": round_num,
+                    "created_epoch": created_epoch,
+                    "updated_epoch": now_epoch,
+                },
+            )
+
         if run_res.timed_out_kind is not None:
+            _persist_session_if_valid()
             is_idle = run_res.timed_out_kind == "idle"
             raise HermesWorkerError(
                 problem="idle-timeout" if is_idle else "wall-timeout",
@@ -4668,6 +4946,7 @@ def run_hermes_worker(
                     stderr_excerpt=stderr_raw,
                     hermes_session_id=active_hsid,
                 )
+            _persist_session_if_valid()
             raise HermesWorkerError(
                 problem="upstream-turn-failed",
                 title="Hermes execution turn failed",
@@ -4690,6 +4969,7 @@ def run_hermes_worker(
             try:
                 structured_output = parse_structured_json_output(redacted_for_json)
             except json.JSONDecodeError as exc:
+                _persist_session_if_valid()
                 raise HermesWorkerError(
                     problem="output-schema-validation-failed",
                     title="Final message is not valid JSON for structured schema",
@@ -4704,6 +4984,8 @@ def run_hermes_worker(
             try:
                 validate_instance_against_schema(structured_output, parsed_schema)
             except HermesWorkerError as exc:
+                if exc.problem == "output-schema-validation-failed":
+                    _persist_session_if_valid()
                 exc.changed_files = changed_files
                 exc.stderr_excerpt = stderr_raw
                 exc.hermes_session_id = active_hsid
@@ -4722,38 +5004,7 @@ def run_hermes_worker(
                     stderr_excerpt=stderr_raw,
                 )
             validate_hermes_session_id(active_hsid)
-            now_epoch = time.time()
-            created_epoch = (
-                float(prior_record.get("created_epoch", now_epoch))
-                if prior_record is not None
-                else now_epoch
-            )
-            atomic_write_json(
-                session_rec_path,
-                {
-                    "schema_version": SCHEMA_VERSION,
-                    "session": session_slug,
-                    "hermes_session_id": active_hsid,
-                    "cwd": norm_repo,
-                    "preset": route.preset,
-                    "provider": route.provider,
-                    "model": route.model,
-                    "base_url": route.base_url,
-                    "local_gpu": route.local_gpu,
-                    "isolation_flag": route.isolation_flag,
-                    "sandbox": effective_sandbox,
-                    "toolsets": effective_toolsets,
-                    "reasoning": route.reasoning,
-                    "max_turns": effective_max_turns,
-                    "profile": effective_profile,
-                    "allowed_files": validated_allowed,
-                    "isolated_hermes_home": str(isolated_hermes_home) if route.provider == "custom" else None,
-                    "binary_version": binary_version,
-                    "round_count": round_num,
-                    "created_epoch": created_epoch,
-                    "updated_epoch": now_epoch,
-                },
-            )
+            _persist_session_if_valid()
 
         duration_ms = max(0, int((time.monotonic() - t0) * 1000))
         envelope = {

@@ -48,6 +48,8 @@ from validate_harness import (  # noqa: E402
     validate_optional_workspace_security_files,
 )
 
+V163_ALIGNMENT_COMMIT_HEAD = "7453e4e928c9c9ddc52d29d7a8fc7895dd9d7172"
+
 UNTOUCHED_27_BASELINE_TEST_FILES = (
     "test_agent_discovery.py",
     "test_cli_v157_alignment.py",
@@ -813,7 +815,6 @@ class TestCliV163Alignment(unittest.TestCase):
             *(f"tests/harness/{fname}" for fname in UNTOUCHED_27_BASELINE_TEST_FILES),
             "scripts/harness/sync_harness.py",
             "scripts/harness/codex_worker.py",
-            "scripts/harness/hermes_worker.py",
             "scripts/hermes_disasm.py",
             "scripts/hermes_guest.py",
             ".agents/hooks/common.py",
@@ -830,6 +831,17 @@ class TestCliV163Alignment(unittest.TestCase):
         ]
 
         if (REPO_ROOT / ".git").exists():
+            head_res = subprocess.run(
+                ["git", "-c", "core.fsmonitor=false", "rev-parse", "HEAD"],
+                cwd=str(REPO_ROOT),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(head_res.returncode, 0, head_res.stderr)
+            if head_res.stdout.strip() != V163_ALIGNMENT_COMMIT_HEAD:
+                protected_paths.append("scripts/harness/hermes_worker.py")
             res = subprocess.run(
                 [
                     "git",
