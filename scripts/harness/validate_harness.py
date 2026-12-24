@@ -152,6 +152,43 @@ AGY_CLI_V161_GEMINI_MODELS = AGY_CLI_V160_GEMINI_MODELS
 AGY_CLI_V161_EXTERNAL_MODELS = AGY_CLI_V160_EXTERNAL_MODELS
 AGY_CLI_V161_CATALOG_MODELS = AGY_CLI_V160_CATALOG_MODELS
 
+# Antigravity CLI v1.6.2–v1.6.3 live 23-slug catalog (2026-12-24; 100% parity with v1.6.0–v1.6.1)
+AGY_CLI_V162_HELIUM_MODELS = AGY_CLI_V161_HELIUM_MODELS
+AGY_CLI_V162_RETIRED_STANDALONE_SLUGS = AGY_CLI_V161_RETIRED_STANDALONE_SLUGS
+AGY_CLI_V162_GEMINI_MODELS = AGY_CLI_V161_GEMINI_MODELS
+AGY_CLI_V162_EXTERNAL_MODELS = AGY_CLI_V161_EXTERNAL_MODELS
+AGY_CLI_V162_CATALOG_MODELS = AGY_CLI_V161_CATALOG_MODELS
+
+AGY_CLI_V163_HELIUM_MODELS = AGY_CLI_V162_HELIUM_MODELS
+AGY_CLI_V163_RETIRED_STANDALONE_SLUGS = AGY_CLI_V162_RETIRED_STANDALONE_SLUGS
+AGY_CLI_V163_GEMINI_MODELS = AGY_CLI_V162_GEMINI_MODELS
+AGY_CLI_V163_EXTERNAL_MODELS = AGY_CLI_V162_EXTERNAL_MODELS
+AGY_CLI_V163_CATALOG_MODELS = AGY_CLI_V162_CATALOG_MODELS
+
+# Antigravity CLI v1.6.2+ personal Google Account Gemini subagent model-picker display names
+# (exported under Master Decision 1-A; canonical [TERUKIRDO_ROLE: ...] subagents remain locked to VALID_MODELS)
+AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS = frozenset(
+    {
+        "Gemini Neon (Low)",
+        "Gemini Neon (Medium)",
+        "Gemini Neon (High)",
+        "Gemini Neon (XHigh)",
+        "Gemini Carbon (Low)",
+        "Gemini Carbon (Medium)",
+        "Gemini Carbon (High)",
+        "Gemini Helium (Low)",
+        "Gemini Helium (Medium)",
+        "Gemini Helium (High)",
+        "Gemini Helium (XHigh)",
+        "Gemini Hydrogen (Low)",
+        "Gemini Hydrogen (Medium)",
+        "Gemini Hydrogen (High)",
+        "Gemini Hydrogen (XHigh)",
+        "Orchestrator (Carbon)",
+        "Orchestrator (Neon)",
+    }
+)
+
 AGENTS_MD_TEMPLATE_BUDGET_BYTES = 20000
 
 FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}
@@ -1434,6 +1471,119 @@ def validate_gemini_md(base_dir: Path | str) -> list[str]:
     return errors
 
 
+def parse_jsonc_bytes(raw_bytes: bytes, label: str = "<jsonc>") -> object:
+    """Parse JSON with Comments (JSONC) and optional UTF-8 BOM using 100% Python stdlib."""
+    if not isinstance(raw_bytes, (bytes, bytearray)):
+        raise ValueError(f"{label}: expected raw bytes, got {type(raw_bytes).__name__}")
+    data = bytes(raw_bytes)
+    if b"\x00" in data:
+        raise ValueError(f"{label}: embedded NUL byte prohibited in JSONC file")
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{label}: invalid UTF-8 encoding: {exc}") from exc
+
+    no_comments_chars: list[str] = []
+    in_string = False
+    escape = False
+    idx = 0
+    n = len(text)
+    while idx < n:
+        ch = text[idx]
+        if in_string:
+            no_comments_chars.append(ch)
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            idx += 1
+            continue
+
+        if ch == '"':
+            in_string = True
+            no_comments_chars.append(ch)
+            idx += 1
+            continue
+
+        if ch == "/" and idx + 1 < n:
+            nxt = text[idx + 1]
+            if nxt == "/":
+                idx += 2
+                while idx < n and text[idx] not in "\r\n":
+                    idx += 1
+                continue
+            if nxt == "*":
+                idx += 2
+                closed = False
+                while idx < n:
+                    if text[idx] == "*" and idx + 1 < n and text[idx + 1] == "/":
+                        idx += 2
+                        no_comments_chars.append(" ")
+                        closed = True
+                        break
+                    if text[idx] in "\r\n":
+                        no_comments_chars.append(text[idx])
+                    idx += 1
+                if not closed:
+                    raise ValueError(f"{label}: unclosed block comment '/*'")
+                continue
+
+        no_comments_chars.append(ch)
+        idx += 1
+
+    no_comments = "".join(no_comments_chars)
+    m = len(no_comments)
+    next_non_ws = [""] * m
+    seen = ""
+    for k in range(m - 1, -1, -1):
+        next_non_ws[k] = seen
+        if no_comments[k] not in " \t\r\n":
+            seen = no_comments[k]
+
+    cleaned_chars: list[str] = []
+    in_string = False
+    escape = False
+    prev_non_ws = ""
+    for k, ch in enumerate(no_comments):
+        if in_string:
+            cleaned_chars.append(ch)
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+                prev_non_ws = '"'
+            continue
+
+        if ch == '"':
+            in_string = True
+            cleaned_chars.append(ch)
+            continue
+
+        if (
+            ch == ","
+            and prev_non_ws
+            and prev_non_ws not in "[{,:"
+            and next_non_ws[k] in "}]"
+        ):
+            continue
+
+        cleaned_chars.append(ch)
+        if ch not in " \t\r\n":
+            prev_non_ws = ch
+
+    cleaned = "".join(cleaned_chars)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{label}: invalid JSON/JSONC syntax: {exc}") from exc
+
+
 def validate_optional_workspace_security_files(base_dir: Path | str) -> list[str]:
     base_root = Path(base_dir)
     resolved_base = base_root.resolve(strict=False)
@@ -1458,8 +1608,76 @@ def validate_optional_workspace_security_files(base_dir: Path | str) -> list[str
         if c_errs:
             errors.extend(c_errs)
             continue
-        if _is_symlink_or_junction(mcp_path) or not mcp_path.is_file():
+        if _is_symlink_or_junction(mcp_path):
             errors.append(f"{rel_label} must be a regular file inside workspace boundary")
+            continue
+        try:
+            st = os.lstat(mcp_path)
+        except OSError as exc:
+            errors.append(f"Failed to stat {rel_label}: {exc}")
+            continue
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+            or not mcp_path.is_file()
+        ):
+            errors.append(f"{rel_label} must be a regular file inside workspace boundary")
+            continue
+        try:
+            parsed_mcp = parse_jsonc_bytes(mcp_path.read_bytes(), rel_label)
+        except (OSError, ValueError) as exc:
+            errors.append(f"Invalid JSONC in {rel_label}: {exc}")
+            continue
+        if not isinstance(parsed_mcp, dict):
+            errors.append(
+                f"{rel_label} must decode to a top-level JSON object (got {type(parsed_mcp).__name__})"
+            )
+            continue
+        if "mcpServers" in parsed_mcp and not isinstance(parsed_mcp["mcpServers"], dict):
+            errors.append(f"{rel_label} field 'mcpServers' must be a JSON object when present")
+
+    optional_plugin_files = (
+        ("plugin.json", base_root / "plugin.json"),
+        (".antigravity-plugin/plugin.json", base_root / ".antigravity-plugin" / "plugin.json"),
+        (".gemini-plugin/plugin.json", base_root / ".gemini-plugin" / "plugin.json"),
+    )
+    for rel_label, plugin_path in optional_plugin_files:
+        try:
+            present = os.path.lexists(plugin_path) or _is_symlink_or_junction(plugin_path)
+        except OSError:
+            present = False
+        if not present:
+            continue
+        c_errs = _check_workspace_containment_no_escape(
+            plugin_path, resolved_base, rel_label, reject_any_reparse=True
+        )
+        if c_errs:
+            errors.extend(c_errs)
+            continue
+        if _is_symlink_or_junction(plugin_path):
+            errors.append(f"{rel_label} must be a regular file inside workspace boundary")
+            continue
+        try:
+            st = os.lstat(plugin_path)
+        except OSError as exc:
+            errors.append(f"Failed to stat {rel_label}: {exc}")
+            continue
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+            or not plugin_path.is_file()
+        ):
+            errors.append(f"{rel_label} must be a regular file inside workspace boundary")
+            continue
+        try:
+            parsed_plugin = parse_jsonc_bytes(plugin_path.read_bytes(), rel_label)
+        except (OSError, ValueError) as exc:
+            errors.append(f"Invalid JSONC in {rel_label}: {exc}")
+            continue
+        if not isinstance(parsed_plugin, dict):
+            errors.append(
+                f"{rel_label} must decode to a top-level JSON object (got {type(parsed_plugin).__name__})"
+            )
 
     optional_lock_files = (
         ("cli-server.lock", base_root / "cli-server.lock"),

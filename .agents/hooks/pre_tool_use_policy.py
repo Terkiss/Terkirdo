@@ -496,22 +496,29 @@ AGY_FORCE_ASK_FLAGS = frozenset(
 )
 AGY_TWO_ARG_FLAGS = frozenset(
     {
+        "--add-dir",
+        "--agent",
+        "--approval-mode",
+        "--conversation",
+        "--effort",
         "--hub-port",
-        "--settings",
+        "--input-format",
+        "--json-schema",
+        "--log-file",
+        "--mode",
         "--model",
         "-m",
-        "--effort",
-        "--conversation",
-        "-c",
-        "--add-dir",
         "--output-format",
-        "-p",
         "--print",
+        "-p",
+        "--print-timeout",
+        "--project",
         "--prompt",
-        "-i",
         "--prompt-interactive",
-        "--mode",
-        "--approval-mode",
+        "-i",
+        "--resume",
+        "-r",
+        "--settings",
     }
 )
 AGY_RO_ALLOWED_FLAGS = frozenset(
@@ -2570,7 +2577,7 @@ def _check_write_role_agy_args(rest: list[str]) -> tuple[str, str]:
             idx += 1
             continue
         if (
-            tok.startswith(("-p", "-i", "-c", "-m"))
+            tok.startswith(("-p", "-i", "-r", "-m"))
             and not tok.startswith("--")
             and len(tok) > 2
         ):
@@ -2611,6 +2618,24 @@ def _check_write_role_agy_args(rest: list[str]) -> tuple[str, str]:
             "force_ask",
             f"Antigravity remote-control lifecycle operation ('{label}') requires explicit user confirmation.",
         )
+
+    if sub in {"plugin", "plugins"}:
+        if not has_help and sub_act in {"install", "uninstall", "enable", "disable", "import"}:
+            label = f"agy {sub} {sub_act}".strip()
+            return (
+                "force_ask",
+                f"Antigravity plugin mutation ('{label}') requires explicit user confirmation.",
+            )
+        return "allow", ""
+
+    if sub == "mcp":
+        if not has_help and sub_act in {"add", "remove", "enable", "disable"}:
+            label = f"agy mcp {sub_act}".strip()
+            return (
+                "force_ask",
+                f"Antigravity MCP server configuration mutation ('{label}') requires explicit user confirmation.",
+            )
+        return "allow", ""
 
     if sub in {"mic-serve", "install", "update", "logout"} and not has_help:
         return (
@@ -2695,7 +2720,7 @@ def _check_readonly_agy_args(rest: list[str], active_role: str) -> tuple[str, st
         )
 
     sub = pos[0]
-    if sub in {"version", "models", "usage", "changelog"}:
+    if sub in {"version", "models", "usage", "changelog", "agent", "agents"}:
         if len(pos) == 1:
             return "allow", ""
         return (
@@ -2719,12 +2744,12 @@ def _check_readonly_agy_args(rest: list[str], active_role: str) -> tuple[str, st
             f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy conversations list'.",
         )
 
-    if sub == "plugin":
+    if sub in {"plugin", "plugins"}:
         if (len(pos) == 1 and has_help) or (len(pos) in {2, 3} and pos[1] == "validate"):
             return "allow", ""
         return (
             "deny",
-            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy plugin validate'.",
+            f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' can only run 'agy {sub} validate'.",
         )
 
     if sub == "login":
