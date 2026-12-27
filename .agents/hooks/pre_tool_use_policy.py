@@ -166,6 +166,12 @@ READ_ONLY_ROLES = {
     "final-approach-control",
 }
 
+MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5
+
+ORCHESTRATOR_ROLES = frozenset({"legion-commander", "ralph-orchestrator"})
+
+LEAF_CANONICAL_ROLES = frozenset(CANONICAL_ROLE_MODELS) - ORCHESTRATOR_ROLES
+
 TERUKIRDO_ROLE_RE = re.compile(r"\[TERUKIRDO_ROLE:\s*([A-Za-z0-9_-]+)\s*\]", re.IGNORECASE)
 PERSONA_PATH_RE = re.compile(r"personas/([a-z0-9-]+)\.md\b", re.IGNORECASE)
 
@@ -492,6 +498,7 @@ AGY_FORCE_ASK_FLAGS = frozenset(
         "--remote-control",
         "--remote-agent",
         "--dangerously-skip-permissions",
+        "--settings",
     }
 )
 AGY_TWO_ARG_FLAGS = frozenset(
@@ -1199,6 +1206,59 @@ def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
                 "deny",
                 "Slash-Command-Only Policy Violation: 'Helium Hermes Operator' CANNOT be triggered via natural language conversation. "
                 "It may ONLY be invoked when the user explicitly enters the '/hermes' or '/hermes-worker' slash command.",
+            )
+
+    caller_role = _resolve_active_role(payload)
+    if caller_role in LEAF_CANONICAL_ROLES:
+        if not (
+            type_name == "research"
+            and explicit_role_id is None
+            and implied_role is None
+            and not is_codex_operator
+            and not is_hermes_operator
+        ):
+            return (
+                "deny",
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Leaf role '{caller_role}' cannot spawn '{type_name}' or canonical/operator subagents.",
+            )
+    elif caller_role == "ralph-orchestrator":
+        if explicit_role_id in ORCHESTRATOR_ROLES or implied_role in ORCHESTRATOR_ROLES or is_legion_commander:
+            return (
+                "deny",
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Role 'ralph-orchestrator' cannot recursively spawn orchestrator role '{explicit_role_id or implied_role or 'legion-commander'}'.",
+            )
+        if (type_name == "self" and explicit_role_id is None) or is_codex_operator or is_hermes_operator:
+            return (
+                "deny",
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                "Role 'ralph-orchestrator' cannot spawn untagged 'self' or operator subagents.",
+            )
+        if type_name in {"browser", "image-generator"}:
+            return (
+                "deny",
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Role 'ralph-orchestrator' cannot spawn '{type_name}' subagents.",
+            )
+    elif caller_role == "legion-commander":
+        if explicit_role_id == "legion-commander" or implied_role == "legion-commander" or is_legion_commander:
+            return (
+                "deny",
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                "Role 'legion-commander' cannot recursively spawn 'legion-commander'.",
+            )
+        if (type_name == "self" and explicit_role_id is None) or is_codex_operator or is_hermes_operator:
+            return (
+                "deny",
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                "Role 'legion-commander' cannot spawn untagged 'self' or operator subagents.",
+            )
+        if type_name in {"browser", "image-generator"}:
+            return (
+                "deny",
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Role 'legion-commander' cannot spawn '{type_name}' subagents.",
             )
 
     return "allow", ""

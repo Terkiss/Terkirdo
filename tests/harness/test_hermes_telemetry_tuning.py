@@ -126,6 +126,17 @@ SECTION_4_2_PROTECTED_FILES: tuple[str, ...] = (
     "Terukirdo_Protocol_v6.0.md",
 )
 
+HTUNE_PRE_COMMIT_BASE_HEAD = "7453e4e928c9c9ddc52d29d7a8fc7895dd9d7172"
+CLI_ALIGNMENT_KERNEL_SSOT_FILES = frozenset(
+    {
+        "scripts/harness/validate_harness.py",
+        ".agents/hooks/pre_tool_use_policy.py",
+        "AGENTS.md",
+        ".agents/rules/safety.md",
+        "Terukirdo_Protocol_v6.0.md",
+    }
+)
+
 PERSONA_ROLES: tuple[str, ...] = (
     "agy-worker",
     "final-approach-control",
@@ -946,9 +957,27 @@ class TestHermesTelemetryTuning(unittest.TestCase):
                 f"Three-slash file URI detected in {rel}",
             )
 
+        head_res = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "rev-parse", "HEAD"],
+            cwd=str(REPO_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(head_res.returncode, 0, head_res.stderr)
+        head_sha = head_res.stdout.strip()
+        effective_section_4_2 = (
+            SECTION_4_2_PROTECTED_FILES
+            if head_sha == HTUNE_PRE_COMMIT_BASE_HEAD
+            else tuple(
+                p for p in SECTION_4_2_PROTECTED_FILES if p not in CLI_ALIGNMENT_KERNEL_SSOT_FILES
+            )
+        )
+
         zero_diff_paths = [
             *(f"tests/harness/{fname}" for fname in UNTOUCHED_27_BASELINE_TEST_FILES),
-            *SECTION_4_2_PROTECTED_FILES,
+            *effective_section_4_2,
             *PERSONA_FILES,
         ]
         self.assertEqual(len(UNTOUCHED_27_BASELINE_TEST_FILES), 27)

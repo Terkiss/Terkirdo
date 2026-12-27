@@ -5,6 +5,7 @@ import re
 import shlex
 import stat
 import sys
+import urllib.parse
 from pathlib import Path
 
 VALID_MODELS = {"inherit", "pro", "flash", "flash_lite"}
@@ -189,6 +190,52 @@ AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS = frozenset(
     }
 )
 
+# Antigravity CLI v1.6.4 live 23-slug catalog & security validator constants (2026-12-27)
+AGY_CLI_V164_HELIUM_MODELS = AGY_CLI_V163_HELIUM_MODELS
+AGY_CLI_V164_RETIRED_STANDALONE_SLUGS = AGY_CLI_V163_RETIRED_STANDALONE_SLUGS
+AGY_CLI_V164_GEMINI_MODELS = AGY_CLI_V163_GEMINI_MODELS
+AGY_CLI_V164_EXTERNAL_MODELS = AGY_CLI_V163_EXTERNAL_MODELS
+AGY_CLI_V164_CATALOG_MODELS = AGY_CLI_V163_CATALOG_MODELS
+AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS = AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS
+AGY_CLI_V164_MAX_LOCAL_SUBAGENT_DEPTH = 5
+
+VALID_PLUGIN_AUTH_PROVIDER_TYPES = frozenset({"oauth2", "api_key", "ssoproxy"})
+VALID_PLUGIN_AUTH_TOP_KEYS = frozenset({"providers"})
+VALID_PLUGIN_AUTH_PROVIDER_KEYS = frozenset(
+    {
+        "type",
+        "domains",
+        "clis",
+        "oauth2",
+        "apiKey",
+        "api_key",
+        "ssoProxy",
+        "ssoproxy",
+        "delivery",
+        "env",
+        "headers",
+        "header",
+        "identity",
+        "displayName",
+        "description",
+    }
+)
+FORBIDDEN_MCP_HTTP_FRAMING_HEADERS = frozenset(
+    {
+        "host",
+        "content-length",
+        "transfer-encoding",
+        "connection",
+        "keep-alive",
+        "upgrade",
+        "te",
+        "trailer",
+    }
+)
+MAX_MCP_HTTP_HEADER_BYTES = 8192
+MAX_PLUGIN_THEME_BYTES = 1048576
+_MCP_HTTP_HEADER_NAME_RE = re.compile(r"\A[!#$%&'*+\-.^_`|~0-9A-Za-z]+\Z")
+
 AGENTS_MD_TEMPLATE_BUDGET_BYTES = 20000
 
 FORBIDDEN_AGENT_TOOLS = {"run_workflow", "swarm"}
@@ -311,7 +358,7 @@ def _has_existing_or_symlink_chain(start_parent: Path, segments: list[str]) -> b
     for seg in segments:
         cur = cur / seg
         try:
-            if cur.is_symlink():
+            if _is_symlink_or_junction(cur):
                 return True
         except OSError:
             return False
@@ -394,8 +441,18 @@ def _validate_workspace_rule_includes(
         else:
             candidate_path = cand_from_base
 
+        resolved_base = base_root.resolve(strict=False)
+        inc_contain_errs = _check_workspace_containment_no_escape(
+            candidate_path,
+            resolved_base,
+            f"Workspace rule include '@[{label}]({raw_target})' in {rel_label}",
+            reject_any_reparse=False,
+        )
+        if inc_contain_errs:
+            errors.extend(inc_contain_errs)
+            continue
+
         try:
-            resolved_base = base_root.resolve(strict=False)
             resolved_target = candidate_path.resolve(strict=False)
             resolved_target.relative_to(resolved_base)
         except (OSError, RuntimeError, ValueError):
@@ -1584,18 +1641,302 @@ def parse_jsonc_bytes(raw_bytes: bytes, label: str = "<jsonc>") -> object:
         raise ValueError(f"{label}: invalid JSON/JSONC syntax: {exc}") from exc
 
 
+def validate_plugin_auth_json_bytes(
+    raw_bytes: bytes,
+    label: str = "auth.json",
+    *,
+    require_plugin_schema: bool = True,
+) -> list[str]:
+    """Validate plugin auth.json using strict RFC 8259 JSON (no BOM, NUL, or JSONC)."""
+    if not isinstance(raw_bytes, (bytes, bytearray)):
+        return [f"{label}: expected raw bytes, got {type(raw_bytes).__name__}"]
+    data = bytes(raw_bytes)
+    if b"\x00" in data:
+        return [f"{label}: embedded NUL byte prohibited in strict JSON auth file"]
+    if data.startswith(b"\xef\xbb\xbf"):
+        return [f"{label}: UTF-8 BOM is prohibited in strict RFC 8259 auth.json"]
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return [f"{label}: invalid UTF-8 encoding: {exc}"]
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError as exc:
+        return [
+            f"{label}: invalid strict RFC 8259 JSON (comments and trailing commas are forbidden): {exc}"
+        ]
+
+    if not isinstance(obj, dict):
+        return [f"{label}: must decode to a top-level JSON object (got {type(obj).__name__})"]
+
+    errors: list[str] = []
+    if require_plugin_schema or "providers" in obj:
+        unknown_top = sorted(set(obj.keys()) - VALID_PLUGIN_AUTH_TOP_KEYS)
+        if unknown_top:
+            errors.append(
+                f"{label}: unknown top-level key(s) {unknown_top}; allowed keys: {sorted(VALID_PLUGIN_AUTH_TOP_KEYS)}"
+            )
+        if "providers" not in obj:
+            errors.append(f"{label}: missing required top-level 'providers' object")
+            return errors
+        providers = obj["providers"]
+        if not isinstance(providers, dict) or not providers:
+            errors.append(f"{label}: 'providers' must be a non-empty JSON object")
+            return errors
+
+        for prov_name, prov_cfg in providers.items():
+            if not isinstance(prov_name, str) or not prov_name.strip():
+                errors.append(f"{label}: provider key must be a non-empty string")
+                continue
+            if not isinstance(prov_cfg, dict):
+                errors.append(
+                    f"{label}: provider '{prov_name}' must be a JSON object (got {type(prov_cfg).__name__})"
+                )
+                continue
+            unknown_prov = sorted(set(prov_cfg.keys()) - VALID_PLUGIN_AUTH_PROVIDER_KEYS)
+            if unknown_prov:
+                errors.append(
+                    f"{label}: provider '{prov_name}' contains unknown key(s) {unknown_prov}"
+                )
+            domains = prov_cfg.get("domains")
+            if not isinstance(domains, list) or not domains:
+                errors.append(
+                    f"{label}: provider '{prov_name}' must define a non-empty 'domains' list"
+                )
+            else:
+                for d_idx, dom in enumerate(domains):
+                    if (
+                        not isinstance(dom, str)
+                        or not dom.strip()
+                        or any(ch.isspace() for ch in dom)
+                        or "\x00" in dom
+                    ):
+                        errors.append(
+                            f"{label}: provider '{prov_name}' domains[{d_idx}] must be a non-empty string without whitespace or NUL"
+                        )
+            prov_type = prov_cfg.get("type")
+            if not isinstance(prov_type, str) or prov_type not in VALID_PLUGIN_AUTH_PROVIDER_TYPES:
+                errors.append(
+                    f"{label}: provider '{prov_name}' has invalid 'type' {prov_type!r}; "
+                    f"must be one of {sorted(VALID_PLUGIN_AUTH_PROVIDER_TYPES)}"
+                )
+
+    return errors
+
+
+def validate_mcp_server_http_security(
+    server_name: str,
+    server_cfg: object,
+    rel_label: str,
+) -> list[str]:
+    """Validate MCP server HTTP/HTTPS URL and header security without echoing raw URLs or netlocs."""
+    if not isinstance(server_cfg, dict):
+        return [
+            f"{rel_label}: mcpServers['{server_name}'] must be a JSON object (got {type(server_cfg).__name__})"
+        ]
+
+    errors: list[str] = []
+    for url_key in ("url", "serverUrl", "httpUrl"):
+        if url_key not in server_cfg or server_cfg[url_key] is None:
+            continue
+        val = server_cfg[url_key]
+        if not isinstance(val, str):
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} must be a string (got {type(val).__name__})"
+            )
+            continue
+        if not val or not val.strip():
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} must not be empty or whitespace-only"
+            )
+            continue
+        if (
+            "\x00" in val
+            or any(ch.isspace() for ch in val)
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in val)
+        ):
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} contains prohibited whitespace, NUL, or control characters"
+            )
+            continue
+
+        try:
+            parsed = urllib.parse.urlsplit(val)
+        except ValueError:
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} is not a valid URL"
+            )
+            continue
+
+        scheme = parsed.scheme.lower()
+        if scheme == "unix":
+            continue
+        if scheme not in {"http", "https"}:
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} uses unsupported URL scheme (only http, https, or unix allowed)"
+            )
+            continue
+
+        if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} must not contain embedded userinfo credentials"
+            )
+            continue
+
+        if not parsed.netloc or not parsed.hostname:
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} is missing a valid host"
+            )
+            continue
+
+        hostport = parsed.netloc
+        has_empty_trailing_port = False
+        if hostport.startswith("["):
+            bracket_end = hostport.find("]")
+            if bracket_end == -1:
+                errors.append(
+                    f"{rel_label}: mcpServers['{server_name}'].{url_key} has malformed IPv6 host syntax"
+                )
+                continue
+            remainder = hostport[bracket_end + 1 :]
+            if remainder == ":":
+                has_empty_trailing_port = True
+            elif remainder and not remainder.startswith(":"):
+                errors.append(
+                    f"{rel_label}: mcpServers['{server_name}'].{url_key} has malformed IPv6 host syntax"
+                )
+                continue
+        elif ":" in hostport and hostport.rsplit(":", 1)[1] == "":
+            has_empty_trailing_port = True
+
+        if has_empty_trailing_port:
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} has an empty trailing port separator ':'"
+            )
+            continue
+
+        try:
+            port_val = parsed.port
+        except ValueError:
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} has an invalid port number"
+            )
+            continue
+        if port_val is not None and not (1 <= port_val <= 65535):
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} port must be between 1 and 65535"
+            )
+            continue
+
+        if not parsed.hostname.isascii():
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].{url_key} hostname must be ASCII-only (use punycode)"
+            )
+            continue
+
+    if "headers" in server_cfg and server_cfg["headers"] is not None:
+        headers = server_cfg["headers"]
+        if not isinstance(headers, dict):
+            errors.append(
+                f"{rel_label}: mcpServers['{server_name}'].headers must be a JSON object (got {type(headers).__name__})"
+            )
+        else:
+            for h_name, h_val in headers.items():
+                if not isinstance(h_name, str) or not isinstance(h_val, str):
+                    errors.append(
+                        f"{rel_label}: mcpServers['{server_name}'].headers entries must have string names and string values"
+                    )
+                    continue
+                if (
+                    "\r" in h_name
+                    or "\n" in h_name
+                    or "\x00" in h_name
+                    or "\r" in h_val
+                    or "\n" in h_val
+                    or "\x00" in h_val
+                ):
+                    errors.append(
+                        f"{rel_label}: mcpServers['{server_name}'].headers contains prohibited CR, LF, or NUL character"
+                    )
+                    continue
+                if _MCP_HTTP_HEADER_NAME_RE.fullmatch(h_name) is None:
+                    errors.append(
+                        f"{rel_label}: mcpServers['{server_name}'].headers contains invalid HTTP header name"
+                    )
+                    continue
+                if len(h_name.encode("utf-8")) + len(h_val.encode("utf-8")) > MAX_MCP_HTTP_HEADER_BYTES:
+                    errors.append(
+                        f"{rel_label}: mcpServers['{server_name}'].headers['{h_name}'] exceeds {MAX_MCP_HTTP_HEADER_BYTES}-byte limit"
+                    )
+                    continue
+                if h_name.lower() in FORBIDDEN_MCP_HTTP_FRAMING_HEADERS:
+                    errors.append(
+                        f"{rel_label}: mcpServers['{server_name}'].headers forbids HTTP framing header '{h_name.lower()}'"
+                    )
+
+    return errors
+
+
 def validate_optional_workspace_security_files(base_dir: Path | str) -> list[str]:
     base_root = Path(base_dir)
     resolved_base = base_root.resolve(strict=False)
     errors: list[str] = []
 
+    # Step A: Confine .antigravity-plugin and .gemini-plugin directories before reading nested files.
+    rejected_plugin_dirs: set[str] = set()
+    for dlabel, pdir in (
+        (".antigravity-plugin", base_root / ".antigravity-plugin"),
+        (".gemini-plugin", base_root / ".gemini-plugin"),
+    ):
+        try:
+            present = os.path.lexists(pdir) or _is_symlink_or_junction(pdir)
+        except OSError:
+            present = False
+        if not present:
+            continue
+        dir_errs = _check_workspace_containment_no_escape(
+            pdir, resolved_base, dlabel, reject_any_reparse=True
+        )
+        if dir_errs:
+            errors.extend(dir_errs)
+            rejected_plugin_dirs.add(dlabel)
+            continue
+        if _is_symlink_or_junction(pdir) or not pdir.is_dir():
+            errors.append(f"{dlabel} must be a regular directory inside workspace boundary")
+            rejected_plugin_dirs.add(dlabel)
+            continue
+        try:
+            dir_st = os.lstat(pdir)
+        except OSError as exc:
+            errors.append(f"Failed to stat {dlabel}: {exc}")
+            rejected_plugin_dirs.add(dlabel)
+            continue
+        if not stat.S_ISDIR(dir_st.st_mode) or bool(getattr(dir_st, "st_file_attributes", 0) & 0x400):
+            errors.append(
+                f"{dlabel} must be a regular non-reparse directory inside workspace boundary"
+            )
+            rejected_plugin_dirs.add(dlabel)
+
+    # Step B: Optional MCP configs (including confined plugin MCP configs) + HTTP URL/header security.
     optional_mcp_files = (
-        ("mcp_config.json", base_root / "mcp_config.json"),
-        ("mcp.json", base_root / "mcp.json"),
-        (".agents/mcp_config.json", base_root / ".agents" / "mcp_config.json"),
-        (".agents/mcp.json", base_root / ".agents" / "mcp.json"),
+        ("mcp_config.json", base_root / "mcp_config.json", None),
+        ("mcp.json", base_root / "mcp.json", None),
+        (".agents/mcp_config.json", base_root / ".agents" / "mcp_config.json", None),
+        (".agents/mcp.json", base_root / ".agents" / "mcp.json", None),
+        (
+            ".antigravity-plugin/mcp_config.json",
+            base_root / ".antigravity-plugin" / "mcp_config.json",
+            ".antigravity-plugin",
+        ),
+        (
+            ".gemini-plugin/mcp_config.json",
+            base_root / ".gemini-plugin" / "mcp_config.json",
+            ".gemini-plugin",
+        ),
     )
-    for rel_label, mcp_path in optional_mcp_files:
+    for rel_label, mcp_path, parent_pdir in optional_mcp_files:
+        if parent_pdir and parent_pdir in rejected_plugin_dirs:
+            continue
         try:
             present = os.path.lexists(mcp_path) or _is_symlink_or_junction(mcp_path)
         except OSError:
@@ -1633,21 +1974,40 @@ def validate_optional_workspace_security_files(base_dir: Path | str) -> list[str
                 f"{rel_label} must decode to a top-level JSON object (got {type(parsed_mcp).__name__})"
             )
             continue
-        if "mcpServers" in parsed_mcp and not isinstance(parsed_mcp["mcpServers"], dict):
-            errors.append(f"{rel_label} field 'mcpServers' must be a JSON object when present")
+        if "mcpServers" in parsed_mcp:
+            if not isinstance(parsed_mcp["mcpServers"], dict):
+                errors.append(f"{rel_label} field 'mcpServers' must be a JSON object when present")
+            else:
+                for srv_name, srv_cfg in parsed_mcp["mcpServers"].items():
+                    errors.extend(
+                        validate_mcp_server_http_security(str(srv_name), srv_cfg, rel_label)
+                    )
 
+    # Step C: Optional Plugin manifests.
     optional_plugin_files = (
-        ("plugin.json", base_root / "plugin.json"),
-        (".antigravity-plugin/plugin.json", base_root / ".antigravity-plugin" / "plugin.json"),
-        (".gemini-plugin/plugin.json", base_root / ".gemini-plugin" / "plugin.json"),
+        ("plugin.json", base_root / "plugin.json", None),
+        (
+            ".antigravity-plugin/plugin.json",
+            base_root / ".antigravity-plugin" / "plugin.json",
+            ".antigravity-plugin",
+        ),
+        (
+            ".gemini-plugin/plugin.json",
+            base_root / ".gemini-plugin" / "plugin.json",
+            ".gemini-plugin",
+        ),
     )
-    for rel_label, plugin_path in optional_plugin_files:
+    has_any_plugin_manifest = False
+    for rel_label, plugin_path, parent_pdir in optional_plugin_files:
+        if parent_pdir and parent_pdir in rejected_plugin_dirs:
+            continue
         try:
             present = os.path.lexists(plugin_path) or _is_symlink_or_junction(plugin_path)
         except OSError:
             present = False
         if not present:
             continue
+        has_any_plugin_manifest = True
         c_errs = _check_workspace_containment_no_escape(
             plugin_path, resolved_base, rel_label, reject_any_reparse=True
         )
@@ -1678,6 +2038,193 @@ def validate_optional_workspace_security_files(base_dir: Path | str) -> list[str
             errors.append(
                 f"{rel_label} must decode to a top-level JSON object (got {type(parsed_plugin).__name__})"
             )
+
+    # Step D: Optional Plugin auth.json files (strict RFC 8259 JSON).
+    optional_auth_files = (
+        (
+            ".antigravity-plugin/auth.json",
+            base_root / ".antigravity-plugin" / "auth.json",
+            ".antigravity-plugin",
+            True,
+        ),
+        (
+            ".gemini-plugin/auth.json",
+            base_root / ".gemini-plugin" / "auth.json",
+            ".gemini-plugin",
+            True,
+        ),
+        ("auth.json", base_root / "auth.json", None, has_any_plugin_manifest),
+        (".agents/auth.json", base_root / ".agents" / "auth.json", None, False),
+    )
+    for rel_label, auth_path, parent_pdir, req_schema in optional_auth_files:
+        if parent_pdir and parent_pdir in rejected_plugin_dirs:
+            continue
+        try:
+            present = os.path.lexists(auth_path) or _is_symlink_or_junction(auth_path)
+        except OSError:
+            present = False
+        if not present:
+            continue
+        c_errs = _check_workspace_containment_no_escape(
+            auth_path, resolved_base, rel_label, reject_any_reparse=True
+        )
+        if c_errs:
+            errors.extend(c_errs)
+            continue
+        if _is_symlink_or_junction(auth_path):
+            errors.append(f"{rel_label} must be a regular non-reparse file inside workspace boundary")
+            continue
+        try:
+            st = os.lstat(auth_path)
+        except OSError as exc:
+            errors.append(f"Failed to stat {rel_label}: {exc}")
+            continue
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+            or not auth_path.is_file()
+        ):
+            errors.append(f"{rel_label} must be a regular non-reparse file inside workspace boundary")
+            continue
+        try:
+            raw_auth = auth_path.read_bytes()
+        except OSError as exc:
+            errors.append(f"Failed to read {rel_label}: {exc}")
+            continue
+        errors.extend(
+            validate_plugin_auth_json_bytes(
+                raw_auth, rel_label, require_plugin_schema=req_schema
+            )
+        )
+
+    # Step E: Optional Plugin themes/*.json directories (strict RFC 8259 JSON, <= 1 MiB, unique IDs).
+    candidate_theme_dirs: list[tuple[str, Path]] = []
+    if has_any_plugin_manifest:
+        candidate_theme_dirs.append(("themes", base_root / "themes"))
+    candidate_theme_dirs.append((".agents/themes", base_root / ".agents" / "themes"))
+
+    for tlabel, tdir in candidate_theme_dirs:
+        try:
+            present = os.path.lexists(tdir) or _is_symlink_or_junction(tdir)
+        except OSError:
+            present = False
+        if not present:
+            continue
+        tdir_errs = _check_workspace_containment_no_escape(
+            tdir, resolved_base, tlabel, reject_any_reparse=True
+        )
+        if tdir_errs:
+            errors.extend(tdir_errs)
+            continue
+        if _is_symlink_or_junction(tdir) or not tdir.is_dir():
+            errors.append(f"{tlabel} must be a regular directory inside workspace boundary")
+            continue
+        try:
+            tdir_st = os.lstat(tdir)
+        except OSError as exc:
+            errors.append(f"Failed to stat {tlabel}: {exc}")
+            continue
+        if not stat.S_ISDIR(tdir_st.st_mode) or bool(getattr(tdir_st, "st_file_attributes", 0) & 0x400):
+            errors.append(f"{tlabel} must be a regular non-reparse directory inside workspace boundary")
+            continue
+
+        seen_theme_ids: dict[str, str] = {}
+        try:
+            theme_entries = sorted(tdir.iterdir(), key=lambda p: p.name)
+        except OSError as exc:
+            errors.append(f"Failed to list {tlabel}: {exc}")
+            continue
+
+        for entry in theme_entries:
+            entry_label = f"{tlabel}/{entry.name}"
+            if _is_symlink_or_junction(entry):
+                e_errs = _check_workspace_containment_no_escape(
+                    entry, resolved_base, entry_label, reject_any_reparse=True
+                )
+                if e_errs:
+                    errors.extend(e_errs)
+                else:
+                    errors.append(f"{entry_label} must not be a symlink or NTFS junction")
+                continue
+            if not entry.name.lower().endswith(".json"):
+                continue
+            e_errs = _check_workspace_containment_no_escape(
+                entry, resolved_base, entry_label, reject_any_reparse=True
+            )
+            if e_errs:
+                errors.extend(e_errs)
+                continue
+            try:
+                est = os.lstat(entry)
+            except OSError as exc:
+                errors.append(f"Failed to stat {entry_label}: {exc}")
+                continue
+            if (
+                not stat.S_ISREG(est.st_mode)
+                or bool(getattr(est, "st_file_attributes", 0) & 0x400)
+                or not entry.is_file()
+            ):
+                errors.append(
+                    f"{entry_label} must be a regular non-reparse file inside workspace boundary"
+                )
+                continue
+            if est.st_size > MAX_PLUGIN_THEME_BYTES:
+                errors.append(
+                    f"{entry_label}: theme file size {est.st_size} bytes exceeds {MAX_PLUGIN_THEME_BYTES}-byte limit"
+                )
+                continue
+            try:
+                raw_b = entry.read_bytes()
+            except OSError as exc:
+                errors.append(f"Failed to read {entry_label}: {exc}")
+                continue
+            if len(raw_b) > MAX_PLUGIN_THEME_BYTES:
+                errors.append(
+                    f"{entry_label}: theme file size {len(raw_b)} bytes exceeds {MAX_PLUGIN_THEME_BYTES}-byte limit"
+                )
+                continue
+            if b"\x00" in raw_b:
+                errors.append(f"{entry_label}: embedded NUL byte prohibited in theme JSON")
+                continue
+            if raw_b.startswith(b"\xef\xbb\xbf"):
+                errors.append(f"{entry_label}: UTF-8 BOM is prohibited in strict RFC 8259 theme JSON")
+                continue
+            try:
+                theme_text = raw_b.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                errors.append(f"{entry_label}: invalid UTF-8 encoding: {exc}")
+                continue
+            try:
+                theme_obj = json.loads(theme_text)
+            except json.JSONDecodeError as exc:
+                errors.append(
+                    f"{entry_label}: invalid strict RFC 8259 JSON (comments and trailing commas are forbidden): {exc}"
+                )
+                continue
+            if not isinstance(theme_obj, dict):
+                errors.append(
+                    f"{entry_label}: must decode to a top-level JSON object (got {type(theme_obj).__name__})"
+                )
+                continue
+            if "id" in theme_obj:
+                raw_id = theme_obj["id"]
+                if not isinstance(raw_id, str) or not raw_id.strip():
+                    errors.append(f"{entry_label}: 'id' field must be a non-empty string when present")
+                    continue
+                eff_id = raw_id.strip()
+            else:
+                eff_id = entry.stem.strip()
+                if not eff_id:
+                    errors.append(
+                        f"{entry_label}: theme filename stem must be non-empty when 'id' is omitted"
+                    )
+                    continue
+            if eff_id in seen_theme_ids:
+                errors.append(
+                    f"{entry_label}: duplicate theme id '{eff_id}' (already defined in {seen_theme_ids[eff_id]})"
+                )
+            else:
+                seen_theme_ids[eff_id] = entry_label
 
     optional_lock_files = (
         ("cli-server.lock", base_root / "cli-server.lock"),
