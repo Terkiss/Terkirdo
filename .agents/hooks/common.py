@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import sys
 
 sys.dont_write_bytecode = True
@@ -5,16 +7,34 @@ sys.dont_write_bytecode = True
 import json
 import os
 import re
-import shutil
-import subprocess
-import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, Optional
 
-shutil.rmtree(Path(__file__).resolve().parent / "__pycache__", ignore_errors=True)
+_pycache_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "__pycache__")
+if os.path.isdir(_pycache_dir):
+    import shutil
+
+    shutil.rmtree(_pycache_dir, ignore_errors=True)
+
+_DECISION_EMITTED: bool = False
 
 VALID_PRE_TOOL_DECISIONS = frozenset({"allow", "deny", "ask", "force_ask"})
 BRAIN_APP_VARIANTS = ("antigravity-cli", "antigravity", "antigravity-ide")
+
+
+def _get_subprocess():
+    mod = globals().get("subprocess")
+    if mod is not None:
+        return mod
+    import subprocess as _sp
+
+    globals()["subprocess"] = _sp
+    return _sp
+
+
+def __getattr__(name: str):
+    if name == "subprocess":
+        return _get_subprocess()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 SECRET_PATTERNS = [
     (
@@ -68,7 +88,7 @@ def _read_stdin_utf8() -> str:
     return raw_text
 
 
-def load_input_strict() -> Dict[str, Any]:
+def load_input_strict() -> dict:
     try:
         raw = _read_stdin_utf8()
     except Exception as e:
@@ -88,7 +108,7 @@ def load_input_strict() -> Dict[str, Any]:
     return data
 
 
-def load_input() -> Dict[str, Any]:
+def load_input() -> dict:
     try:
         raw = _read_stdin_utf8()
         if not raw.strip():
@@ -104,8 +124,9 @@ def load_input() -> Dict[str, Any]:
         return {"error": str(e)}
 
 
-def respond_json(decision_data: Dict[str, Any]) -> None:
-    output = json.dumps(decision_data, ensure_ascii=True) + "\n"
+def respond_json(decision_data: dict) -> None:
+    global _DECISION_EMITTED
+    output = json.dumps(decision_data, ensure_ascii=True, allow_nan=False) + "\n"
     buf = getattr(sys.stdout, "buffer", None)
     if buf is not None:
         try:
@@ -117,6 +138,7 @@ def respond_json(decision_data: Dict[str, Any]) -> None:
     else:
         sys.stdout.write(output)
         sys.stdout.flush()
+    _DECISION_EMITTED = True
     sys.exit(0)
 
 
@@ -179,7 +201,7 @@ def _has_direct_vcs_marker(cand: Path) -> bool:
     return False
 
 
-def _match_brain_scratch_ancestor(start_path: Path) -> Optional[Path]:
+def _match_brain_scratch_ancestor(start_path: Path) -> Path | None:
     variants_low = {v.lower() for v in BRAIN_APP_VARIANTS}
     for cand in (start_path, *start_path.parents):
         if cand.name.lower() != "scratch":
@@ -212,7 +234,7 @@ def _path_is_same_or_descendant(child: Path, root_cand: Path) -> bool:
     return bool(r_norm) and (c_norm == r_norm or c_norm.startswith(r_norm + "/"))
 
 
-def _payload_has_non_empty_workspace(payload: Optional[Dict[str, Any]]) -> bool:
+def _payload_has_non_empty_workspace(payload: dict | None) -> bool:
     if not isinstance(payload, dict):
         return False
     ws_raw = payload.get("workspacePaths")
@@ -226,7 +248,7 @@ def _payload_has_non_empty_workspace(payload: Optional[Dict[str, Any]]) -> bool:
     return False
 
 
-def _decode_workspace_entry_to_path_str(entry: Any) -> str:
+def _decode_workspace_entry_to_path_str(entry: object) -> str:
     raw = ""
     if isinstance(entry, str):
         raw = entry.strip()
@@ -238,6 +260,8 @@ def _decode_workspace_entry_to_path_str(entry: Any) -> str:
         return ""
     if not raw.lower().startswith(("file://", "file:/")):
         return raw
+    import urllib.parse
+
     try:
         parsed = urllib.parse.urlsplit(raw)
         netloc = urllib.parse.unquote(parsed.netloc)
@@ -257,7 +281,7 @@ def _decode_workspace_entry_to_path_str(entry: Any) -> str:
     return f"//{netloc}{upath}" if upath else ""
 
 
-def _extract_first_existing_workspace_dir(payload: Dict[str, Any]) -> Optional[Path]:
+def _extract_first_existing_workspace_dir(payload: dict) -> Path | None:
     ws_raw = payload.get("workspacePaths")
     if not isinstance(ws_raw, list):
         return None
@@ -287,8 +311,8 @@ def _has_vcs_between_child_and_root(child: Path, anc_root: Path) -> bool:
 
 
 def _match_artifact_scratch_ancestor(
-    base_lex: Path, base_res: Path, payload: Optional[Dict[str, Any]]
-) -> Optional[Path]:
+    base_lex: Path, base_res: Path, payload: dict | None
+) -> Path | None:
     if not isinstance(payload, dict):
         return None
     art_val = payload.get("artifactDirectoryPath")
@@ -313,7 +337,7 @@ def _match_artifact_scratch_ancestor(
 
 
 def _is_non_vcs_scratch_location(
-    path: Path, payload: Optional[Dict[str, Any]] = None
+    path: Path, payload: dict | None = None
 ) -> bool:
     base_lex = Path(path)
     if not base_lex.is_absolute():
@@ -332,8 +356,8 @@ def _is_non_vcs_scratch_location(
 
 
 def _find_isolated_brain_scratch_root(
-    path: Path, payload: Optional[Dict[str, Any]] = None
-) -> Optional[Path]:
+    path: Path, payload: dict | None = None
+) -> Path | None:
     if isinstance(payload, dict) and _payload_has_non_empty_workspace(payload):
         return None
 
@@ -360,12 +384,12 @@ def _find_isolated_brain_scratch_root(
 
 
 def _is_isolated_brain_scratch_dir(
-    path: Path, payload: Optional[Dict[str, Any]] = None
+    path: Path, payload: dict | None = None
 ) -> bool:
     return _find_isolated_brain_scratch_root(path, payload=payload) is not None
 
 
-def _find_closest_jj_root_before_git(start_dir: Path) -> Optional[Path]:
+def _find_closest_jj_root_before_git(start_dir: Path) -> Path | None:
     base = Path(start_dir)
     if not base.is_absolute():
         base = Path(os.path.abspath(str(base)))
@@ -390,9 +414,10 @@ def find_repo_root() -> Path:
     if jj_root is not None:
         return unwrap_customization_dir(jj_root)
     try:
-        out = subprocess.check_output(
+        sp = _get_subprocess()
+        out = sp.check_output(
             ["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
-            stderr=subprocess.DEVNULL,
+            stderr=sp.DEVNULL,
             text=True,
             encoding="utf-8",
             errors="replace",
@@ -410,10 +435,11 @@ def _resolve_vcs_or_dir_root(dir_path: Path) -> Path:
     if jj_root is not None:
         return unwrap_customization_dir(jj_root)
     try:
-        out = subprocess.check_output(
+        sp = _get_subprocess()
+        out = sp.check_output(
             ["git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
             cwd=dir_path,
-            stderr=subprocess.DEVNULL,
+            stderr=sp.DEVNULL,
             text=True,
             encoding="utf-8",
             errors="replace",
@@ -426,7 +452,7 @@ def _resolve_vcs_or_dir_root(dir_path: Path) -> Path:
     return unwrap_customization_dir(dir_path)
 
 
-def resolve_repo_root(payload: Dict[str, Any]) -> Path:
+def resolve_repo_root(payload: dict) -> Path:
     if isinstance(payload, dict):
         has_attached_ws = _payload_has_non_empty_workspace(payload)
         cwd_val = payload.get("cwd")

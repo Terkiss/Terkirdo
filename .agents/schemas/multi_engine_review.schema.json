@@ -1,0 +1,366 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MultiEngineReviewEnvelope",
+  "description": "Canonical single-line 7-bit ASCII JSON stdout envelope (review verdict, status snapshot, or IETF RFC 9457 Problem Details) emitted by scripts/harness/multi_engine_review.py.",
+  "oneOf": [
+    {
+      "title": "MultiEngineReviewSuccessEnvelope",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "const": "review"
+        },
+        "status": {
+          "type": "integer",
+          "const": 200
+        },
+        "exit_code": {
+          "type": "integer",
+          "const": 0
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["PASS", "REWORK_REQUIRED"]
+        },
+        "advisory": {
+          "type": "boolean",
+          "const": true
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "engines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "route_key": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["completed", "skipped", "failed", "aborted"]
+              },
+              "duration_ms": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "integer"
+              },
+              "problem": {
+                "type": ["string", "null"]
+              },
+              "retry_after_sec": {
+                "type": ["integer", "null"]
+              }
+            },
+            "required": ["id", "route_key", "state", "duration_ms", "exit_code", "problem"]
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "severity": {
+                "type": "string",
+                "enum": ["P1", "P2", "P3"]
+              },
+              "violated_contract": {
+                "type": "string"
+              },
+              "concrete_trigger": {
+                "type": "string"
+              },
+              "file_path": {
+                "type": "string"
+              },
+              "line_number": {
+                "type": ["integer", "null"]
+              },
+              "material_consequence": {
+                "type": "string"
+              },
+              "consensus_tag": {
+                "type": "string",
+                "enum": ["CONSENSUS_CONFIRMED", "SINGLE_ENGINE_PROVEN"]
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              "partial_fingerprints": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "primaryLocationHunkHash/v1": {
+                    "type": "string"
+                  },
+                  "contextSnippetHash/v1": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "primaryLocationHunkHash/v1",
+                  "contextSnippetHash/v1"
+                ]
+              },
+              "demotion_reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "severity",
+              "violated_contract",
+              "concrete_trigger",
+              "file_path",
+              "line_number",
+              "material_consequence",
+              "consensus_tag",
+              "sources",
+              "partial_fingerprints"
+            ]
+          }
+        },
+        "dropped_unproven": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "excluded_secret_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "omitted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "ok",
+        "schema_version",
+        "run_id",
+        "mode",
+        "status",
+        "exit_code",
+        "verdict",
+        "advisory",
+        "degraded",
+        "summary",
+        "engines",
+        "findings",
+        "dropped_unproven",
+        "duration_ms",
+        "truncated",
+        "truncation",
+        "omitted"
+      ]
+    },
+    {
+      "title": "MultiEngineReviewStatusEnvelope",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "mode": {
+          "type": "string",
+          "const": "status"
+        },
+        "status": {
+          "type": "integer",
+          "const": 200
+        },
+        "exit_code": {
+          "type": "integer",
+          "const": 0
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "routes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["CLOSED", "OPEN_QUOTA", "OPEN_OFFLINE", "HALF_OPEN"]
+              },
+              "open_until_epoch": {
+                "type": "number"
+              },
+              "retry_after_sec": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "consecutive_failures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "last_exit_code": {
+                "type": ["integer", "null"]
+              },
+              "last_problem": {
+                "type": ["string", "null"]
+              },
+              "updated_utc": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": [
+              "state",
+              "open_until_epoch",
+              "retry_after_sec",
+              "consecutive_failures",
+              "last_exit_code"
+            ]
+          }
+        }
+      },
+      "required": [
+        "ok",
+        "schema_version",
+        "mode",
+        "status",
+        "exit_code",
+        "cwd",
+        "routes"
+      ]
+    },
+    {
+      "title": "MultiEngineReviewProblemDetailsEnvelope",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^urn:terukirdo:multi-engine-review:problem:[a-z0-9-]+$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer",
+          "enum": [400, 401, 403, 408, 409, 422, 429, 502, 503, 504]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string",
+          "pattern": "^urn:terukirdo:multi-engine-review:run:[0-9a-fA-F-]+$"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": false
+        },
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "exit_code": {
+          "type": "integer",
+          "enum": [1, 2, 3, 4]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "advisory": {
+          "type": "boolean",
+          "const": true
+        },
+        "retry_after_sec": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "engines": {
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "omitted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "status",
+        "detail",
+        "instance",
+        "ok",
+        "schema_version",
+        "exit_code",
+        "retryable"
+      ]
+    }
+  ]
+}

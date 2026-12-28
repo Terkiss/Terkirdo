@@ -1,13 +1,13 @@
 # Helium Codex Operator Sub-Skill (`/codex` · `scripts/harness/codex_worker.py`)
 
-Operational manual for **Terukirdo Protocol v6.0** (aligned to **Antigravity CLI `v1.6.4` / `v1.6.3` / `v1.6.2` / `v1.6.1` / `v1.6.0`**, `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS` 23-slug catalog, `1-A` 4-tier subagent `Model` lock, `5`-level local subagent nesting depth cap `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`, `60s` non-interactive subagent approval auto-timeout, and `sync_skills_json` downstream `.agents/skills.json` propagation) **STRICT SLASH-COMMAND ONLY (`/codex` or `/codex-worker`)** 2-Tier heterologous OpenAI Codex GPT worker orchestration (`Terukirdo` -> `Helium Codex Operator` [`TypeName="self"`] -> `scripts/harness/codex_worker.py` -> `codex exec` / `resume` / `review`). Native CLI `/codex` autocomplete is registered via `.agents/skills.json` -> [docs/harness/slash-skills/codex/SKILL.md](../../../../docs/harness/slash-skills/codex/SKILL.md).
+Operational manual for **Terukirdo Protocol v6.1** (aligned to **Antigravity CLI `v1.6.4`+**, 23-slug `AGY_CLI_V164_CATALOG_MODELS` catalog, `1-A` 4-tier subagent `Model` lock, `5`-level local subagent nesting depth cap `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`, `60s` non-interactive subagent approval auto-timeout, Dual-Kernel 4-module facades `< 50 ms`, and `sync_skills_json` downstream `.agents/skills.json` propagation) **STRICT SLASH-COMMAND ONLY (`/codex` or `/codex-worker`)** 2-Tier heterologous OpenAI Codex GPT worker orchestration (`Terukirdo` -> `Helium Codex Operator` [`TypeName="self"`] -> `scripts/harness/codex_worker.py` -> `codex exec` / `resume` / `review`). Native CLI `/codex` autocomplete is registered via `.agents/skills.json` -> [docs/harness/slash-skills/codex/SKILL.md](../../../../docs/harness/slash-skills/codex/SKILL.md).
 
 ---
 
 ## 1. Strict Slash-Command-Only Trigger & Two-Tier Dispatch Contract (`Terukirdo` -> `Helium Codex Operator`)
 
-> **STRICT SLASH-COMMAND-ONLY INVARIANT (`/codex` | `/codex-worker`)**:
-> `Helium Codex Operator` and live GPT runs of `codex_worker.py` (`exec`, `resume`, `review`, `preflight --live-probe`) are physically locked by `.agents/hooks/pre_tool_use_policy.py` (`CODEX_SLASH_TRIGGER_PATTERN`). They MUST NEVER be triggered via natural-language conversation. Activation is permitted **ONLY** when Master explicitly enters **`/codex`** or **`/codex-worker`** (verified against `lastUserInput` / `transcript.jsonl` `USER_INPUT`, with read-only `rootConversationId` fallback for child subagents). Only `--help` and zero-token local `codex_worker.py preflight` (without `--live-probe`) run without a slash trigger. If Master asks in natural language without `/codex`, politely guide Master to use `"/codex <지시사항>"`.
+> **STRICT SLASH-COMMAND-ONLY INVARIANT (`/codex` | `/codex-worker`) & `v6.1` Cross-Review Exemption**:
+> `Helium Codex Operator` and live GPT runs of `codex_worker.py` (`exec`, `resume`, `review`, `preflight --live-probe`) are physically locked by `.agents/hooks/pre_tool_use_policy.py` (`CODEX_SLASH_TRIGGER_PATTERN`). They MUST NEVER be triggered via natural-language conversation. Activation is permitted **ONLY** when Master explicitly enters **`/codex`** or **`/codex-worker`** (verified against `lastUserInput` / `transcript.jsonl` `USER_INPUT`, with read-only `rootConversationId` fallback for child subagents). Only `--help`, zero-token local `codex_worker.py preflight` (without `--live-probe`), and strictly bounded read-only `codex_worker.py review` / `scripts/harness/multi_engine_review.py review|status` invocations by local-transcript-bound `CROSS_REVIEW_EXEMPT_ROLES` (`first-reviewer`, `tech-expert` — zero `--prompt-file`, zero redirections/pipes) run without a slash trigger. If Master asks in natural language without `/codex`, politely guide Master to use `"/codex <지시사항>"`.
 
 When Master enters `/codex` or `/codex-worker`, `Terukirdo` delegates external OpenAI GPT coding, rework, adversarial code review, and read-only diagnosis through a lightweight built-in `TypeName="self"` controller subagent (`Role="Helium Codex Operator"`) so raw `codex exec --json` streams and intermediate diffs never pollute the parent orchestrator's context window.
 
@@ -44,11 +44,11 @@ invoke_subagent(
 
 To prevent Windows PowerShell pipe mojibake, `cmd.exe` `8,191`-char truncation, Win32 `32,767`-char `argv` limits, and `#1886` 3-stage safety-monitor escalations:
 
-1. Write the full UTF-8 prompt (including non-delegation framing: *"Work directly as a single leaf worker; do not spawn subagents, do not run git commit/stash/config, and touch only authorized files."*) to `<artifactDirectoryPath>/scratch/codex_prompt_<round>.md` using `write_file`.
-2. Execute **one standalone `run_command`** passing `--prompt-file` (never chain `&&` or `;`, and never invoke raw `codex` / `codex.exe` / `npx @openai/codex`):
+1. Write the full UTF-8 prompt (including non-delegation framing: *"Work directly as a single leaf worker; do not spawn subagents, do not run git commit/stash/config, and touch only authorized files."*) to `<artifactDirectoryPath>/scratch/codex_prompt_<round>.md` using `write_file`. `--prompt-file` is strictly confined by `validate_confined_prompt_file` to regular non-reparse files inside `repo_root` or verified Antigravity brain `scratch/` (or stdin `"-"`), rejecting secret-denylist paths (`.env`, `auth.json`, `~/.codex/*`, `.git/*`, etc.) with `status=403, exit_code=4`.
+2. Execute **one standalone `run_command`** passing `--prompt-file` (never chain `&&` or `;`, and never invoke raw `codex` / `codex.exe` / `npx @openai/codex`; pass `-B` to prevent bytecode writes):
 
 ```powershell
-python -X utf8 scripts/harness/codex_worker.py exec --session task-01 --sandbox workspace-write --allowed-file src/example.py --prompt-file "<artifactDirectoryPath>/scratch/codex_prompt_1.md"
+python -B -X utf8 scripts/harness/codex_worker.py exec --session task-01 --sandbox workspace-write --allowed-file src/example.py --prompt-file "<artifactDirectoryPath>/scratch/codex_prompt_1.md"
 ```
 
 ---
@@ -68,7 +68,7 @@ python -X utf8 scripts/harness/codex_worker.py preflight
 
 ### Workflow B — Scoped Implementation & Multi-Turn Rework (`exec` -> `resume`)
 
-Requires `--sandbox workspace-write` and at least one repository-relative `--allowed-file` (permanently protected paths such as `.git/**`, `AGENTS.md`, `GEMINI.md`, `Terukirdo_Protocol_v6.0.md`, `MEMORY.md`, `.agents/**` [excl. `state`], `scripts/harness/**`, and unauthorized `tests/**` are SHA-256 audited pre/post run):
+Requires `--sandbox workspace-write` and at least one repository-relative `--allowed-file` (permanently protected paths such as `.git/**`, `.gitmodules`, `AGENTS.md`, `GEMINI.md`, `Terukirdo_Protocol_v6.1.md`, root `Terukirdo_Protocol_*.md`, `MEMORY.md`, `.agents/**` [excl. `state`], `scripts/harness/**`, and unauthorized `tests/**` are SHA-256 audited pre/post run; session state persists atomically via `win_safe_replace` with `allow_nan=False`):
 
 ```powershell
 # Round 1: Fresh scoped implementation turn (persists thread UUID out-of-repo)
@@ -109,7 +109,7 @@ python -X utf8 scripts/harness/codex_worker.py exec --sandbox read-only --epheme
 python -X utf8 scripts/harness/codex_worker.py exec --sandbox read-only --ephemeral --prompt-file "<artifactDirectoryPath>/scratch/codex_diag_prompt.md"
 ```
 
-> **Read-Only Role Compatibility**: The 7 canonical `READ_ONLY_ROLES` (`first-reviewer`, `tech-expert`, `terukirdo-plan`, `ralph-orchestrator`, `legion-commander`, `universal-final-controller`, `final-approach-control`) are permitted by `pre_tool_use_policy.py` to run `codex_worker.py preflight`, `codex_worker.py review`, and `codex_worker.py exec|resume --sandbox read-only`, while `workspace-write` and `--allowed-file` are hard-denied.
+> **Read-Only Role & `v6.1` Cross-Review Compatibility**: The 7 canonical `READ_ONLY_ROLES` (`first-reviewer`, `tech-expert`, `terukirdo-plan`, `ralph-orchestrator`, `legion-commander`, `universal-final-controller`, `final-approach-control`) are permitted by `pre_tool_use_policy.py` to run `codex_worker.py preflight`, `codex_worker.py review`, and `codex_worker.py exec|resume --sandbox read-only` (when `/codex` is active), while `workspace-write` and `--allowed-file` are hard-denied. Local-transcript-bound `CROSS_REVIEW_EXEMPT_ROLES` (`first-reviewer`, `tech-expert`) may also run zero-egress `codex_worker.py review` (strictly without `--prompt-file`, `--output-schema`, or shell metacharacters) or `scripts/harness/multi_engine_review.py review|status` without `/codex`.
 
 ---
 
@@ -123,6 +123,6 @@ python -X utf8 scripts/harness/codex_worker.py exec --sandbox read-only --epheme
 | `1` | `false` | `400` | Bad CLI flags, missing `--allowed-file` on `workspace-write`, or incompatible `review` flags | Fix `codex_worker.py` CLI invocation arguments (max `1` immediate correction). |
 | `2` | `false` | `401`, `429`, `503` | Binary missing, `.cmd` shim rejected, version `< 0.39.0`, Job Object failure, auth missing (`401`), or quota exhausted (`429`) | **Zero retries, zero direct `codex` fallback.** Report `[CODEX_WORKER_UNAVAILABLE: ...]` and `detail` immediately to `Terukirdo`. |
 | `3` | `false` | `408`, `504` | Idle stream timeout (`408`) or wall-clock budget timeout (`504`); entire Win32 Job Object / process group reaped | Retry at most `1` time with narrower prompt/scope if `violations` is empty; otherwise escalate to `Terukirdo`. |
-| `4` | `false` | `403`, `409`, `422`, `502` | Policy/integrity breach (`403`/`422`: forbidden flag, recursive subagent kill-switch, `.git`/protected tamper, `HEAD`/ref commit drift, symlink/junction/hardlink escape, out-of-scope write, or invalid output schema), session lock/mismatch/round-cap (`409`), or upstream turn failure (`502`) | **Zero automatic retries on `403` integrity violations** (`codex_worker.py` never runs `git reset --hard` or `git clean -f`). Escalate `violations[]` and `changed_files[]` immediately to `Terukirdo`. |
+| `4` | `false` | `403`, `409`, `422`, `502` | Policy/integrity breach (`403`/`422`: forbidden flag, confined `--prompt-file` secret/outside-repo rejection, recursive subagent kill-switch, `.git`/protected tamper, `HEAD`/ref commit drift, symlink/junction/hardlink escape, out-of-scope write, or invalid output schema), session lock/mismatch/round-cap (`409`), or upstream turn failure (`502`) | **Zero automatic retries on `403` integrity violations** (`codex_worker.py` never runs `git reset --hard` or `git clean -f`). Escalate `violations[]` and `changed_files[]` immediately to `Terukirdo`. |
 
 Detailed harness dispatch architecture is documented in [multi-engine-dispatch.md](../../../../docs/harness/multi-engine-dispatch.md) and [SKILL.md](../SKILL.md).

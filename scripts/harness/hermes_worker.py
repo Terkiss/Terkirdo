@@ -30,6 +30,7 @@ import codecs
 import collections
 import ctypes
 import hashlib
+import importlib
 import ipaddress
 import json
 import os
@@ -48,6 +49,11 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
+
+_HARNESS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _HARNESS_DIR not in sys.path:
+    sys.path.append(_HARNESS_DIR)
+_met = importlib.import_module("multi_engine_telemetry")
 
 SCHEMA_VERSION = 1
 MIN_HERMES_VERSION = (1, 0, 0)
@@ -72,7 +78,7 @@ CORALBRICKS_DEFAULT_PROFILE = "uc790-ub3d9-01-ud300"
 CORALBRICKS_DEFAULT_PROVIDER = "coralbricks"
 CORALBRICKS_DEFAULT_MODEL = "deepseek-v4.1-flash-abliterated-value"
 CORALBRICKS_DEFAULT_REASONING = "max"
-CORALBRICKS_CONCURRENCY_LOCK_NAME = "provider_coralbricks_concurrency_1.lock"
+CORALBRICKS_CONCURRENCY_LOCK_NAME = "provider_coralbricks_concurrency_1.klock"
 CORALBRICKS_LOCK_POLL_SECONDS = 0.05
 
 MODE_BUDGETS: dict[str, tuple[float, float, float]] = {
@@ -144,7 +150,7 @@ PERMANENT_PROTECTED_FILES = (
     ".gitmodules",
     "AGENTS.md",
     "GEMINI.md",
-    "Terukirdo_Protocol_v6.0.md",
+    "Terukirdo_Protocol_v6.1.md",
     "MEMORY.md",
     "scripts/hermes_disasm.py",
     "scripts/hermes_guest.py",
@@ -382,6 +388,7 @@ class HermesWorkerError(Exception):
         changed_files: list[str] | None = None,
         stderr_excerpt: str = "",
         hermes_session_id: str | None = None,
+        retry_after_sec: int | None = None,
     ) -> None:
         if unavailable_tag and "[HERMES_WORKER_UNAVAILABLE:" not in detail:
             detail = f"[HERMES_WORKER_UNAVAILABLE: {unavailable_tag}] {detail}"
@@ -397,6 +404,7 @@ class HermesWorkerError(Exception):
         self.changed_files = list(changed_files or [])
         self.stderr_excerpt = stderr_excerpt
         self.hermes_session_id = hermes_session_id
+        self.retry_after_sec = retry_after_sec
 
 
 class _HermesArgumentParser(argparse.ArgumentParser):
@@ -676,7 +684,7 @@ def validate_loopback_base_url(raw_url: str) -> tuple[str, str]:
         raise HermesWorkerError(
             problem="ssrf-blocked-base-url",
             title="Unsafe characters in --base-url rejected (CWE-918)",
-            detail=f"--base-url '{raw_url}' contains prohibited backslash, percent-encoding, userinfo, query, fragment, or control/whitespace characters.",
+            detail="--base-url contains prohibited backslash, percent-encoding, userinfo, query, fragment, or control/whitespace characters.",
             status=403,
             exit_code=4,
             retryable=False,
@@ -686,7 +694,7 @@ def validate_loopback_base_url(raw_url: str) -> tuple[str, str]:
         raise HermesWorkerError(
             problem="ssrf-blocked-base-url",
             title="Non-HTTP --base-url scheme rejected (CWE-918)",
-            detail=f"--base-url '{raw_url}' must use literal lowercase 'http://' loopback scheme.",
+            detail="--base-url must use literal lowercase 'http://' loopback scheme.",
             status=403,
             exit_code=4,
             retryable=False,
@@ -698,7 +706,7 @@ def validate_loopback_base_url(raw_url: str) -> tuple[str, str]:
         raise HermesWorkerError(
             problem="ssrf-blocked-base-url",
             title="Malformed --base-url rejected (CWE-918)",
-            detail=f"Cannot parse --base-url '{raw_url}': {exc}",
+            detail="Cannot parse --base-url as a valid literal loopback HTTP URL.",
             status=403,
             exit_code=4,
             retryable=False,
@@ -714,7 +722,7 @@ def validate_loopback_base_url(raw_url: str) -> tuple[str, str]:
         raise HermesWorkerError(
             problem="ssrf-blocked-base-url",
             title="Invalid --base-url components rejected (CWE-918)",
-            detail=f"--base-url '{raw_url}' must be pure http:// loopback without credentials, query, or fragment.",
+            detail="--base-url must be pure http:// loopback without credentials, query, or fragment.",
             status=403,
             exit_code=4,
             retryable=False,
@@ -726,7 +734,7 @@ def validate_loopback_base_url(raw_url: str) -> tuple[str, str]:
             problem="ssrf-blocked-base-url",
             title="Non-literal-loopback host or missing port in --base-url (CWE-918)",
             detail=(
-                f"--base-url '{raw_url}' must target exact literal '127.0.0.1:<port>' or '[::1]:<port>' "
+                "--base-url must target exact literal '127.0.0.1:<port>' or '[::1]:<port>' "
                 "(DNS 'localhost', IPv4-mapped IPv6 '::ffff:127.0.0.1', and implicit ports are forbidden)."
             ),
             status=403,
@@ -739,7 +747,7 @@ def validate_loopback_base_url(raw_url: str) -> tuple[str, str]:
         raise HermesWorkerError(
             problem="ssrf-blocked-base-url",
             title="Non-loopback host in --base-url (CWE-918)",
-            detail=f"Host '{host_literal}' is not in literal allowlist {{'127.0.0.1', '::1'}}.",
+            detail="--base-url host is not in literal allowlist {'127.0.0.1', '::1'}.",
             status=403,
             exit_code=4,
             retryable=False,
@@ -761,7 +769,7 @@ def validate_loopback_base_url(raw_url: str) -> tuple[str, str]:
         raise HermesWorkerError(
             problem="ssrf-blocked-base-url",
             title="Out-of-range port in --base-url (CWE-918)",
-            detail=f"Port in --base-url '{raw_url}' must be an explicit integer in 1..65535.",
+            detail="Port in --base-url must be an explicit integer in 1..65535.",
             status=403,
             exit_code=4,
             retryable=False,
@@ -772,7 +780,7 @@ def validate_loopback_base_url(raw_url: str) -> tuple[str, str]:
         raise HermesWorkerError(
             problem="ssrf-blocked-base-url",
             title="Unsafe path in --base-url (CWE-918)",
-            detail=f"--base-url '{raw_url}' contains unsafe path traversal or double slashes.",
+            detail="--base-url contains unsafe path traversal or double slashes.",
             status=403,
             exit_code=4,
             retryable=False,
@@ -1649,6 +1657,8 @@ def build_child_env(
 
 def _is_permanently_protected_relpath(rel_posix: str) -> bool:
     low = rel_posix.lower()
+    if "/" not in low and low.startswith("terukirdo_protocol_") and low.endswith(".md"):
+        return True
     for pf in PERMANENT_PROTECTED_FILES:
         if low == pf.lower():
             return True
@@ -2257,9 +2267,16 @@ def acquire_excl_lock(
     now = time.time()
     payload = json.dumps({"pid": os.getpid(), "acquired_utc": now, "nonce": nonce}).encode("utf-8")
 
-    for attempt in range(2):
+    win_perm_streak = 0
+    for attempt in range(4):
         try:
             fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) in (5, 32) and win_perm_streak < 3:
+                win_perm_streak += 1
+                time.sleep(0.02 * win_perm_streak)
+                continue
+            break
         except FileExistsError:
             if attempt == 1:
                 break
@@ -2328,15 +2345,30 @@ def acquire_excl_lock_with_wait(
     nonce = uuid.uuid4().hex
     wait_start = time.monotonic()
     effective_budget = max(0.0, float(wait_budget))
+    win_perm_streak = 0
 
     while True:
         now = time.time()
         payload = json.dumps(
-            {"pid": os.getpid(), "acquired_utc": now, "nonce": nonce}
+            {"pid": os.getpid(), "acquired_utc": now, "nonce": nonce},
+            allow_nan=False,
         ).encode("utf-8")
         try:
             fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) in (5, 32):
+                win_perm_streak += 1
+                if win_perm_streak >= 10:
+                    raise
+                elapsed = time.monotonic() - wait_start
+                remaining = effective_budget - elapsed
+                if remaining <= 0.0:
+                    break
+                time.sleep(min(max(0.005, poll_interval), remaining))
+                continue
+            raise
         except FileExistsError:
+            win_perm_streak = 0
             is_stale_or_dead = False
             try:
                 raw = lock_path.read_text(encoding="utf-8")
@@ -2407,7 +2439,7 @@ def release_excl_lock(lock_path: Path, nonce: str) -> None:
 
 def atomic_write_json(target_path: Path, data: dict[str, Any]) -> None:
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    serialized = (json.dumps(data, ensure_ascii=True, indent=2) + "\n").encode("utf-8")
+    serialized = (json.dumps(data, ensure_ascii=True, allow_nan=False, indent=2) + "\n").encode("utf-8")
     tmp_name: str | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -2421,7 +2453,7 @@ def atomic_write_json(target_path: Path, data: dict[str, Any]) -> None:
             tf.write(serialized)
             tf.flush()
             os.fsync(tf.fileno())
-        os.replace(tmp_name, str(target_path))
+        _met.win_safe_replace(tmp_name, str(target_path))
         tmp_name = None
     finally:
         if tmp_name is not None:
@@ -3884,7 +3916,7 @@ def serialize_envelope(envelope: dict[str, Any], secret_literals: Iterable[str] 
     err_budget = MAX_STDERR_EXCERPT_BYTES
 
     while True:
-        line = json.dumps(env_copy, ensure_ascii=True)
+        line = json.dumps(env_copy, ensure_ascii=True, allow_nan=False)
         if len(line.encode("ascii")) + 1 <= MAX_ENVELOPE_BYTES:
             return line
 
@@ -3935,7 +3967,7 @@ def serialize_envelope(envelope: dict[str, Any], secret_literals: Iterable[str] 
         if "detail" in env_copy and isinstance(env_copy["detail"], str) and len(env_copy["detail"]) > 256:
             env_copy["detail"] = env_copy["detail"][:256]
             continue
-        return json.dumps(env_copy, ensure_ascii=True)
+        return json.dumps(env_copy, ensure_ascii=True, allow_nan=False)
 
 
 def _add_common_options(parser: argparse.ArgumentParser) -> None:
@@ -3955,6 +3987,7 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--base-url", default=None, help="Literal loopback base URL for custom local provider.")
     parser.add_argument("--reasoning", default=None, help="Reasoning effort level.")
     parser.add_argument("--profile", default=None, help="Optional Hermes profile name.")
+    parser.add_argument("--no-telemetry", action="store_true", default=False, help="Disable NDJSON telemetry & circuit updates.")
 
 
 def _build_parser() -> _HermesArgumentParser:
@@ -3985,6 +4018,7 @@ def _build_parser() -> _HermesArgumentParser:
         sp.add_argument("--timeout", dest="sub_timeout", type=float, default=None)
         sp.add_argument("--idle-timeout", dest="sub_idle_timeout", type=float, default=None)
         sp.add_argument("--max-turns", dest="sub_max_turns", type=int, default=None)
+        sp.add_argument("--no-telemetry", dest="sub_no_telemetry", action="store_true", default=False)
         return sp
 
     p_pre = subparsers.add_parser("preflight", parents=[_sub_common()], help="Verify native Hermes binary, semver & optional local GPU server.")
@@ -4032,6 +4066,7 @@ def _load_prompt_text_no_bom(
     stdin_text: str | None,
     *,
     required: bool = True,
+    repo_root: Path | None = None,
 ) -> str | None:
     if prompt_arg is not None and prompt_file_arg is not None:
         raise HermesWorkerError(
@@ -4045,18 +4080,34 @@ def _load_prompt_text_no_bom(
 
     raw_text: str | None = None
     if prompt_file_arg is not None:
-        p_path = Path(prompt_file_arg).expanduser()
         try:
-            raw_text = p_path.read_text(encoding="utf-8")
-        except OSError as exc:
+            confined_path = _met.validate_confined_prompt_file(prompt_file_arg, repo_root)
+        except _met.PromptFileSecurityError as exc:
             raise HermesWorkerError(
-                problem="invalid-arguments",
-                title="Cannot read --prompt-file",
-                detail=f"Failed to read prompt file '{p_path}': {exc}",
-                status=400,
-                exit_code=1,
+                problem="forbidden-prompt-file",
+                title="Denied --prompt-file path",
+                detail=str(exc),
+                status=403,
+                exit_code=4,
                 retryable=False,
             ) from exc
+        if confined_path is None:
+            if stdin_text is not None:
+                raw_text = stdin_text
+            else:
+                raw_text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        else:
+            try:
+                raw_text = confined_path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise HermesWorkerError(
+                    problem="invalid-arguments",
+                    title="Cannot read --prompt-file",
+                    detail=f"Failed to read prompt file '{confined_path}': {exc}",
+                    status=400,
+                    exit_code=1,
+                    retryable=False,
+                ) from exc
     elif prompt_arg is not None:
         raw_text = prompt_arg
     elif stdin_text is not None:
@@ -4149,7 +4200,7 @@ def _make_problem_envelope(
     err: HermesWorkerError,
     duration_ms: int,
 ) -> dict[str, Any]:
-    return {
+    env_obj: dict[str, Any] = {
         "type": f"urn:terukirdo:hermes-worker:problem:{err.problem}",
         "title": err.title,
         "status": err.status,
@@ -4170,6 +4221,9 @@ def _make_problem_envelope(
         "violations": err.violations,
         "stderr_excerpt": err.stderr_excerpt,
     }
+    if err.retry_after_sec is not None:
+        env_obj["retry_after_sec"] = max(1, min(3600, int(err.retry_after_sec)))
+    return env_obj
 
 
 def run_hermes_worker(
@@ -4195,6 +4249,8 @@ def run_hermes_worker(
     secret_literals: list[str] = []
     run_temp_dir = Path(tempfile.mkdtemp(prefix="terukirdo_hermes_run_"))
     acquired_locks: list[tuple[Path, str]] = []
+    acquired_klocks: list[Any] = []
+    result_tuple: tuple[int, dict[str, Any], list[str], str | None] | None = None
 
     try:
         check_forbidden_cli_args(raw_args)
@@ -4340,7 +4396,9 @@ def run_hermes_worker(
                 parsed_schema = _load_default_review_schema()
 
             if chosen_targets == 0:
-                prompt_text = _load_prompt_text_no_bom(ns.prompt, ns.prompt_file, stdin_text, required=True)
+                prompt_text = _load_prompt_text_no_bom(
+                    ns.prompt, ns.prompt_file, stdin_text, required=True, repo_root=repo_root
+                )
             effective_sandbox = "read-only"
             effective_toolsets = ""
             effective_max_turns = 1 if max_turns_opt is None else int(max_turns_opt)
@@ -4403,7 +4461,9 @@ def run_hermes_worker(
             else:
                 default_turns = 1
             effective_max_turns = default_turns if max_turns_opt is None else int(max_turns_opt)
-            prompt_text = _load_prompt_text_no_bom(ns.prompt, ns.prompt_file, stdin_text, required=True)
+            prompt_text = _load_prompt_text_no_bom(
+                ns.prompt, ns.prompt_file, stdin_text, required=True, repo_root=repo_root
+            )
 
         elif mode == "resume":
             assert repo_root is not None
@@ -4411,7 +4471,9 @@ def run_hermes_worker(
             ephemeral = False
             if ns.output_schema is not None:
                 parsed_schema = validate_output_schema(Path(ns.output_schema).expanduser().resolve(strict=False))
-            prompt_text = _load_prompt_text_no_bom(ns.prompt, ns.prompt_file, stdin_text, required=True)
+            prompt_text = _load_prompt_text_no_bom(
+                ns.prompt, ns.prompt_file, stdin_text, required=True, repo_root=repo_root
+            )
 
         scope_seed = f"{_norm_cmp_path(repo_root) if repo_root else 'global'}:{session_slug or run_id}"
         scope_hash = hashlib.sha256(scope_seed.encode("utf-8")).hexdigest()[:24]
@@ -4643,13 +4705,36 @@ def run_hermes_worker(
                     exit_code=4,
                     retryable=True,
                 )
-            cb_nonce = acquire_excl_lock_with_wait(
-                cb_lock_path,
-                wait_budget=cb_wait_budget,
-                poll_interval=CORALBRICKS_LOCK_POLL_SECONDS,
-                problem_slug="provider-concurrency-locked",
-            )
-            acquired_locks.append((cb_lock_path, cb_nonce))
+            try:
+                _met.assert_non_reparse_chain(cb_lock_path)
+                cb_klock = _met.acquire_kernel_lock(
+                    cb_lock_path,
+                    wait_budget_s=cb_wait_budget,
+                    poll_s=CORALBRICKS_LOCK_POLL_SECONDS,
+                    run_id=run_id,
+                )
+            except _met.KernelLockTimeoutError as exc:
+                raise HermesWorkerError(
+                    problem="provider-concurrency-locked",
+                    title="CoralBricks single-concurrency lock timeout",
+                    detail=(
+                        "CoralBricks enforces strict concurrency=1; another active CoralBricks request "
+                        "did not finish within the wait budget."
+                    ),
+                    status=409,
+                    exit_code=4,
+                    retryable=True,
+                ) from exc
+            except OSError as exc:
+                raise HermesWorkerError(
+                    problem="provider-concurrency-locked",
+                    title="CoralBricks kernel lock integrity error",
+                    detail=f"Failed to acquire CoralBricks kernel lock safely: {exc}",
+                    status=409,
+                    exit_code=4,
+                    retryable=True,
+                ) from exc
+            acquired_klocks.append(cb_klock)
             remaining_wall = wall_budget - (time.monotonic() - t0)
             if remaining_wall <= 0.1:
                 raise HermesWorkerError(
@@ -4912,20 +4997,21 @@ def run_hermes_worker(
                     problem="quota-exhausted",
                     title="Hermes provider quota or rate limit exhausted",
                     detail=diag_blob.strip()[:512] or "Upstream 429 / quota exhausted.",
-                    status=503,
+                    status=429,
                     exit_code=2,
                     retryable=True,
                     unavailable_tag="quota_exceeded",
                     changed_files=changed_files,
                     stderr_excerpt=stderr_raw,
                     hermes_session_id=active_hsid,
+                    retry_after_sec=_met.parse_retry_after_seconds(diag_blob),
                 )
             if AUTH_ERROR_RE.search(diag_blob):
                 raise HermesWorkerError(
                     problem="authentication-unavailable",
                     title="Hermes provider authentication missing or invalid",
                     detail=diag_blob.strip()[:512] or "Hermes provider credentials missing or unauthorized.",
-                    status=503,
+                    status=401,
                     exit_code=2,
                     retryable=False,
                     unavailable_tag="authentication_failed",
@@ -5050,11 +5136,79 @@ def run_hermes_worker(
             err=err,
             duration_ms=duration_ms,
         )
-        return err.exit_code, problem_env, secret_literals, err.unavailable_tag
+        result_tuple = (err.exit_code, problem_env, secret_literals, err.unavailable_tag)
+        return result_tuple
     finally:
+        for kl in reversed(acquired_klocks):
+            try:
+                kl.release()
+            except Exception:
+                pass
         for lock_p, lock_nonce in reversed(acquired_locks):
             release_excl_lock(lock_p, lock_nonce)
         shutil.rmtree(run_temp_dir, ignore_errors=True)
+        try:
+            _ns_obj = locals().get("ns")
+            _no_tel = bool(
+                _ns_obj is not None
+                and (getattr(_ns_obj, "no_telemetry", False) or getattr(_ns_obj, "sub_no_telemetry", False))
+            )
+            _rr = locals().get("repo_root")
+            _mode_str = str(locals().get("mode", inferred_mode))
+            _is_live = _mode_str in {"exec", "resume", "review"} or (
+                _mode_str == "preflight" and _ns_obj is not None and bool(getattr(_ns_obj, "live_probe", False))
+            )
+            if (
+                not _no_tel
+                and _is_live
+                and isinstance(_rr, Path)
+                and (_rr / ".agents").is_dir()
+            ):
+                _env_out = locals().get("envelope") if result_tuple is None else result_tuple[1]
+                if isinstance(_env_out, dict):
+                    _st = int(_env_out.get("status", 500))
+                    _ec = int(_env_out.get("exit_code", 1))
+                    _prob = None
+                    if not _env_out.get("ok"):
+                        _t_urn = str(_env_out.get("type", ""))
+                        _prob = _t_urn.rsplit(":", 1)[-1] if ":" in _t_urn else None
+                    _rt = locals().get("route")
+                    _prov = str(getattr(_rt, "provider", active_provider) or active_provider)
+                    _mod = str(getattr(_rt, "model", active_model) or active_model or active_preset)
+                    _is_loc = bool(getattr(_rt, "local_gpu", False))
+                    _rk = f"hermes:{_prov}:{_mod}"
+                    cb_res = _met.cb_record_outcome(
+                        _rr,
+                        _rk,
+                        status=_st,
+                        exit_code=_ec,
+                        problem=_prob,
+                        retry_after_sec=_env_out.get("retry_after_sec"),
+                        is_local_or_binary=(_is_loc or _prob in {"binary-unavailable", "local-server-offline"}),
+                    )
+                    _met.append_telemetry_event(
+                        _rr,
+                        {
+                            "schema_version": 1,
+                            "run_id": run_id,
+                            "engine": "hermes",
+                            "provider": _prov,
+                            "model": _mod,
+                            "route_key": _rk,
+                            "mode": _mode_str,
+                            "status": _st,
+                            "exit_code": _ec,
+                            "problem": _prob,
+                            "duration_ms": int(_env_out.get("duration_ms", 0)),
+                            "usage": _env_out.get("usage"),
+                            "cb_state_before": cb_res.get("state_before"),
+                            "cb_state_after": cb_res.get("state_after"),
+                            "error_summary_redacted": "" if _env_out.get("ok") else str(_env_out.get("detail", "")),
+                        },
+                        secret_literals=secret_literals,
+                    )
+        except Exception:
+            pass
 
 
 def main(

@@ -1,13 +1,13 @@
-# 테르키르도 v6.0 22종 통합 스킬 심층 실전 매뉴얼 & 치트시트 (`skills-manual.md` — Option A 완전판)
+# 테르키르도 v6.1 22종 통합 스킬 심층 실전 매뉴얼 & 치트시트 (`skills-manual.md` — Option A 완전판)
 
-이 문서는 테르키르도(Terukirdo) v6.0 하네스에 탑재된 **전 22종 스킬(`.agents/skills/*` 기본 20종 + `docs/harness/slash-skills/*` 슬래시 전용 2종)**을 단 하나의 요약 생략도 없이 **1번부터 22번까지 개별 심층 섹션**으로 완전 해설한 **통합 한글 실전 운영 매뉴얼 및 복붙용(Copy-Paste) 명령 레시피 북**입니다.
+이 문서는 테르키르도(Terukirdo) v6.1 하네스에 탑재된 **전 22종 스킬(`.agents/skills/*` 기본 20종 + `docs/harness/slash-skills/*` 슬래시 전용 2종)**을 단 하나의 요약 생략도 없이 **1번부터 22번까지 개별 심층 섹션**으로 완전 해설한 **통합 한글 실전 운영 매뉴얼 및 복붙용(Copy-Paste) 명령 레시피 북**입니다.
 
 ---
 
 ## 0. 개요 & 제로 토큰(Progressive Disclosure) 작동 원리
 
 ### 1) `20 + 2 = 22`종 이중 등록 구조와 제로 토큰 설계
-테르키르도 v6.0(Antigravity CLI `v1.6.4` 기준)은 사용자 커스터마이제이션 예산(`20,000` 토큰, 내장 스킬 제외; CLI `v1.6.4` 동일 스코프 내 스킬·워크플로·서브에이전트 우선 퇴출 및 MCP 도구 보존 정책 반영)을 단 1토큰도 낭비하지 않기 위해 **점진적 노출(Progressive Disclosure)** 아키텍처를 채택하고 있습니다.
+테르키르도 v6.1(Antigravity CLI `v1.6.4` 기준)은 사용자 커스터마이제이션 예산(`20,000` 토큰, 내장 스킬 제외; CLI `v1.6.4` 동일 스코프 내 스킬·워크플로·서브에이전트 우선 퇴출 및 MCP 도구 보존 정책 반영)을 단 1토큰도 낭비하지 않기 위해 **점진적 노출(Progressive Disclosure)** 아키텍처를 채택하고 있습니다.
 
 1. **기본 20종 스킬 (`.agents/skills/<스킬명>/SKILL.md`)**:
    - 평소 대화 시작 시에는 각 스킬의 짧은 YAML 프론트매터(`name` + `description`)만 메모리에 색인됩니다.
@@ -24,6 +24,16 @@
 | **자동/대화형 발동 스킬** | **19종** | 주인님께서 일반 자연어로 요청하시거나(`"로그인 화면 기획해줘"`, `"테스트 돌리고 검증해줘"`, `"UltimateMake로 스펙 잡아줘"`) 슬래시(`/<스킬명>`)로 호출하시면 테르키르도가 의도·위험도(Tier 1~3)에 맞춰 자동 선택·적용합니다. *(단, `self-evolution` 후보 진화 실행과 `cluedoc` 문서 생성은 주인님의 명시적 지시/Opt-In 시에만 수행)* |
 | **슬래시 명령 전용 잠금 스킬** | **3종**<br>(`/agent-legion`, `/codex`, `/hermes`) | **자연어 대화 발동 절대 금지(`DENY`)**. 대규모 병렬 서브에이전트 스폰이나 외부 AI CLI(`codex`, `hermes`) 구동으로 인한 의도치 않은 쿼터 소진·권한 이탈을 막기 위해, 주인님께서 반드시 명시적 슬래시 명령(**`/agent-legion` [`/legion`]**, **`/codex` [`/codex-worker`]**, **`/hermes` [`/hermes-worker`]**)을 입력하셨을 때만 `PreToolUse` 3중 검증 게이트가 열립니다. |
 
+### v6.1 런타임 커널·교차 리뷰·텔레메트리·병렬 검증 업그레이드 요약
+
+테르키르도 v6.1([`Terukirdo_Protocol_v6.1.md`](../../Terukirdo_Protocol_v6.1.md))은 다음 5대 실행 계약을 추가합니다.
+
+1. **Dual-Kernel 4-Module Facades (`< 50 ms` cold start, `0` `__pycache__`)**: `.agents/hooks/pre_tool_use_policy.py` -> `.agents/hooks/policies/*`(`_shared.py`, `shell_command.py`, `file_path_vcs.py`, `subagent_swarm.py`, `slash_worker_gates.py`) 및 `scripts/harness/validate_harness.py` -> `scripts/harness/validators/*`(`catalog_roles.py`, `plugin_jsonc_auth.py`, `mcp_http.py`, `workspace_includes.py`). `sys.dont_write_bytecode = True`, PEP 562 lazy `__getattr__`/`__dir__`, fail-closed bootstrap(`os.write(1, ...)` + `os._exit(0)`), `_DECISION_EMITTED` `SystemExit` sentinel, strict RFC 8259 `loads_strict_rfc8259_bytes`(`NaN`/`Infinity`/`1e999`/중복 키/단독 서로게이트/BOM/NUL 거부), `<= 64`-char redacted `header_name` & `server_name` MCP HTTP 진단.
+2. **Non-Slash Read-Only Cross-Review (`CROSS_REVIEW_EXEMPT_ROLES`) & `multi_engine_review.py`**: 로컬 트랜스크립트 바인딩 `first-reviewer`·`tech-expert`는 `/codex`·`/hermes` 없이도 `scripts/harness/multi_engine_review.py review|status`, `codex_worker.py review`, `hermes_worker.py review`를 읽기 전용 호출할 수 있습니다. `multi_engine_review.py`는 인메모리 bounded diff(`<= 96 KiB`)를 `stdin=PIPE`(임시 파일 `0`개)로 `codex` + `coral`에 병렬 팬아웃(Win32 비이탈 Job Objects `0x2000 | 0x0400`), `exit 4` 보안 위반 시 폴백 없이 fail-closed, 클라우드 불가용/서킷 오픈 시 `127.0.0.1:8899`(`12g -> iq4`) 폴백, OASIS SARIF v2.1.0 §3.27.17 2-pass 클러스터링(`CONSENSUS_CONFIRMED`/`SINGLE_ENGINE_PROVEN`), 전 엔진 불가용 시 `exit 2` 우아한 스킵을 수행합니다.
+3. **`scripts/harness/multi_engine_telemetry.py`**: 영구 `.klock` 바이트 범위 커널 잠금(`provider_coralbricks_concurrency_1.klock`, `.agents/state/multi_engine_telemetry.jsonl.klock`, `.agents/state/multi_engine_circuit.json.klock`), `win_safe_replace`, `2 MiB`(`2,097,152 B`) `.1` 원자적 NDJSON 회전(하드링크/리파스 방어, fail-open), 3-State 서킷 브레이커(`OPEN_QUOTA` `900s-3600s` / `OPEN_OFFLINE` `120s` / `HALF_OPEN` 단일 프로브 리스), RFC 9457 `401`/`429`/`503` 상태 패리티, `--prompt-file` 저장소/스크래치 격리(`403`).
+4. **통합 9-Seat `scripts/hermes_guest.py`**: `9 seats (5 native + 4 guest)` — `coral`, `deepseek`, `qwen`, `gpt` + 선택적 `local-12g`/`local-iq4` 대체 좌석, `hermes_worker.py` `v1.0+` 보안 코어 공유, `-t ""`, `--in <cwd>`, `--format stream-json`, `--query-file -`.
+5. **병렬 도메인 테스트 러너 `scripts/harness/run_harness_tests.py`**: `12`개 도메인 계약 스위트, `87`개 테스트, `< 60s` 하드 캡, LPT 메서드 샤딩 병렬 풀 + Phase 2 단독 레이턴시 레인.
+
 ---
 
 ## 1. 한눈에 보는 22종 전 스킬 총괄 치트시트
@@ -33,8 +43,8 @@
 | 1 | 특수 기동 | `agent-legion` | **슬래시 전용**<br>`/agent-legion` · `/legion` | 최대 8분대(`Ralph #1~#8`) 동시 병렬 구현·검증 군단 & SQLite 무전망(`legion_radio.py`) | `"/agent-legion 인증, 결제, 알림 3개 모듈을 병렬로 구현하고 검증해줘"` | [SKILL.md](../../.agents/skills/agent-legion/SKILL.md) |
 | 2 | 특수 기동 | `codex` | **슬래시 전용**<br>`/codex` · `/codex-worker` | 2-Tier `Helium Codex Operator` × OpenAI Codex GPT 비대화형 구현·리뷰·진단 브리지 | `"/codex review --uncommitted"`<br>`"/codex src/parser.py 리팩터링해줘"` | [SKILL.md](./slash-skills/codex/SKILL.md) |
 | 3 | 특수 기동 | `hermes` | **슬래시 전용**<br>`/hermes` · `/hermes-worker` | 2-Tier `Helium Hermes Operator` × 무제한 `coral`·다중 클라우드(`deepseek`/`qwen`/`gpt`/`luna`) & 로컬 GPU(`iq4`/`12g`/`8g`) 브리지 | `"/hermes --preset coral 초안 구현해줘"`<br>`"/hermes --preset 12g 로컬 GPU 리팩터링"` | [SKILL.md](./slash-skills/hermes/SKILL.md) |
-| 4 | 코어 엔진 | `ultimate-make` | 자연어 또는<br>`/ultimate-make` | 소크라테스 문답 → 병렬 스웜 리서치 → 5인/8인 적대적 원탁회의 → `SPEC-LOCKED` 불변 기획서 | `"/ultimate-make 멀티테넌트 구독 결제 시스템 기획해줘"` | [SKILL.md](../../.agents/skills/ultimate-make/SKILL.md) |
-| 5 | 코어 엔진 | `multi-agent-conference` | 자연어 또는<br>`/multi-agent-conference` | 복잡한 설계 딜레마 해결을 위한 5인/8인 다중 모델 적대적 토론 및 ADR 합의 도출 | `"캐시 정합성 전략 A안 vs B안으로 5인 원탁회의 열어줘"` | [SKILL.md](../../.agents/skills/multi-agent-conference/SKILL.md) |
+| 4 | 코어 엔진 | `ultimate-make` | 자연어 또는<br>`/ultimate-make` | 소크라테스 문답 → 병렬 스웜 리서치 → 5인/9인 적대적 원탁회의 → `SPEC-LOCKED` 불변 기획서 | `"/ultimate-make 멀티테넌트 구독 결제 시스템 기획해줘"` | [SKILL.md](../../.agents/skills/ultimate-make/SKILL.md) |
+| 5 | 코어 엔진 | `multi-agent-conference` | 자연어 또는<br>`/multi-agent-conference` | 복잡한 설계 딜레마 해결을 위한 5인/9인 다중 모델 적대적 토론 및 ADR 합의 도출 | `"캐시 정합성 전략 A안 vs B안으로 5인 원탁회의 열어줘"` | [SKILL.md](../../.agents/skills/multi-agent-conference/SKILL.md) |
 | 6 | 코어 엔진 | `terukirdo-roles` | 내부 자동 로드 | Zero-Tax `TypeName="self"` 9인 페르소나 템플릿(`inherit`/`pro`/`flash`) 및 `/codex`·`/hermes` 서브스킬 | *(Ralph Loop 및 `/codex`·`/hermes` 기동 시 자동 참조)* | [SKILL.md](../../.agents/skills/terukirdo-roles/SKILL.md) |
 | 7 | 코어 엔진 | `universal-crawler` | 자연어 자동 /<br>Phase 2 연동 | 공식 API·피드·구조화 문서 우선 합법적·고복원력 웹 수집 파이프라인 (안티봇 조우 시 즉시 중단) | `"공식 RSS와 공개 API 기준으로 릴리스 노트 수집기 만들어줘"` | [SKILL.md](../../.agents/skills/universal-crawler/SKILL.md) |
 | 8 | 코어 엔진 | `self-evolution` | **명시 승인 전용** | 스킬 검색 인덱스(`skill_indexer.py`) 관리 및 SkillOpt 기반 스킬 프롬프트 후보 진화 평가 | `"스킬 인덱스 다시 빌드해줘"` / `"self-evolution 후보 평가 실행해줘"` | [SKILL.md](../../.agents/skills/self-evolution/SKILL.md) |
@@ -134,7 +144,7 @@
   | 구분 | `--preset` 별칭 | 라우팅 프로바이더 | 타겟 모델 ID | 기본 프로필 & 격리/동시성 특징 |
   | --- | --- | --- | --- | --- |
   | 기본값 | `auto` *(생략 시 기본)* | Hermes 기본 설정 | Hermes 기본 모델 | `--ignore-rules`, 클라우드 기본 경로 |
-  | **무제한 구독 (`Concurrency = 1`)** | **`coral` / `coralbricks`** | **`coralbricks`** | **`deepseek-v4.1-flash-abliterated-value`** | **격리 프로필 `-p uc790-ub3d9-01-ud300` 내장 + `--ignore-rules` + 최대 와이어 추론 강도 `--reasoning max` 기본 + 머신 전역 `Concurrency = 1` 자동 FIFO 대기 잠금(`provider_coralbricks_concurrency_1.lock`) + `READ_ONLY_ROLES` 호환** |
+  | **무제한 구독 (`Concurrency = 1`)** | **`coral` / `coralbricks`** | **`coralbricks`** | **`deepseek-v4.1-flash-abliterated-value`** | **격리 프로필 `-p uc790-ub3d9-01-ud300` 내장 + `--ignore-rules` + 최대 와이어 추론 강도 `--reasoning max` 기본 + 머신 전역 `Concurrency = 1` 자동 FIFO 대기 잠금(`provider_coralbricks_concurrency_1.klock`) + `READ_ONLY_ROLES` 호환** |
   | 클라우드 프론티어 | `deepseek` | `alibaba-coding-plan` *(또는 `token-plan`)* | `deepseek-v4.1-flash` | `--ignore-rules`, 고속 추론·진단·교차 리뷰 |
   | 클라우드 프론티어 | `deepseek-1017` | `alibaba-token-plan` | `deepseek-v4.1-flash-1017` | `--ignore-rules`, 스냅샷 고정 추론 |
   | 클라우드 프론티어 | `qwen` / `qwen4-max` | `alibaba-coding-plan` *(또는 `token-plan`)* | `qwen4-max` | `--ignore-rules`, 대형 멀티파일 구현·심층 리뷰 |
@@ -147,8 +157,9 @@
 
 - **CoralBricks `--preset coral` 핵심 메커니즘 & 고추론 텔레메트리 튜닝 (`SPEC-20261224-HERMES-TELEMETRY-TUNING`)**:
   1. **최대 추론 강도 `--reasoning max` & 격리 프로필 자동 바인딩 (`READ_ONLY_ROLES` 호환)**: 무제한 토큰 정액 요금제의 이점을 극대화하기 위해 `--preset coral` / `--preset coralbricks`(및 직접 `--provider coralbricks` / `--profile uc790-ub3d9-01-ud300`)는 `Hermes Agent v1.0.7` OpenAI 호환 및 DeepSeek V4 와이어 추론 강도의 최상한인 **`--reasoning max`**를 기본값으로 적용합니다(명시적 `--reasoning <level>` 지정 시 오버라이드). 또한 `PreToolUse` 정책은 보안상 읽기 전용 역할(`first-reviewer`, `tech-expert` 등)의 임의 `--profile <이름>` 지정을 차단하지만, `--preset coral`은 브리지 내부에서 `-p uc790-ub3d9-01-ud300`을 자동 결합하므로 읽기 전용 에이전트도 정책 완화 없이 안전하게 CoralBricks 리뷰·진단을 호출할 수 있습니다.
-  2. **계정 전역 `Concurrency = 1` 스냅샷 선행 FIFO 직렬화**: CoralBricks 계정의 단일 동시 요청 제한(`SOUL.md`: `Concurrency = 1`)을 물리적으로 보장하기 위해, 모든 라이브 실행(`exec`, `resume`, `review`, `preflight --live-probe`)은 무결성 스냅샷(`capture_integrity_snapshot`) 촬영 **직전**에 `(1) 세션 잠금 -> (2) 저장소 쓰기 잠금 -> (3) provider_coralbricks_concurrency_1.lock` 순서로 원자적 잠금을 획득합니다(`0.05s` 간격 폴링, 죽은 PID 자동 회수, 대기 시간 `wall_budget` 자동 차감, 타임아웃 시 `status = 409` `provider-concurrency-locked` `exit 4`, 무토큰 로컬 `preflight`는 잠금 즉시 우회).
+  2. **계정 전역 `Concurrency = 1` 스냅샷 선행 FIFO 직렬화**: CoralBricks 계정의 단일 동시 요청 제한(`SOUL.md`: `Concurrency = 1`)을 물리적으로 보장하기 위해, 모든 라이브 실행(`exec`, `resume`, `review`, `preflight --live-probe`)은 무결성 스냅샷(`capture_integrity_snapshot`) 촬영 **직전**에 `(1) 세션 잠금 -> (2) 저장소 쓰기 잠금 -> (3) provider_coralbricks_concurrency_1.klock` 순서로 영구 `.klock` 바이트 범위 커널 잠금(`msvcrt.locking`/`fcntl.flock`, OS가 프로세스 종료 시 자동 해제)을 획득합니다(`0.05s` 간격 폴링, 대기 시간 `wall_budget` 자동 차감, 타임아웃 시 `status = 409` `provider-concurrency-locked` `exit 4`, 무토큰 로컬 `preflight`는 잠금 즉시 우회).
   3. **고추론 자동 예산·턴 스케일링·복구 가능 세션 영속화 & CRLF 청정 비추적 포함 리뷰 (`ADR-01`..`ADR-03`)**: `--preset coral`/`coralbricks`(`--reasoning max`)를 포함한 고추론(`xhigh`/`max`/`ultra`) 경로는 `route`/`prior_record` 해석 후 자동으로 `exec workspace-write` `600s` wall / `300s` idle / `48` max turns(`HIGH_REASONING_WORKSPACE_WRITE_DEFAULT_TURNS`), `resume workspace-write` `480s` wall / `300s` idle, `read-only`·`review` `360s` wall / `240s` idle로 확장되며(표준 추론 `300s`/`150s`/`25`턴 기본값과 명시적 `--timeout`/`--idle-timeout`/`--max-turns` 오버라이드 보존). `stdout` `stream-json` 최종 `"result"` 프레임 도달 전에도 ANSI 정화 `stderr`의 `Session:`/`session_id:` 배너에서 세션 핸들을 회수(`_extract_stderr_session_id`, `STDERR_SESSION_ID_RE`)하고, 깨끗한 무결성(`violations == []`)의 `408` `idle-timeout`·`504` `wall-timeout`·`502` `upstream-turn-failed`·`422` `output-schema-validation-failed` 종료 시 `<session_key>.json`을 원자적으로 보존해 웜 `resume --session <slug>` 연속 실행을 지원합니다(`403`/무결성/범위 밖 쓰기/`T12`/인증 위반 시에는 미저장). 또한 `review --uncommitted`는 모든 `git diff`/`show` 호출에 `--ignore-cr-at-eol`을 적용해 Windows `CRLF` 노이즈를 제거하고, 일반 비리파스 비추적 파일(`git ls-files --others --exclude-standard -z`, 코드/테스트 우선 정렬·바이너리 1줄 안내·`<= 96 KiB`)을 통합 신규 파일 diff로 포함합니다.
+  4. **`--prompt-file` 저장소/스크래치 격리 & RFC 9457 상태 패리티**: `validate_confined_prompt_file`이 저장소 realpath(및 검증된 brain scratch) 내부의 비리파스 일반 파일만 허용하고 시크릿 denylist 경로를 차단하며 위반 시 `status=403`, `exit_code=4`로 종료합니다. `401`(인증), `429`(쿼터/서킷 오픈), `503`(바이너리/프로바이더 불가용), `408`/`504`(타임아웃), `409`(잠금) RFC 9457 상태 코드가 `codex_worker.py`, `hermes_worker.py`, `multi_engine_review.py`, `hermes_guest.py` 전반에서 통일됩니다.
 - **복붙용 실전 명령 레시피**:
   ```text
   # 1) 무제한 토큰 CoralBricks(DeepSeek V4.1 Flash 552B MoE)로 반복 초안 구현 위임
@@ -166,13 +177,16 @@
   # 5) CoralBricks 또는 DeepSeek으로 읽기 전용 루트 원인 진단
   /hermes diagnose --preset coral 메모리 누수가 의심되는 이벤트 리스너 해제 경로를 점검해줘
   ```
-- **하네스 내 3대 Hermes 스크립트 역할 구분 (혼동 방지)**:
+- **하네스 내 Hermes·멀티엔진 스크립트 역할 구분 (혼동 방지)**:
 
   | 스크립트 경로 | 용도 | `/hermes` 슬래시 필요 여부 |
   | --- | --- | :-: |
-  | [`scripts/harness/hermes_worker.py`](../../scripts/harness/hermes_worker.py) | 범용 코딩(`workspace-write`), 4요소 diff 리뷰(`review`), 읽기 전용 진단(`exec -s read-only`) | **필수 (`/hermes`)**<br>*(로컬 `preflight`만 예외)* |
+  | [`scripts/harness/hermes_worker.py`](../../scripts/harness/hermes_worker.py) | 범용 코딩(`workspace-write`), 4요소 diff 리뷰(`review`), 읽기 전용 진단(`exec -s read-only`) | **필수 (`/hermes`)**<br>*(로컬 `preflight` 및 `first-reviewer`/`tech-expert` 로컬 바인딩 `review` 예외)* |
   | [`scripts/hermes_disasm.py`](../../scripts/hermes_disasm.py) | PE/네이티브 바이너리 역공학 디스어셈블리 메모리 살균 게이트 (`Offrail-27B-12G` + REA) | 불필요 (역공학 전용) |
-  | [`scripts/hermes_guest.py`](../../scripts/hermes_guest.py) | `UltimateMake` / `multi-agent-conference` 8인 원탁회의 외부 게스트 AI 3석 Read-Only 브리지 | 불필요 (원탁회의 전용) |
+  | [`scripts/hermes_guest.py`](../../scripts/hermes_guest.py) | `UltimateMake` / `multi-agent-conference` 9-Seat Grand Council(`9 seats (5 native + 4 guest)`) 외부 게스트 AI 4석(`coral`/`deepseek`/`qwen`/`gpt` + 선택적 `local-12g`/`local-iq4`) Read-Only 브리지 | 불필요 (원탁회의 전용) |
+  | [`scripts/harness/multi_engine_review.py`](../../scripts/harness/multi_engine_review.py) | `first-reviewer`/`tech-expert` 비슬래시 읽기 전용 병렬 교차 리뷰 오케스트레이터(인메모리 `<= 96 KiB` diff `stdin=PIPE`, `codex`+`coral` 팬아웃, `12g -> iq4` 폴백, SARIF v2.1.0 §3.27.17 중복 제거, `exit 2` 우아한 스킵) | `first-reviewer`/`tech-expert` 로컬 트랜스크립트 바인딩 시 불필요(`CROSS_REVIEW_EXEMPT_ROLES`)<br>*(그 외 역할은 `/codex` 또는 `/hermes` 필요)* |
+  | [`scripts/harness/multi_engine_telemetry.py`](../../scripts/harness/multi_engine_telemetry.py) | 공용 영구 `.klock`·`win_safe_replace`·`2 MiB` `.1` NDJSON 텔레메트리·3-State 서킷 브레이커·RFC 9457 직렬화 라이브러리 | 불필요 (내부 공용 모듈) |
+  | [`scripts/harness/run_harness_tests.py`](../../scripts/harness/run_harness_tests.py) | `12`개 도메인 계약 스위트(`87` 테스트) LPT 병렬 + Phase 2 단독 레이턴시 레인 `< 60s` 하드 캡 검증 러너 | 불필요 (하네스 검증 전용) |
 
 ---
 
@@ -186,9 +200,9 @@
 - **언제 쓰나요?**
   - 모호한 신규 제품 아이디어나 대규모 아키텍처 개편을 **모호성 0%의 불변 기획서(`docs/specs/YYYYMMDD_<slug>.spec.md`)**로 완전히 동결(Spec-Lock)한 뒤 안전하게 구현에 착수하고 싶을 때 사용합니다.
 - **6단계 진행 흐름 & 4가지 로스터 모드**:
-  1. **Phase 1 (1:1 소크라테스 문답 & 로스터 선택, `0` 스웜 워커)**: 유저 여정, 제외 범위, RFC 에러 규격, 상태 전이, 보안 경계 5대 질문과 실행 로스터 모드(**Mode 1** 현재 세션 단일 모델 스웜 / **Mode 2** 라이브 23슬러그 페르소나별 다중 모델 핀닝 스웜 / **Mode 2B** 8-Seat Grand Council [5 네이티브 + 3 Hermes 게스트 브리지] / **Mode 3** 저쿼터 `invoke_subagent(TypeName="self")` 폴백)를 `확정 결정:`으로 바인딩합니다.
+  1. **Phase 1 (1:1 소크라테스 문답 & 로스터 선택, `0` 스웜 워커)**: 유저 여정, 제외 범위, RFC 에러 규격, 상태 전이, 보안 경계 5대 질문과 실행 로스터 모드(**Mode 1** 현재 세션 단일 모델 스웜 / **Mode 2** 라이브 23슬러그 페르소나별 다중 모델 핀닝 스웜 / **Mode 2B** 9-Seat Grand Council(`9 seats (5 native + 4 guest)` [5 네이티브 + 4 Hermes 게스트 브리지]) / **Mode 3** 저쿼터 `invoke_subagent(TypeName="self")` 폴백)를 `확정 결정:`으로 바인딩합니다.
   2. **Phase 2 (병렬 스웜 초심층 리서치, 최대 1시간)**: `rfc-scout`, `oss-scout`, `cve-scout`, `bench-scout` 최대 4인(`narrator`/`monitor` `0`명)이 검증된 1차 출처를 수집해 `docs/research/*.md`로 합성합니다.
-  3. **Phase 3 (5인/8인 적대적 원탁회의 & 의무 해체)**: `architect`, `implementer`, `red-team`, `ux-lead`, `qa-lead`(+ Mode 2B 게스트 3석)가 Round 1 `read_board` 금지 독립 입론 → Round 2~3 `#seq` 교차 심문을 거친 뒤, **Phase 4 진입 직전 전원 `swarm(action="kill")`로 활성 워커를 `0`명으로 해체**합니다.
+  3. **Phase 3 (5인/9인 적대적 원탁회의 & 의무 해체)**: `architect`, `implementer`, `red-team`, `ux-lead`, `qa-lead`(+ Mode 2B 게스트 4석)가 Round 1 `read_board` 금지 독립 입론 → Round 2~3 `#seq` 교차 심문을 거친 뒤, **Phase 4 진입 직전 전원 `swarm(action="kill")`로 활성 워커를 `0`명으로 해체**합니다.
   4. **Phase 4 (파이썬 스펙 락 코드 게이트)**: `python -B -X utf8 .agents/skills/ultimate-make/scripts/validate_spec_lock.py --spec docs/specs/<file>.spec.md`로 7대 필수 섹션, 모호 금지어 `0`건, 최소 3개 이상의 `Given-When-Then` AC, 상태 전이 마크다운 테이블을 물리 검증합니다(`exit_code == 0` 필수).
   5. **Phase 5 (메이드 결재 보고)**: 1페이지 요약서를 올리고 **주인님의 명시적 `"승인"` / `"진행해"` 하달 전까지 단 1줄의 프로덕션 코드도 작성하지 않습니다**.
   6. **Phase 6 (구현 이관)**: 승인 즉시 표준 Ralph Loop 또는 `/agent-legion`으로 실행 카드를 넘깁니다.
@@ -208,7 +222,7 @@
 - **언제 쓰나요?**
   - 전체 `UltimateMake` 스펙 문서 작성까지는 아니더라도, **2개 이상의 설계 대안 비교, 프론트-백엔드 인터페이스 합의, 보안 위협 모델링**을 위해 다중 페르소나 적대적 토론과 합의 ADR이 필요할 때 호출합니다.
 - **2가지 토폴로지 모드 & 운영 규율**:
-  - **Mode A (Native `swarm` 공용 보드)**: 명시적 `/swarm` 세션 또는 인가된 `UltimateMake` Phase 3에서 가동합니다. 8-Seat Grand Council 확장 시 스폰 전 `python -B -X utf8 scripts/hermes_guest.py --preflight --seats deepseek qwen gpt`로 가용 좌석만 착석(`quota_exceeded` 좌석 자동 퇴출)시키며, 쿼터 한계 시 `swarm(action="model", name="...|all", model="gemini-4-carbon-high")`로 컨텍스트 손실 없이 모델을 핫스왑하고 종료 즉시 전원 `kill` 해체합니다.
+  - **Mode A (Native `swarm` 공용 보드)**: 명시적 `/swarm` 세션 또는 인가된 `UltimateMake` Phase 3에서 가동합니다. 9-Seat Grand Council(`9 seats (5 native + 4 guest)`) 확장 시 스폰 전 `python -B -X utf8 scripts/hermes_guest.py --preflight --seats coral deepseek qwen gpt`(선택적 `--include-local`/`--fallback-local`로 `local-12g`/`local-iq4` 대체 좌석 점검)로 가용 좌석만 착석(`quota_exceeded` 좌석 자동 퇴출)시키며, 쿼터 한계 시 `swarm(action="model", name="...|all", model="gemini-4-carbon-high")`로 컨텍스트 손실 없이 모델을 핫스왑하고 종료 즉시 전원 `kill` 해체합니다.
   - **Mode B (Zero-Tax `invoke_subagent(TypeName="self")` + `send_message` 핸들 재사용)**: 일반 자연어 대화에서 원탁회의를 요청하셨을 때 `1.00x` 내장 서브에이전트(`inherit` / `pro` / `flash`)와 `send_message` 핸들 재사용으로 최대 3라운드 교차 반론을 수행합니다.
 - **복붙용 실전 프롬프트 예시**:
   ```text
@@ -224,7 +238,7 @@
   - 9종 페르소나 템플릿: [`legion-commander.md`](../../.agents/skills/terukirdo-roles/personas/legion-commander.md) · [`ralph-orchestrator.md`](../../.agents/skills/terukirdo-roles/personas/ralph-orchestrator.md) · [`terukirdo-plan.md`](../../.agents/skills/terukirdo-roles/personas/terukirdo-plan.md) · [`agy-worker.md`](../../.agents/skills/terukirdo-roles/personas/agy-worker.md) · [`legion-worker.md`](../../.agents/skills/terukirdo-roles/personas/legion-worker.md) · [`first-reviewer.md`](../../.agents/skills/terukirdo-roles/personas/first-reviewer.md) · [`tech-expert.md`](../../.agents/skills/terukirdo-roles/personas/tech-expert.md) · [`universal-final-controller.md`](../../.agents/skills/terukirdo-roles/personas/universal-final-controller.md) · [`final-approach-control.md`](../../.agents/skills/terukirdo-roles/personas/final-approach-control.md)
   - 슬래시 오퍼레이터 서브스킬: [`codex-worker.md`](../../.agents/skills/terukirdo-roles/sub-skills/codex-worker.md) · [`hermes-worker.md`](../../.agents/skills/terukirdo-roles/sub-skills/hermes-worker.md)
 - **언제 쓰나요?**
-  - 주인님께서 직접 이름을 부르실 필요 없이 Tier 1~3 Ralph Loop와 `/agent-legion`, `/codex`, `/hermes` 실행 시 내부적으로 자동 로드되는 **테르키르도 v6.0의 핵심 역할 엔진**입니다(`body_lstrip < 24,000` B 플러그인 규격 준수).
+  - 주인님께서 직접 이름을 부르실 필요 없이 Tier 1~3 Ralph Loop와 `/agent-legion`, `/codex`, `/hermes` 실행 시 내부적으로 자동 로드되는 **테르키르도 v6.1의 핵심 역할 엔진**입니다(`body_lstrip < 24,000` B 플러그인 규격 준수).
 - **9인 역할 × 교차 모델 분리(`#2194`) × 권한 매트릭스 (`86.8%` Turn-1 KV 캐시 적중)**:
 
   | 역할 ID (`[TERUKIRDO_ROLE: ...]`) | `Model` 티어 | 런타임 권한 (`PreToolUse` 물리 잠금) | 핵심 임무 |
@@ -627,6 +641,10 @@
 ### 시나리오 C: 중요 커밋 직전, 이종(Heterologous) 3대 AI 교차 적대적 감사 돌리기
 Gemini/Claude 세션에서 구현을 마친 뒤, 다른 모델 계보(OpenAI Codex GPT & Qwen4-Max)로 독립 교차 감사를 추가 수행할 때:
 ```text
+# Step 0: first-reviewer / tech-expert 로컬 트랜스크립트 바인딩 시 슬래시 없이 단일 명령 병렬 교차 리뷰
+# (인메모리 bounded <= 96 KiB diff, stdin=PIPE zero temp files, codex+coral 병렬, SARIF v2.1.0 §3.27.17 중복 제거)
+python -B -X utf8 scripts/harness/multi_engine_review.py review --uncommitted --json
+
 # Step 1: OpenAI Codex GPT 엔진으로 미커밋 diff 적대적 리뷰
 /codex review --uncommitted
 
@@ -655,7 +673,7 @@ Gemini/Claude 세션에서 구현을 마친 뒤, 다른 모델 계보(OpenAI Cod
 ```
 
 ### 시나리오 F: CoralBricks 무제한 `--preset coral` (`--reasoning max` 기본) 고속 초안·0차 레드팀 리뷰 × Gemini `pro`/`flash` 최종 관제 하이브리드 워크플로우
-주인님의 `$9.99/월` 무제한 토큰 CoralBricks 프로필(`uc790-ub3d9-01-ud300` / `deepseek-v4.1-flash-abliterated-value`, 기본 최대 추론 `--reasoning max`)에 다회차 초안 작성과 0차 적대적 리뷰를 마음껏 부담 없이 맡기면서, 최종 품질과 안전은 Gemini 교차 심판(`pro`)과 물리 관제(`flash`)로 철벽 방어하는 초고효율 하이브리드 코스입니다(`provider_coralbricks_concurrency_1.lock`이 모든 CoralBricks 호출을 `Concurrency = 1` FIFO로 자동 직렬화하므로 `429` 동시성 충돌 걱정이 없습니다). 고추론 `--reasoning max` 경로는 `SPEC-20261224-HERMES-TELEMETRY-TUNING`으로 `exec workspace-write` `600s` wall / `300s` idle / `48` max turns(`resume workspace-write` `480s`/`300s`, `review`·`read-only` `360s`/`240s`)가 자동 스케일링되며, 깨끗한 무결성의 `408`/`504`/`502`/`422` 중단 시에도 `stderr` 세션 ID 폴백으로 `<session_key>.json`이 보존되어 웜 `resume --session <slug>`로 즉시 이어서 작업할 수 있습니다:
+주인님의 `$9.99/월` 무제한 토큰 CoralBricks 프로필(`uc790-ub3d9-01-ud300` / `deepseek-v4.1-flash-abliterated-value`, 기본 최대 추론 `--reasoning max`)에 다회차 초안 작성과 0차 적대적 리뷰를 마음껏 부담 없이 맡기면서, 최종 품질과 안전은 Gemini 교차 심판(`pro`)과 물리 관제(`flash`)로 철벽 방어하는 초고효율 하이브리드 코스입니다(`provider_coralbricks_concurrency_1.klock`이 모든 CoralBricks 호출을 `Concurrency = 1` FIFO로 자동 직렬화하므로 `429` 동시성 충돌 걱정이 없습니다). 고추론 `--reasoning max` 경로는 `SPEC-20261224-HERMES-TELEMETRY-TUNING`으로 `exec workspace-write` `600s` wall / `300s` idle / `48` max turns(`resume workspace-write` `480s`/`300s`, `review`·`read-only` `360s`/`240s`)가 자동 스케일링되며, 깨끗한 무결성의 `408`/`504`/`502`/`422` 중단 시에도 `stderr` 세션 ID 폴백으로 `<session_key>.json`이 보존되어 웜 `resume --session <slug>`로 즉시 이어서 작업할 수 있습니다:
 ```text
 # Step 1: 무제한 토큰 CoralBricks 프리셋으로 보일러플레이트/초안 구현 및 최대 3라운드 다듬기 (Gemini 구현 쿼터 절약! 고추론 600s/300s/48t 자동 스케일링)
 /hermes --preset coral src/analytics/aggregator.py와 tests/test_aggregator.py만 수정해서 시간대별 집계 엔진 초안을 구현해줘

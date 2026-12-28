@@ -6,8 +6,8 @@ description: >-
 
 # `/codex` — Helium-Controlled OpenAI Codex GPT Worker Slash Skill
 
-> **STRICT SLASH-COMMAND-ONLY TRIGGER INVARIANT**:
-> This workflow is physically locked by `.agents/hooks/pre_tool_use_policy.py` (`CODEX_SLASH_TRIGGER_PATTERN`). It MUST NEVER be activated via natural-language conversation. It may ONLY execute when Master explicitly enters **`/codex`** (primary slash command) or **`/codex-worker`** (alias). If Master requests Codex GPT execution in natural language without `/codex` or `/codex-worker`, do NOT spawn `Helium Codex Operator` or run `codex_worker.py exec|resume|review`; politely guide Master to enter `"/codex <지시사항>"`.
+> **STRICT SLASH-COMMAND-ONLY TRIGGER INVARIANT (`Terukirdo v6.1`)**:
+> This workflow is physically locked by `.agents/hooks/pre_tool_use_policy.py` (`CODEX_SLASH_TRIGGER_PATTERN`). It MUST NEVER be activated via natural-language conversation. It may ONLY execute when Master explicitly enters **`/codex`** (primary slash command) or **`/codex-worker`** (alias) — except strictly bounded zero-egress read-only `codex_worker.py review` / `scripts/harness/multi_engine_review.py review|status` invocations by local-transcript-bound `CROSS_REVIEW_EXEMPT_ROLES` (`first-reviewer`, `tech-expert`). If Master requests Codex GPT execution in natural language without `/codex` or `/codex-worker`, do NOT spawn `Helium Codex Operator` or run `codex_worker.py exec|resume|review`; politely guide Master to enter `"/codex <지시사항>"`.
 
 ---
 
@@ -24,7 +24,7 @@ description: >-
 
 ## 2. Mandatory 2-Tier `Helium Codex Operator` Dispatch Contract
 
-When `/codex` or `/codex-worker` is active on **Antigravity CLI `v1.6.4` (`v1.6.3` · `v1.6.2` · `v1.6.1` · `v1.6.0`+ 23-slug `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS`, including native `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}` and `5`-level local subagent nesting depth cap `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`)**, `Terukirdo` dispatches an **untagged** `TypeName="self"` controller subagent and **MUST forward `/codex` (or `/codex-worker`) in `Prompt`** so `.agents/hooks/pre_tool_use_policy.py` verifies 3-point slash authorization (`Prompt` + `lastUserInput` / `transcript.jsonl` / `rootConversationId`):
+When `/codex` or `/codex-worker` is active on **Antigravity CLI `v1.6.4`+ (`23`-slug `AGY_CLI_V164_CATALOG_MODELS`, including native `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}` and `5`-level local subagent nesting depth cap `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`)**, `Terukirdo` dispatches an **untagged** `TypeName="self"` controller subagent and **MUST forward `/codex` (or `/codex-worker`) in `Prompt`** so `.agents/hooks/pre_tool_use_policy.py` verifies 3-point slash authorization (`Prompt` + `lastUserInput` / `transcript.jsonl` / `rootConversationId`):
 
 ```text
 invoke_subagent(
@@ -37,7 +37,7 @@ invoke_subagent(
 ```
 
 1. **Untagged Controller Rule**: NEVER place `[TERUKIRDO_ROLE: ...]` headers or `personas/<role>.md` strings inside the `Helium Codex Operator` prompt, and reuse the returned `conversationId` via `send_message` across rework rounds (`max 3` rounds).
-2. **Scratch Prompt Transport (`#1886` Discipline)**: Inside `Helium Codex Operator`, write prompts to `<artifactDirectoryPath>/scratch/codex_prompt_<round>.md` and run one standalone `python -X utf8 scripts/harness/codex_worker.py ... --prompt-file "<scratch_file>"` command (never invoke raw `codex` CLI directly).
+2. **Scratch Prompt Transport (`#1886` & `v6.1` `--prompt-file` Confinement)**: Inside `Helium Codex Operator`, write prompts to `<artifactDirectoryPath>/scratch/codex_prompt_<round>.md` (secret-denylist/outside-repo `--prompt-file` paths fail closed with `status=403, exit_code=4`) and run one standalone `python -B -X utf8 scripts/harness/codex_worker.py ... --prompt-file "<scratch_file>"` command (never invoke raw `codex` CLI directly).
 3. **Cross-Model Review Separation**: All code changes produced through `codex_worker.py` remain subject to `first-reviewer` (`Model="pro"`), `tech-expert` (`Model="pro"`), `universal-final-controller` (`Model="flash"`), and `final-approach-control` (`Model="flash"`).
 
 Full CLI flags, exit codes (`0..4`), and RFC 9457 JSON envelope rules are specified in [codex-worker.md](../../../../.agents/skills/terukirdo-roles/sub-skills/codex-worker.md) and [multi-engine-dispatch.md](../../multi-engine-dispatch.md).

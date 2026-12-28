@@ -25,3 +25,8 @@ TestResults/
 coverage/
 dist/
 build/
+
+# Local transient pre-cache / sync locks
+.terkirdo_pre_cache.md
+.terkirdo_sync.lock
+.terkirdo_deferred.json

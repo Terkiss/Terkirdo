@@ -43,9 +43,9 @@
 
 ---
 
-## Gemini 4, Gemini Helium & Multi-Provider Full-Spectrum Ecosystem (테르키르도 v6.0 Zero-Tax 9-Role Skill Engine — 6-Mode Adaptive Session Spine, Verifiers & Gatekeepers)
+## Gemini 4, Gemini Helium & Multi-Provider Full-Spectrum Ecosystem (테르키르도 v6.1 Zero-Tax 9-Role Skill Engine — 6-Mode Adaptive Session Spine, Verifiers & Gatekeepers)
 
-**검증일:** 2026-12-27 (2026-12-24 · 2026-12-20 기준 갱신; Protocol v6.0 × Antigravity CLI v1.6.4 / v1.6.3 / v1.6.2 / v1.6.1 / v1.6.0 [Live 23-Slug Catalog `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS` adding `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}` & retiring `gemini-pro-orchestrator-argon` in `v1.6.0+`; `1-A` Canonical 4-Tier Lock vs `AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS` / `AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS` 17 Personal-Account Gemini Picker Display Names; `v1.6.4` `5`-level local subagent nesting depth cap `AGY_CLI_V164_MAX_LOCAL_SUBAGENT_DEPTH = 5`] & Historical v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.28 / v1.5.23 / v1.5.20 [20-Slug `AGY_CLI_V1532_CATALOG_MODELS == AGY_CLI_V1531_CATALOG_MODELS == AGY_CLI_V1530_CATALOG_MODELS == AGY_CLI_V1529_CATALOG_MODELS == AGY_CLI_V1528_CATALOG_MODELS == AGY_CLI_V1523_CATALOG_MODELS == AGY_CLI_V1520_CATALOG_MODELS` · `AGY_ADC_AUTH` Live Default-Config Catalog · v1.5.16 27-Slug Historical Alias · v1.5.12 Wire Baseline · Python SDK v0.1.24] Zero-Tax `TypeName="self"` 9-Role Skill Engine 전면 정렬)
+**검증일:** 2026-12-27 (2026-12-24 · 2026-12-20 기준 갱신; Protocol v6.1 × Antigravity CLI v1.6.4 / v1.6.3 / v1.6.2 / v1.6.1 / v1.6.0 [Live 23-Slug Catalog `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS` adding `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}` & retiring `gemini-pro-orchestrator-argon` in `v1.6.0+`; `1-A` Canonical 4-Tier Lock vs `AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS` / `AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS` 17 Personal-Account Gemini Picker Display Names; `v1.6.4` `5`-level local subagent nesting depth cap `AGY_CLI_V164_MAX_LOCAL_SUBAGENT_DEPTH = 5`] & Historical v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.28 / v1.5.23 / v1.5.20 [20-Slug `AGY_CLI_V1532_CATALOG_MODELS == AGY_CLI_V1531_CATALOG_MODELS == AGY_CLI_V1530_CATALOG_MODELS == AGY_CLI_V1529_CATALOG_MODELS == AGY_CLI_V1528_CATALOG_MODELS == AGY_CLI_V1523_CATALOG_MODELS == AGY_CLI_V1520_CATALOG_MODELS` · `AGY_ADC_AUTH` Live Default-Config Catalog · v1.5.16 27-Slug Historical Alias · v1.5.12 Wire Baseline · Python SDK v0.1.24] Zero-Tax `TypeName="self"` 9-Role Skill Engine 전면 정렬)
 **아키텍처:** Zero-Tax Built-in `TypeName="self"` Carrier (`1.00x` 쿼터 요율 + `86.8%` Turn-1 KV 캐시 적중 [`6.4x` 미캐시 입력 토큰 절감]; `#1890` `2026-11-30` 서버 측 `4.00x` 롤백 이후에도 KV 캐시 경제성 및 차세대 어뷰징 제재 면역을 위해 `.agents/agents/*` 영구 퇴역 유지) × `.agents/skills/terukirdo-roles/personas/<role>.md` × 6-Mode Adaptive Session Spine (`inherit`: `Gemini 4 Carbon` · `Gemini 4 Neon` · `Gemini Helium [gemini-helium-low|medium|high|xhigh]` · `Orchestrator [gemini-pro-orchestrator / gemini-pro-orchestrator-neon; 역사적 gemini-pro-orchestrator-argon은 v1.6.0+ 퇴역]` (`--effort none|low|medium|high|xhigh|max`, 기본 `high`, `v1.5.28`+ Gemini Enterprise/Vertex AI/ADC 동적 `Orchestrator` 해석 및 `customModels` `thinkingLevel` `xhigh|max` 지원) · `Gemini 4 Hydrogen [Low/Medium/High/XHigh]` · `Multi-Provider Cross-AI Spine [claude-opus-5-5-low|medium|high · claude-sonnet-5-5-low|medium|high]`, 총 23개 활성 슬러그 `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS` [`AGY_CLI_V164_GEMINI_MODELS` 17 + `AGY_CLI_V164_EXTERNAL_MODELS` 6]; `AGY_ADC_AUTH`/GCP pay-as-you-go 세션은 Google Cloud default-config 라이브 모델 카탈로그 동적 조회; `GEMINI_API_KEY` 단독 인증 시 CLI `v1.5.29`+ 기본값 `gemini-3.1-flash-lite` 폴백; `v1.6.2`–`v1.6.4` `PreToolUse` `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5` 역할 계층 스폰 잠금·`agy` `-c` 불리언 수정·Write `--settings`/`plugin(s)`/`mcp` `force_ask`·RO `plugins validate`/`agent(s)` 허용·`parse_jsonc_bytes` JSONC/UTF-8 BOM·`.antigravity-plugin`/`.gemini-plugin` 디렉터리 선행 격리·엄격 RFC 8259 `auth.json`/`themes/*.json`·MCP HTTP URL(비에코)/프레이밍 헤더 보안·`ask > allow` 저장 권한 우선·`16` 병렬 도구 호출·개인 계정 Gemini `64 MiB` 미디어 예산·`--dangerously-skip-permissions`/`--sandbox` 관리자 정책 경합 수정·중첩 비추적 Git 저장소 워크트리 스킵·`/fork` `/swarm` 상태 격리·`20,000`-토큰 동일 스코프 퇴출) × Cross-Model Judge (`pro`: `Gemini 4 Hydrogen Tiered XHigh` / `gemini-4-hydrogen-tiered-xhigh`) × Physical Gatekeeper (`flash`/`flash_lite`: `Gemini 4 Hydrogen Tiered High` / `gemini-4-hydrogen-tiered-high` · `Gemini 3.5 Flash-Lite` / `gemini-3.5-flash-lite`) × Programmatic Interop (`google-antigravity` Python SDK `v0.1.24`: `LocalAgentConfig` · `LiteRTAgentConfig`)
 
 ### 능력치: Gemini 4 Carbon (`gemini-4-carbon-low|medium|high`) — 플래그십 정밀 오케스트레이터 & 코어 워커 (`inherit`)
@@ -115,15 +115,29 @@
 | 이종 프로바이더 척추 (`inherit`) | ⭐⭐⭐⭐⭐ | 주인님이 `claude-opus-5-5-*` 또는 `claude-sonnet-5-5-*` 메인 세션을 선택할 경우 구현 워커가 이를 무손실 계승하고 `Gemini 4 Hydrogen Tiered XHigh`(`Model="pro"`, `gemini-4-hydrogen-tiered-xhigh`)가 진정한 이종 벤더 교차 심판 수행 |
 | `UltimateMake` 스웜 페르소나 핀닝 | ⭐⭐⭐⭐⭐ | CLI `v1.5.23` / `v1.5.20` 라이브 20슬러그 카탈로그(`AGY_CLI_V1523_CATALOG_MODELS == AGY_CLI_V1520_CATALOG_MODELS`; 역사적 `v1.5.16` 27슬러그 `AGY_CLI_V1516_CATALOG_MODELS` 하위 호환 보존) 내에서 Phase 2 리서치 스카우트 및 Phase 3 원탁회의 페르소나별 모델 다양성 확보 (Phase 4 진입 전 `kill` 해체) |
 
-### 능력치: Hermes-Bridged External Guest Trio (8-Seat Grand Council Read-Only Panelists — `scripts/hermes_guest.py`)
+### 능력치: Hermes-Bridged External Guest Quartet (9-Seat Grand Council Read-Only Panelists — `scripts/hermes_guest.py`, `9 seats (5 native + 4 guest)`)
 
-`UltimateMake` Phase 3 / `multi-agent-conference` Mode 2B에서 `gemini-4-hydrogen-low` 스웜 브리지 워커가 `-t "" --ignore-rules --source tool --max-turns 1` 무도구 읽기 전용 샌드박스로 소환하는 외부 게스트 3석:
+`UltimateMake` Phase 3 / `multi-agent-conference` Mode 2B에서 `gemini-4-hydrogen-low` 스웜 브리지 워커가 `scripts/hermes_guest.py`(`hermes_worker.py` `v1.0+` 보안 코어 공유, `-t ""` 무도구, `--in <cwd>`, `--format stream-json`, `--query-file -`)로 소환하는 **9-Seat Grand Council (`9 seats (5 native + 4 guest)`)** — `5` native 페르소나 + `4` 클라우드 게스트 좌석:
 
 | 게스트 좌석 (`swarm_name`) | 프로바이더 : 모델 슬러그 | 원탁회의 전담 역할 |
 |---|---|---|
+| `guest-coral` | `coralbricks:deepseek-v4.1-flash-abliterated-value` (`--reasoning max`) | CoralBricks DeepSeek High-Reasoning Adversarial Strategist (무제한 구독 고추론 적대적 전략가) |
 | `guest-deepseek` | `alibaba-coding-plan:deepseek-v4.1-flash` | Algorithmic Efficiency, Edge-Case & High-Density Systems Challenger (알고리즘 복잡도·경계 조건·고밀도 시스템 병목 검증) |
 | `guest-qwen` | `alibaba-coding-plan:qwen4-max` | Distributed Data, State Consistency & Enterprise Architecture Critic (분산 데이터·상태 일관성·엔터프라이즈 아키텍처 비평) |
 | `guest-gpt` | `openai-codex:gpt-6-sol` | Reproducibility-Driven Adversarial Red-Team & Non-Atomicity Auditor (재현성 기반 적대적 레드팀·비원자성 감사) |
+
+선택적 로컬 대체석(클라우드 좌석 축출 시 `--seat`, `--include-local`, `--fallback-local`로 투입, 최대 `9`석):
+
+| 로컬 대체석 (`swarm_name`) | 프로바이더 : 모델 슬러그 | 전담 역할 |
+|---|---|---|
+| `guest-local-12g` | `custom:Offrail-27B-12G` (`127.0.0.1:8899`) | Local Dual-GPU 12G Uncensored Adversarial Reviewer |
+| `guest-local-iq4` | `custom:Qwen3.8-27B-IQ4_XS` (`127.0.0.1:8899`) | Local Dual-GPU IQ4 High-Precision Systems Analyst |
+
+### 능력치: CoralBricks `Concurrency = 1` 영구 `.klock` & Zero-Egress Cross-Review (`multi_engine_review.py`)
+
+- **CoralBricks `Concurrency = 1` 영구 커널 바이트 잠금**: `provider_coralbricks_concurrency_1.klock`(삭제하지 않는 영구 `.klock`, Windows `msvcrt.locking(fd, LK_NBLCK, 1)` offset `0x7FFFFFF0` / POSIX `fcntl.flock(LOCK_EX | LOCK_NB)`)을 `hermes_worker.default_session_store_dir`에 유지하여 `F1` stale-reap TOCTOU와 `F2` `STATUS_DELETE_PENDING`(`WinError 5`)을 원천 차단한다. 프로세스 비정상 종료 시 OS 커널이 자동 해제하며, 잠금 순서는 `circuit -> release -> provider -> telemetry`다.
+- **Zero-Egress Advisory Cross-Review (`scripts/harness/multi_engine_review.py`)**: `first-reviewer`·`tech-expert`(`CROSS_REVIEW_EXEMPT_ROLES`)가 슬래시 없이 호출 가능한 Read-Only 교차 리뷰 오케스트레이터. 인메모리 bounded diff(`<= 96 KiB`)를 임시 파일 `0`개(`stdin=PIPE`)로 `codex` + `coral`에 병렬 팬아웃하고, 클라우드 실패(`exit 2`/`3`/서킷 오픈) 시 로컬 듀얼 GPU `127.0.0.1:8899`(`12g -> iq4`)로 자동 폴백하며, OASIS SARIF v2.1.0 `partialFingerprints` 2-pass 중복 제거(`CONSENSUS_CONFIRMED` vs `SINGLE_ENGINE_PROVEN`)를 수행한다.
+- **상세 문서**: [Terukirdo_Protocol_v6.1.md](../Terukirdo_Protocol_v6.1.md) · [docs/harness/multi-engine-dispatch.md](../docs/harness/multi-engine-dispatch.md) · [scripts/harness/multi_engine_review.py](../scripts/harness/multi_engine_review.py) · [scripts/hermes_guest.py](../scripts/hermes_guest.py)
 
 ### 특징
 
@@ -135,7 +149,7 @@
 
 ---
 
-## 최적 팀 편성 (v6.0 × CLI v1.6.4 / v1.6.3 / v1.6.2 / v1.6.1 / v1.6.0 [Live 23-Slug Catalog `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS`; `1-A` 4-Tier Lock vs 17 Picker Display Names; Depth 5 Nesting Cap] & Historical v1.5.32 / v1.5.30 / v1.5.29 / v1.5.23 / v1.5.20 / v1.5.16 / v1.5.12 · SDK v0.1.24 Zero-Tax Ecosystem)
+## 최적 팀 편성 (v6.1 × CLI v1.6.4 / v1.6.3 / v1.6.2 / v1.6.1 / v1.6.0 [Live 23-Slug Catalog `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS`; `1-A` 4-Tier Lock vs 17 Picker Display Names; Depth 5 Nesting Cap] & Historical v1.5.32 / v1.5.30 / v1.5.29 / v1.5.23 / v1.5.20 / v1.5.16 / v1.5.12 · SDK v0.1.24 Zero-Tax Ecosystem)
 
 ```
 주인님 (Human / Sovereign Master)

@@ -2,14 +2,15 @@
 setlocal EnableDelayedExpansion
 
 :: ============================================================================
-:: Terukirdo v6.0 Harness Updater (Manifest-Tracked Differential SDK Synchronizer)
-:: - Mirrors internal harness kernel directories (.agents/hooks, agents,
-::   scripts/harness, scripts/self-evolution, tests/harness, docs/harness,
-::   docs/v2_specs, reference) and applies SHA-256 delta updates across
+:: Terukirdo v6.1 Harness Updater (Manifest-Tracked Differential SDK Synchronizer)
+:: - Mirrors internal harness kernel directories (.agents/hooks,
+::   .agents/hooks/policies, agents, scripts/harness,
+::   scripts/harness/validators, scripts/self-evolution, tests/harness,
+::   docs/harness, reference) and applies SHA-256 delta updates across
 ::   shared namespaces (.agents/skills, .agents/rules, .agents/schemas,
 ::   docs/archive) tracked in .agents/state/harness_manifest.json.
 :: - Purges unmodified retired template files and pre-manifest legacy artifacts
-::   (.agents/agents, stale root protocols v5.2~v5.8) safely.
+::   (.agents/agents, stale root protocols v5.2~v6.0, retired docs/v2_specs, .terkirdo_pre_cache.md) safely.
 :: - Preserves downstream custom skills, custom rules, custom .agents/* subdirs,
 ::   custom hooks.json policy keys, AGENTS.md PROJECT-CUSTOM blocks, .git,
 ::   project source code, README.md, MEMORY.md, docs/specs, and .agents/state.
@@ -40,7 +41,7 @@ if not "!CLI_TARGET!"=="" (
 )
 
 echo ============================================================================
-echo  [Terukirdo v6.0] Harness Updater (Manifest-Tracked Differential SDK Sync)
+echo  [Terukirdo v6.1] Harness Updater (Manifest-Tracked Differential SDK Sync)
 echo ============================================================================
 
 if not exist "%SOURCE%\scripts\harness\sync_harness.py" (
@@ -86,7 +87,7 @@ echo  * Preserved       : Custom skills/rules/.agents subdirs, hooks.json custom
 echo                      AGENTS.md PROJECT-CUSTOM, .git, sources, README/MEMORY/specs
 echo.
 
-python -X utf8 "%SOURCE%\scripts\harness\sync_harness.py" --source "%SOURCE%" --target "%TARGET%"
+python -B -X utf8 "%SOURCE%\scripts\harness\sync_harness.py" --source "%SOURCE%" --target "%TARGET%"
 if !ERRORLEVEL! NEQ 0 (
     echo.
     echo [WARNING] Harness update/validation reported errors. Please check output above.
@@ -96,7 +97,7 @@ if !ERRORLEVEL! NEQ 0 (
 
 echo.
 echo ============================================================================
-echo  [SUCCESS] Terukirdo v6.0 harness differentially synchronized and verified!
+echo  [SUCCESS] Terukirdo v6.1 harness differentially synchronized and verified!
 echo  Note: Restart any running 'agy' CLI session in the target project.
 echo ============================================================================
 if "!NO_PAUSE!"=="0" pause

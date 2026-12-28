@@ -6,8 +6,8 @@ description: >-
 
 # `/hermes` — Helium-Controlled Multi-Provider & Local Dual-GPU Hermes Agent Worker Slash Skill
 
-> **STRICT SLASH-COMMAND-ONLY TRIGGER INVARIANT**:
-> This workflow is physically locked by `.agents/hooks/pre_tool_use_policy.py` (`HERMES_SLASH_TRIGGER_PATTERN`). It MUST NEVER be activated via natural-language conversation. It may ONLY execute when Master explicitly enters **`/hermes`** (primary slash command) or **`/hermes-worker`** (alias). If Master requests Hermes Agent execution in natural language without `/hermes` or `/hermes-worker`, do NOT spawn `Helium Hermes Operator` or run `hermes_worker.py exec|resume|review|preflight --live-probe`; politely guide Master to enter `"/hermes <지시사항>"`. (`scripts/hermes_disasm.py` and `scripts/hermes_guest.py` remain independent and unaffected.)
+> **STRICT SLASH-COMMAND-ONLY TRIGGER INVARIANT (`Terukirdo v6.1`)**:
+> This workflow is physically locked by `.agents/hooks/pre_tool_use_policy.py` (`HERMES_SLASH_TRIGGER_PATTERN`). It MUST NEVER be activated via natural-language conversation. It may ONLY execute when Master explicitly enters **`/hermes`** (primary slash command) or **`/hermes-worker`** (alias) — except strictly bounded zero-egress read-only `hermes_worker.py review` / `scripts/harness/multi_engine_review.py review|status` invocations by local-transcript-bound `CROSS_REVIEW_EXEMPT_ROLES` (`first-reviewer`, `tech-expert`). If Master requests Hermes Agent execution in natural language without `/hermes` or `/hermes-worker`, do NOT spawn `Helium Hermes Operator` or run `hermes_worker.py exec|resume|review|preflight --live-probe`; politely guide Master to enter `"/hermes <지시사항>"`. (`scripts/hermes_disasm.py` and unified 9-seat `scripts/hermes_guest.py` remain unaffected.)
 
 ---
 
@@ -21,7 +21,7 @@ description: >-
   Runs ephemeral zero-tool (`-t ""`, `XAI_*` scrubbed, `T12` kill-switch active) analysis (`hermes_worker.py exec --sandbox read-only --ephemeral`).
 - **Unified Presets (`--preset` / `--provider` / `-m`, Zero Silent Model Swap)**:
   - **Default**: `auto` (uses configured Hermes default provider/model)
-  - **CoralBricks Unlimited Subscription (`Concurrency = 1` Auto-FIFO Lock · `--reasoning max` Default)**: `coral` / `coralbricks` (`coralbricks` -> `deepseek-v4.1-flash-abliterated-value`, isolated profile `uc790-ub3d9-01-ud300`, maximum wire reasoning effort `--reasoning max`, global single-flight lock `provider_coralbricks_concurrency_1.lock`)
+  - **CoralBricks Unlimited Subscription (`Concurrency = 1` Persistent `.klock` Kernel Lock · `--reasoning max` Default)**: `coral` / `coralbricks` (`coralbricks` -> `deepseek-v4.1-flash-abliterated-value`, isolated profile `uc790-ub3d9-01-ud300`, maximum wire reasoning effort `--reasoning max`, persistent kernel byte-range lock `provider_coralbricks_concurrency_1.klock`)
   - **External Frontier Cloud**: `deepseek` (`deepseek-v4.1-flash`), `deepseek-1017` (`deepseek-v4.1-flash-1017`), `qwen` / `qwen4-max` (`qwen4-max`), `qwen3.8-max`, `qwen3.8-flash`, `gpt` / `gpt-6-sol` (`openai-codex`), `luna` / `gpt-6-luna` (`openai-codex`)
   - **Zero-Cloud-Quota Local Dual-GPU (`llama-server` on `http://127.0.0.1:8899/v1`)**: `iq4` (`Qwen3.8-27B-IQ4_XS`), `12g` (`Offrail-27B-12G`), `8g` (`Offrail-27B-8G`)
 
@@ -29,7 +29,7 @@ description: >-
 
 ## 2. Mandatory 2-Tier `Helium Hermes Operator` Dispatch Contract
 
-When `/hermes` or `/hermes-worker` is active on **Antigravity CLI `v1.6.4` (`v1.6.3` · `v1.6.2` · `v1.6.1` · `v1.6.0`+ 23-slug `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS`, including native `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}` and `5`-level local subagent nesting depth cap `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`)**, `Terukirdo` dispatches an **untagged** `TypeName="self"` controller subagent and **MUST forward `/hermes` (or `/hermes-worker`) in `Prompt`** so `.agents/hooks/pre_tool_use_policy.py` verifies 3-point slash authorization (`Prompt` + `lastUserInput` / `transcript.jsonl` / `rootConversationId`):
+When `/hermes` or `/hermes-worker` is active on **Antigravity CLI `v1.6.4`+ (`23`-slug `AGY_CLI_V164_CATALOG_MODELS`, including native `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}` and `5`-level local subagent nesting depth cap `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`)**, `Terukirdo` dispatches an **untagged** `TypeName="self"` controller subagent and **MUST forward `/hermes` (or `/hermes-worker`) in `Prompt`** so `.agents/hooks/pre_tool_use_policy.py` verifies 3-point slash authorization (`Prompt` + `lastUserInput` / `transcript.jsonl` / `rootConversationId`):
 
 ```text
 invoke_subagent(
@@ -42,7 +42,7 @@ invoke_subagent(
 ```
 
 1. **Untagged Controller & Zero-Secret-Leakage Rule**: NEVER place `[TERUKIRDO_ROLE: ...]` headers or `personas/<role>.md` strings inside the `Helium Hermes Operator` prompt, NEVER read `.hermes/.env`, `auth.json`, or `config.yaml`, and reuse `conversationId` via `send_message` across rework rounds (`max 3` rounds).
-2. **Scratch Prompt Transport (`#1886` Discipline)**: Inside `Helium Hermes Operator`, write UTF-8 prompts to `<artifactDirectoryPath>/scratch/hermes_prompt_<round>.md` and run one standalone `python -B -X utf8 scripts/harness/hermes_worker.py ... --prompt-file "<scratch_file>"` command (never invoke raw `hermes` CLI directly).
-3. **Cross-Model Review Separation**: All code changes produced through `hermes_worker.py` remain subject to `first-reviewer` (`Model="pro"`), `tech-expert` (`Model="pro"`), `universal-final-controller` (`Model="flash"`), and `final-approach-control` (`Model="flash"`).
+2. **Scratch Prompt Transport (`#1886` & `v6.1` `--prompt-file` Confinement)**: Inside `Helium Hermes Operator`, write UTF-8 prompts to `<artifactDirectoryPath>/scratch/hermes_prompt_<round>.md` (secret-denylist/outside-repo `--prompt-file` paths fail closed with `status=403, exit_code=4`) and run one standalone `python -B -X utf8 scripts/harness/hermes_worker.py ... --prompt-file "<scratch_file>"` command (never invoke raw `hermes` CLI directly).
+3. **Cross-Model Review Separation & RFC 9457 Parity**: All code changes produced through `hermes_worker.py` remain subject to `first-reviewer` (`Model="pro"`), `tech-expert` (`Model="pro"`), `universal-final-controller` (`Model="flash"`), and `final-approach-control` (`Model="flash"`). Exit `2` harmonizes RFC 9457 status codes (`401` auth, `429` quota + `retry_after_sec`, `503` offline/binary).
 
 Full CLI flags, exit codes (`0..4`), and RFC 9457 JSON envelope rules are specified in [hermes-worker.md](../../../../.agents/skills/terukirdo-roles/sub-skills/hermes-worker.md) and [multi-engine-dispatch.md](../../multi-engine-dispatch.md).

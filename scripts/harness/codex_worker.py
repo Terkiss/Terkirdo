@@ -17,11 +17,16 @@ and `codex exec review` non-interactively with:
 
 from __future__ import annotations
 
+import sys
+
+sys.dont_write_bytecode = True
+
 import argparse
 import collections
 import ctypes
 import glob
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -29,7 +34,6 @@ import shutil
 import signal
 import stat
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -37,6 +41,11 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
+
+_HARNESS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _HARNESS_DIR not in sys.path:
+    sys.path.append(_HARNESS_DIR)
+_met = importlib.import_module("multi_engine_telemetry")
 
 try:
     import winreg
@@ -104,7 +113,7 @@ PERMANENT_PROTECTED_FILES = (
     ".gitmodules",
     "AGENTS.md",
     "GEMINI.md",
-    "Terukirdo_Protocol_v6.0.md",
+    "Terukirdo_Protocol_v6.1.md",
     "MEMORY.md",
 )
 PERMANENT_PROTECTED_DIRS = (
@@ -1020,6 +1029,8 @@ def build_child_env(
 
 def _is_permanently_protected_relpath(rel_posix: str) -> bool:
     low = rel_posix.lower()
+    if "/" not in low and low.startswith("terukirdo_protocol_") and low.endswith(".md"):
+        return True
     for pf in PERMANENT_PROTECTED_FILES:
         if low == pf.lower():
             return True
@@ -1778,7 +1789,7 @@ def release_excl_lock(lock_path: Path, nonce: str) -> None:
 
 def atomic_write_json(target_path: Path, data: dict) -> None:
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    serialized = (json.dumps(data, ensure_ascii=True, indent=2) + "\n").encode("utf-8")
+    serialized = (json.dumps(data, ensure_ascii=True, allow_nan=False, indent=2) + "\n").encode("utf-8")
     tmp_name: str | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -1792,7 +1803,7 @@ def atomic_write_json(target_path: Path, data: dict) -> None:
             tf.write(serialized)
             tf.flush()
             os.fsync(tf.fileno())
-        os.replace(tmp_name, str(target_path))
+        _met.win_safe_replace(tmp_name, str(target_path))
         tmp_name = None
     finally:
         if tmp_name is not None:
@@ -2859,7 +2870,7 @@ def serialize_envelope(envelope: dict, secret_literals: Iterable[str] = ()) -> s
     err_budget = MAX_STDERR_EXCERPT_BYTES
 
     while True:
-        line = json.dumps(env_copy, ensure_ascii=True)
+        line = json.dumps(env_copy, ensure_ascii=True, allow_nan=False)
         if len(line.encode("ascii")) + 1 <= MAX_ENVELOPE_BYTES:
             return line
 
@@ -2910,7 +2921,7 @@ def serialize_envelope(envelope: dict, secret_literals: Iterable[str] = ()) -> s
         if "detail" in env_copy and isinstance(env_copy["detail"], str) and len(env_copy["detail"]) > 256:
             env_copy["detail"] = env_copy["detail"][:256]
             continue
-        return json.dumps(env_copy, ensure_ascii=True)
+        return json.dumps(env_copy, ensure_ascii=True, allow_nan=False)
 
 
 def _add_common_options(parser: argparse.ArgumentParser) -> None:
@@ -2921,6 +2932,7 @@ def _add_common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--idle-budget", type=float, default=None, help="Idle stream watchdog budget in seconds.")
     parser.add_argument("-m", "--model", default=None, help="Optional Codex model slug.")
     parser.add_argument("--reasoning", default=None, help="Optional model_reasoning_effort level.")
+    parser.add_argument("--no-telemetry", action="store_true", default=False, help="Disable NDJSON telemetry & circuit updates.")
 
 
 def _build_parser() -> _CodexArgumentParser:
@@ -2946,6 +2958,7 @@ def _build_parser() -> _CodexArgumentParser:
             sp.add_argument(*flag, dest=dest, default=None)
         sp.add_argument("--run-budget", dest="sub_run_budget", type=float, default=None)
         sp.add_argument("--idle-budget", dest="sub_idle_budget", type=float, default=None)
+        sp.add_argument("--no-telemetry", dest="sub_no_telemetry", action="store_true", default=False)
         return sp
 
     p_pre = subparsers.add_parser("preflight", parents=[_sub_common()], help="Verify native Codex binary & semver.")
@@ -2989,6 +3002,7 @@ def _load_prompt_text(
     stdin_text: str | None,
     *,
     required: bool = True,
+    repo_root: Path | None = None,
 ) -> str | None:
     if prompt_arg is not None and prompt_file_arg is not None:
         raise CodexWorkerError(
@@ -3000,23 +3014,39 @@ def _load_prompt_text(
             retryable=False,
         )
     if prompt_file_arg is not None:
-        p_path = Path(prompt_file_arg).expanduser()
         try:
-            text = p_path.read_text(encoding="utf-8")
-        except OSError as exc:
+            confined_path = _met.validate_confined_prompt_file(prompt_file_arg, repo_root)
+        except _met.PromptFileSecurityError as exc:
             raise CodexWorkerError(
-                problem="invalid-arguments",
-                title="Cannot read --prompt-file",
-                detail=f"Failed to read prompt file '{p_path}': {exc}",
-                status=400,
-                exit_code=1,
+                problem="forbidden-prompt-file",
+                title="Denied --prompt-file path",
+                detail=str(exc),
+                status=403,
+                exit_code=4,
                 retryable=False,
             ) from exc
+        if confined_path is None:
+            if stdin_text is not None:
+                text = stdin_text
+            else:
+                text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        else:
+            try:
+                text = confined_path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise CodexWorkerError(
+                    problem="invalid-arguments",
+                    title="Cannot read --prompt-file",
+                    detail=f"Failed to read prompt file '{confined_path}': {exc}",
+                    status=400,
+                    exit_code=1,
+                    retryable=False,
+                ) from exc
         if required and not text.strip():
             raise CodexWorkerError(
                 problem="invalid-arguments",
                 title="Empty --prompt-file",
-                detail=f"Prompt file '{p_path}' is empty.",
+                detail="Prompt file is empty.",
                 status=400,
                 exit_code=1,
                 retryable=False,
@@ -3140,6 +3170,11 @@ def run_codex_worker(
     secret_literals: list[str] = []
     run_temp_dir = Path(tempfile.mkdtemp(prefix="terukirdo_codex_run_"))
     acquired_locks: list[tuple[Path, str]] = []
+    telemetry_repo_root: Path | None = None
+    telemetry_disabled = False
+    telemetry_live_mode = False
+    telemetry_model = ""
+    result_tuple: tuple[int, dict, list[str], str | None] | None = None
 
     try:
         check_forbidden_cli_args(raw_args)
@@ -3261,7 +3296,9 @@ def run_codex_worker(
                         retryable=False,
                     )
             else:
-                prompt_text = _load_prompt_text(ns.prompt, ns.prompt_file, stdin_text, required=True)
+                prompt_text = _load_prompt_text(
+                    ns.prompt, ns.prompt_file, stdin_text, required=True, repo_root=repo_root
+                )
                 review_custom_prompt = True
 
         elif mode == "exec":
@@ -3304,7 +3341,9 @@ def run_codex_worker(
                     exit_code=1,
                     retryable=False,
                 )
-            prompt_text = _load_prompt_text(ns.prompt, ns.prompt_file, stdin_text, required=True)
+            prompt_text = _load_prompt_text(
+                ns.prompt, ns.prompt_file, stdin_text, required=True, repo_root=repo_root
+            )
 
         elif mode == "resume":
             assert repo_root is not None
@@ -3313,7 +3352,9 @@ def run_codex_worker(
             if ns.output_schema is not None:
                 schema_path_obj = Path(ns.output_schema).expanduser().resolve(strict=False)
                 parsed_schema = validate_output_schema(schema_path_obj)
-            prompt_text = _load_prompt_text(ns.prompt, ns.prompt_file, stdin_text, required=True)
+            prompt_text = _load_prompt_text(
+                ns.prompt, ns.prompt_file, stdin_text, required=True, repo_root=repo_root
+            )
 
         # Validate --store-dir even on preflight if explicitly supplied
         store_dir = resolve_session_store_dir(
@@ -3729,11 +3770,70 @@ def run_codex_worker(
             err=err,
             duration_ms=duration_ms,
         )
-        return err.exit_code, problem_env, secret_literals, err.unavailable_tag
+        result_tuple = (err.exit_code, problem_env, secret_literals, err.unavailable_tag)
+        return result_tuple
     finally:
         for lock_p, lock_nonce in reversed(acquired_locks):
             release_excl_lock(lock_p, lock_nonce)
         shutil.rmtree(run_temp_dir, ignore_errors=True)
+        try:
+            _ns_obj = locals().get("ns")
+            _no_tel = bool(
+                telemetry_disabled
+                or (_ns_obj is not None and (getattr(_ns_obj, "no_telemetry", False) or getattr(_ns_obj, "sub_no_telemetry", False)))
+            )
+            _rr = locals().get("repo_root")
+            _mode_str = str(locals().get("mode", inferred_mode))
+            _is_live = _mode_str in {"exec", "resume", "review"} or (
+                _mode_str == "preflight" and _ns_obj is not None and bool(getattr(_ns_obj, "live_probe", False))
+            )
+            if (
+                not _no_tel
+                and _is_live
+                and isinstance(_rr, Path)
+                and (_rr / ".agents").is_dir()
+            ):
+                _env_out = locals().get("envelope") if result_tuple is None else result_tuple[1]
+                if isinstance(_env_out, dict):
+                    _st = int(_env_out.get("status", 500))
+                    _ec = int(_env_out.get("exit_code", 1))
+                    _prob = None
+                    if not _env_out.get("ok"):
+                        _t_urn = str(_env_out.get("type", ""))
+                        _prob = _t_urn.rsplit(":", 1)[-1] if ":" in _t_urn else None
+                    _rk = f"codex:openai-codex:{locals().get('model_opt') or 'default'}"
+                    cb_res = _met.cb_record_outcome(
+                        _rr,
+                        _rk,
+                        status=_st,
+                        exit_code=_ec,
+                        problem=_prob,
+                        retry_after_sec=_met.parse_retry_after_seconds(str(_env_out.get("detail", ""))),
+                        is_local_or_binary=(_prob == "binary-unavailable"),
+                    )
+                    _met.append_telemetry_event(
+                        _rr,
+                        {
+                            "schema_version": 1,
+                            "run_id": run_id,
+                            "engine": "codex",
+                            "provider": "openai-codex",
+                            "model": str(locals().get("model_opt") or "default"),
+                            "route_key": _rk,
+                            "mode": _mode_str,
+                            "status": _st,
+                            "exit_code": _ec,
+                            "problem": _prob,
+                            "duration_ms": int(_env_out.get("duration_ms", 0)),
+                            "usage": _env_out.get("usage"),
+                            "cb_state_before": cb_res.get("state_before"),
+                            "cb_state_after": cb_res.get("state_after"),
+                            "error_summary_redacted": "" if _env_out.get("ok") else str(_env_out.get("detail", "")),
+                        },
+                        secret_literals=secret_literals,
+                    )
+        except Exception:
+            pass
 
 
 def main(

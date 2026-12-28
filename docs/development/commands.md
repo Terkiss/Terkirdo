@@ -20,11 +20,13 @@ Antigravity/AGY는 사용자 요청이 있거나, 실제 프로젝트 명령이 
 
 | Topic | Source |
 | --- | --- |
+| Terukirdo Protocol v6.1 | [Terukirdo_Protocol_v6.1.md](../../Terukirdo_Protocol_v6.1.md) |
 | Development conventions | `docs/development/conventions.md` |
 | Test strategy | `docs/development/testing.md` |
 | Setup requirements | `docs/development/setup.md` |
 | Release commands and readiness | `docs/operations/release-checklist.md` |
 | Verification gates | `docs/harness/quality-gates.md` |
+| Multi-engine dispatch & CLI history | [docs/harness/multi-engine-dispatch.md](../harness/multi-engine-dispatch.md) |
 
 ## Baseline Commands
 
@@ -94,6 +96,24 @@ Asset을 추가, 삭제, 이동하거나 프로젝트 설정 파일의 asset ent
 관련 화면이 있으면 UI 컴포넌트 test, screenshot, manual visual verification 중 가능한 검증을 함께 고려한다.
 
 ## Harness Verification
+
+Terukirdo Protocol v6.1 하네스 계약 검증 명령(`python -B`로 `__pycache__`/`.pyc` 생성을 차단).
+
+```bash
+python -B -X utf8 scripts/harness/validate_harness.py --strict
+python -B -X utf8 scripts/harness/run_harness_tests.py --json
+python -B -X utf8 scripts/harness/multi_engine_review.py review --uncommitted --json
+python -B -X utf8 scripts/harness/multi_engine_review.py status --json
+python -B -X utf8 scripts/hermes_guest.py --preflight --json
+```
+
+- `validate_harness.py --strict`: Dual-Kernel 4-Module Facade(`scripts/harness/validators/*`) 정적 계약, 9종 페르소나, 23슬러그 카탈로그, `AGENTS.md`/`safety.md` 예산, 엄격 RFC 8259 JSON 검증.
+- `run_harness_tests.py --json`: 12개 도메인 계약 스위트(`tests/harness/`) 병렬 실행(`< 60s` 하드 캡, Phase 2 단독 레이턴시 레인 포함).
+- `multi_engine_review.py review --uncommitted --json`: `codex` + `coral` 병렬 제로-이그레스 교차 리뷰(인메모리 `<= 96 KiB` diff, `stdin=PIPE`, SARIF v2.1.0 중복 제거, 클라우드 실패 시 `127.0.0.1:8899` `12g -> iq4` 폴백).
+- `multi_engine_review.py status --json`: 3-State 서킷 브레이커(`multi_engine_telemetry.py`) 상태 조회(Read-Only).
+- `hermes_guest.py --preflight --json`: 9-Seat(`5` native + `4` guest: `coral`, `deepseek`, `qwen`, `gpt` + 선택적 `local-12g`/`local-iq4`) 게스트 좌석 사전 점검.
+
+스킬별 검증 스크립트:
 
 ```bash
 .agents/skills/implement-feature/scripts/verify.ps1

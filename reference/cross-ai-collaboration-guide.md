@@ -14,6 +14,7 @@
 5. [실패 사례와 교훈](#실패-사례와-교훈)
 6. [리뷰 지시문 작성법](#리뷰-지시문-작성법)
 7. [체크리스트](#체크리스트)
+8. [v6.1 멀티 엔진 교차 검증 & 9-Seat 게스트 브리지](#v61-멀티-엔진-교차-검증--9-seat-게스트-브리지)
 
 ---
 
@@ -145,7 +146,7 @@ C# HttpListener ↔ PowerShell TCP 브릿지 ↔ agy CLI 에이전트
 - 주석 최소, 구조로 의도를 표현
 - 에이전트 도구를 적극 활용
 
-### 테르키르도 (Terukirdo v6.0 × Antigravity CLI v1.6.4 / v1.6.3 / v1.6.2 / v1.6.1 / v1.6.0 [Live 23-Slug Catalog `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS` adding `Gemini Helium` & retiring `gemini-pro-orchestrator-argon` in `v1.6.0+`; `1-A` Canonical 4-Tier Lock vs `AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS` / `AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS` 17 Personal-Account Gemini Picker Display Names; `v1.6.4` Depth 5 Nesting Cap] & Historical v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.28 / v1.5.23 / v1.5.20 [`AGY_CLI_V1532_CATALOG_MODELS == AGY_CLI_V1531_CATALOG_MODELS == AGY_CLI_V1530_CATALOG_MODELS == AGY_CLI_V1529_CATALOG_MODELS` · `AGY_ADC_AUTH` Live Default-Config Catalog · v1.5.16 Historical Alias · v1.5.12 Wire Baseline · SDK v0.1.24] — Zero-Tax 9-Role Skill Engine)
+### 테르키르도 (Terukirdo v6.1 × Antigravity CLI v1.6.4 / v1.6.3 / v1.6.2 / v1.6.1 / v1.6.0 [Live 23-Slug Catalog `AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS == AGY_CLI_V160_CATALOG_MODELS` adding `Gemini Helium` & retiring `gemini-pro-orchestrator-argon` in `v1.6.0+`; `1-A` Canonical 4-Tier Lock vs `AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS` / `AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS` 17 Personal-Account Gemini Picker Display Names; `v1.6.4` Depth 5 Nesting Cap] & Historical v1.5.32 / v1.5.31 / v1.5.30 / v1.5.29 / v1.5.28 / v1.5.23 / v1.5.20 [`AGY_CLI_V1532_CATALOG_MODELS == AGY_CLI_V1531_CATALOG_MODELS == AGY_CLI_V1530_CATALOG_MODELS == AGY_CLI_V1529_CATALOG_MODELS` · `AGY_ADC_AUTH` Live Default-Config Catalog · v1.5.16 Historical Alias · v1.5.12 Wire Baseline · SDK v0.1.24] — Zero-Tax 9-Role Skill Engine)
 
 | 항목 | 점수 | 모델 | 근거 |
 |---|---|:---:|---|
@@ -167,7 +168,7 @@ C# HttpListener ↔ PowerShell TCP 브릿지 ↔ agy CLI 에이전트
 - **Issue `#1890` (`2026-11-30` 롤백 기록) 및 Zero-Tax 9-Role Skill Engine (`1.00x` `TypeName="self"` 캐리어)**: 초기 CLI `v1.5.17~v1.5.18`의 커스텀 에이전트 `4.00x` 쿼터 과세(`5.74x` 실측 소모)가 **`2026-11-30` 서버 측에서 공식 롤백**되었음에도, `TypeName="self"`가 제공하는 **`86.8%` Turn-1 KV 프리픽스 캐시 적중(`13,506` 캐시 vs `2,062` 미캐시 = `.agents/agents/*` `13,223` 미캐시 대비 `6.4x` 미캐시 토큰 절감)**과 **향후 추가 어뷰징 제재 정책에 대한 완전한 면역**을 보존하기 위해 `.agents/agents/*` 영구 퇴역 및 `.agents/skills/terukirdo-roles/personas/<role>.md` + `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")` + `pre_tool_use_policy.py` 4계층 물리 방패 체제를 영구 유지
 - 지휘 척추(`legion-commander`, `ralph-orchestrator`)의 `Model="inherit"` 모델 상속 불변식으로 주인님의 5대 전략 세션 모드(`Carbon` / `Neon` / `Orchestrator` / `Hydrogen` / `Multi-Provider Cross-AI`)를 하위 워커까지 무손실 전달 (단일 파티션 Tier 2에서는 Default Agent `Terukirdo`가 직접 `Ralph Orchestrator`를 겸임하는 Single-Hop 모드 지원)
 - CLI `v1.5.12` ~ `v1.5.23` 서버 측 서브에이전트 활성 모델(`pro` → `gemini-4-hydrogen-tiered-xhigh`, `flash` → `gemini-4-hydrogen-tiered-high`, `flash_lite` → `gemini-3.5-flash-lite`)은 단독 `gemini-4-argon-*` / `gemini-3.8-flash-*` 슬러그 퇴역과 무관하게 100% 활성 유지되므로, Tier 2/3 구현 시 메인 세션을 `Carbon`, `Neon`, `Orchestrator (Carbon/Neon)`, 또는 외부 프로바이더(`Claude 5.5`)로 운용함으로써 동일 모델 자기합리화 편향을 원천 차단 (원시 `Hydrogen` 단독 메인 세션 구동 지양)
-- 선택적 **8-Seat Grand Council (`UltimateMake` Phase 3 / `multi-agent-conference`)** 확장 시 `gemini-4-hydrogen-low` 워커 3기가 `scripts/hermes_guest.py`(`-t "" --ignore-rules --source tool --max-turns 1`)를 통해 외부 게스트 3석(`DeepSeek V4.1 Flash` [`alibaba-coding-plan:deepseek-v4.1-flash`], `Qwen 4 Max` [`alibaba-coding-plan:qwen4-max`], `GPT-6-Sol` [`openai-codex:gpt-6-sol`])을 Read-Only 패널리스트로 연결하고 `--session`으로 다중 라운드 맥락을 유지한다 (exit code `2` 시 `[guest-unavailable]` 폴백, Phase 4 진입 전 전원 `swarm{action:"kill"}` 해체)
+- 선택적 **9-Seat Grand Council (`UltimateMake` Phase 3 / `multi-agent-conference`, `9 seats (5 native + 4 guest)`)** 확장 시 `gemini-4-hydrogen-low` 스웜 브리지 워커가 통합 `scripts/hermes_guest.py`(`hermes_worker.py` `v1.0+` 보안 코어 공유, `-t ""` 무도구, `--in <cwd>`, `--format stream-json`, `--query-file -`)를 통해 `4` 클라우드 게스트 좌석(`coral` [`coralbricks:deepseek-v4.1-flash-abliterated-value`], `deepseek` [`alibaba-coding-plan:deepseek-v4.1-flash`], `qwen` [`alibaba-coding-plan:qwen4-max`], `gpt` [`openai-codex:gpt-6-sol`])을 Read-Only 패널리스트로 연결하고 `--session`으로 다중 라운드 맥락을 유지한다 (클라우드 좌석 축출 시 선택적 로컬 대체석 `local-12g` [`custom:Offrail-27B-12G`] / `local-iq4` [`custom:Qwen3.8-27B-IQ4_XS`] 투입, 최대 `9`석, exit code `2` 시 `[HERMES_GUEST_UNAVAILABLE: <seat>]` 폴백, Phase 4 진입 전 전원 `swarm{action:"kill"}` 해체)
 
 ### 연산 역할 9인 체제 (Ralph Loop & Agent Legion — `TypeName="self"` × `.agents/skills/terukirdo-roles/personas/<role>.md`)
 
@@ -342,3 +343,26 @@ ID 기반 상관관계 매핑을 사용한다.
 - [ ] 빌드 성공
 - [ ] 관련 테스트 통과
 - [ ] 커밋 메시지에 구현 주체 명시 (서브 에이전트/GPT 5.6/테르키르도 직접)
+
+---
+
+## v6.1 멀티 엔진 교차 검증 & 9-Seat 게스트 브리지
+
+Terukirdo Protocol v6.1([Terukirdo_Protocol_v6.1.md](../Terukirdo_Protocol_v6.1.md))은 이종 AI 교차 검증을 슬래시 전용 수동 호출에서 **Zero-Egress 자동 자문 크로스 리뷰**와 **통합 9-Seat 게스트 브리지**로 확장했습니다.
+
+### 1) 통합 9-Seat `scripts/hermes_guest.py`
+
+- **`hermes_worker.py` `v1.0+` 보안 코어 공유**: PE `MZ` 바이너리 검증, Win32 비탈출 Job Object(`0x2000 | 0x0400`), 자식 환경변수 세척, `T12` 무도구 킬스위치, `StreamJson` 파싱을 그대로 상속하는 얇은 Read-Only 어댑터입니다.
+- **고정 CLI 계약**: `-t ""`(무도구) · `--in <cwd>` · `--format stream-json` · `--query-file -`. 폐기된 `--no-restore-cwd` / `--run-budget` 플래그는 `hermes` CLI로 절대 방출하지 않으며, 호출자 `--run-budget`/`--preflight-budget`은 내부 wall timeout으로 매핑됩니다.
+- **좌석 구성 (`9 seats (5 native + 4 guest)`)**: `5` native 페르소나 + `4` 클라우드 게스트 좌석(`coral`, `deepseek`, `qwen`, `gpt`) + 선택적 로컬 대체석(`local-12g`, `local-iq4`, `--seat` / `--include-local` / `--fallback-local`, 최대 `9`석).
+- **공유 전역 잠금**: `coral` 좌석은 `provider_coralbricks_concurrency_1.klock`(`Concurrency = 1`, 비삭제 영구 커널 바이트 잠금)을 `hermes_worker.py`와 공유합니다.
+- **출력 계약**: 선택적 `--json` RFC 9457 단일 행 7-bit ASCII 엔벨로프(`<= 16,384 B`, `allow_nan=False`) 및 `[HERMES_GUEST_UNAVAILABLE: <seat>]` stderr 호환.
+
+### 2) Zero-Egress Advisory Cross-Review (`scripts/harness/multi_engine_review.py`)
+
+- **비슬래시 Read-Only 교차 리뷰 개방 (`CROSS_REVIEW_EXEMPT_ROLES`)**: 로컬 트랜스크립트 바인딩 `first-reviewer`·`tech-expert`만 `/codex`·`/hermes` 없이 단일 청정 명령으로 `multi_engine_review.py review|status`, `codex_worker.py review`, `hermes_worker.py review`를 호출할 수 있습니다(권한 상승·파이프·환경변수 접두·`--prompt-file`·역할 스푸핑은 전면 `deny`). `exec`/`resume`/`--live-probe` 및 모든 쓰기 작업은 여전히 슬래시 전용입니다.
+- **인메모리 bounded diff (`<= 96 KiB`, `stdin=PIPE`) & 3단계 병렬 파동 격리**: `git -c core.fsmonitor=false -c core.quotepath=false diff --no-ext-diff --no-textconv --ignore-cr-at-eol`로 만든 단일 diff에 C-인용·비ASCII 시크릿 헤더 실패-폐쇄 필터링을 적용하고 메모리에서 자식 프로세스 `stdin=PIPE`로 직접 파이핑(임시 파일 `0`개, `--prompt-file`/`--diff-file` 이그레스 없음)하여 `codex` + `coral`에 3단계 병렬 파동 격리(Phase A 사전 `cb_acquire` → Phase B 디스크 무변경 병렬 실행 → Phase C 종료 후 서킷·텔레메트리 일괄 기록)로 팬아웃합니다.
+- **로컬 듀얼 GPU 폴백**: 클라우드 실패(`exit 2`/`3`/서킷 오픈) 시 `127.0.0.1:8899` (`12g -> iq4`, `< 1.5s` 프로브)로 자동 폴백하며, `exit 4` 보안·무결성 위반은 폴백 없이 즉시 중단합니다.
+- **OASIS SARIF v2.1.0 중복 제거**: `partialFingerprints`(`primaryLocationHunkHash/v1`, `contextSnippetHash/v1`) + 2-pass 슬라이딩 윈도우 클러스터링(`|line_a - line_b| <= 3`, Jaccard `>= 0.50`)으로 `CONSENSUS_CONFIRMED`(2개 이상 엔진 합의)와 `SINGLE_ENGINE_PROVEN`(단일 엔진 입증)을 구분합니다.
+- **영구 `.klock` + 텔레메트리 + 3-State 서킷 브레이커**: `scripts/harness/multi_engine_telemetry.py`가 `provider_coralbricks_concurrency_1.klock`, `.agents/state/multi_engine_telemetry.jsonl.klock`, `.agents/state/multi_engine_circuit.json.klock`을 관리하며 `900s` `OPEN_QUOTA` / `120s` `OPEN_OFFLINE` / `HALF_OPEN` 단일 프로브를 강제합니다.
+- **상세 문서**: [docs/harness/multi-engine-dispatch.md](../docs/harness/multi-engine-dispatch.md) · [scripts/harness/multi_engine_review.py](../scripts/harness/multi_engine_review.py) · [scripts/harness/multi_engine_telemetry.py](../scripts/harness/multi_engine_telemetry.py) · [scripts/hermes_guest.py](../scripts/hermes_guest.py)

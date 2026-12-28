@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Terukirdo v6.0 Manifest-Tracked Differential Template SDK Synchronizer
+Terukirdo v6.1 Manifest-Tracked Differential Template SDK Synchronizer
 - Strictly mirrors internal harness kernel directories (KERNEL_MIRROR_DIRS).
 - Applies SHA-256 content-addressed delta sync across extensible shared directories
   (MANIFEST_MANAGED_DIRS: .agents/skills, .agents/rules, .agents/schemas, docs/archive),
@@ -9,6 +9,10 @@ Terukirdo v6.0 Manifest-Tracked Differential Template SDK Synchronizer
   subdirectories, custom hooks.json policy keys, AGENTS.md PROJECT-CUSTOM blocks,
   locally modified retired template files, and project sources/docs/state.
 """
+
+import sys
+
+sys.dont_write_bytecode = True
 
 import argparse
 import filecmp
@@ -19,7 +23,6 @@ import re
 import shutil
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 # Strictly internal harness kernel directories mirrored 1:1 from the master template
@@ -30,7 +33,6 @@ KERNEL_MIRROR_DIRS = [
     "scripts/self-evolution",
     "tests/harness",
     "docs/harness",
-    "docs/v2_specs",
     "reference",
 ]
 
@@ -58,8 +60,6 @@ OVERWRITE_FILES = [
     "scripts/hermes_disasm.py",
     "scripts/hermes_guest.py",
     "docs/README.md",
-    "docs/V2_Architecture_Spec.md",
-    "docs/V2_Implementation_Plan.md",
 ]
 
 # Directories where missing template files are seeded once, but existing target files are NEVER overwritten or deleted
@@ -73,7 +73,7 @@ SEED_ONLY_DIRS = [
     "docs/project",
 ]
 
-# Pre-manifest legacy paths from older Terukirdo versions (v5.1 ~ v5.8) deterministically purged on sync
+# Pre-manifest legacy paths from older Terukirdo versions (v5.1 ~ v6.0) deterministically purged on sync
 KNOWN_LEGACY_PATHS = [
     ".agents/agents",
     ".agents/skills/flutter-expert",
@@ -81,6 +81,10 @@ KNOWN_LEGACY_PATHS = [
     "IMPLEMENTATION_PROGRESS.md",
     "Documents/Implementation_Plan.md",
     "scripts/auto_evolve.py",
+    "docs/v2_specs",
+    "docs/V2_Architecture_Spec.md",
+    "docs/V2_Implementation_Plan.md",
+    ".terkirdo_pre_cache.md",
 ]
 
 MANIFEST_REL_PATH = ".agents/state/harness_manifest.json"
@@ -1086,7 +1090,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-    parser = argparse.ArgumentParser(description="Synchronize Terukirdo v6.0 harness to a target project.")
+    parser = argparse.ArgumentParser(description="Synchronize Terukirdo v6.1 harness to a target project.")
     parser.add_argument("--source", type=str, required=True, help="Master template root directory")
     parser.add_argument("--target", type=str, required=True, help="Target project root directory")
     parser.add_argument("--no-verify", action="store_true", help="Skip post-sync skill indexing and harness validation")
