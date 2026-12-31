@@ -33,13 +33,24 @@ def _emergency_deny(message: str) -> None:
     os._exit(0)
 
 
-try:
-    import importlib
-    import common as _common
-except BaseException as _boot_exc:
-    _emergency_deny(
-        f"Fail-closed PreToolUse bootstrap error: {type(_boot_exc).__name__}: {_boot_exc}"
-    )
+_common_mod = None
+
+
+def _get_common():
+    global _common_mod
+    if _common_mod is not None:
+        return _common_mod
+    try:
+        import importlib
+
+        if _HOOKS_DIR not in sys.path:
+            sys.path.append(_HOOKS_DIR)
+        _common_mod = importlib.import_module("common")
+        return _common_mod
+    except BaseException as _boot_exc:
+        _emergency_deny(
+            f"Fail-closed PreToolUse bootstrap error: {type(_boot_exc).__name__}: {_boot_exc}"
+        )
 
 
 _FILE_WRITE_TOOLS_FAST = frozenset(
@@ -202,6 +213,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "_extract_py_runner_inner": "shell_command",
     "_has_forbidden_codex_worker_flag": "shell_command",
     "_check_readonly_codex_worker_args": "shell_command",
+    "_validate_agy_print_timeout_value": "shell_command",
     "_check_write_role_agy_args": "shell_command",
     "_check_readonly_agy_args": "shell_command",
     "_check_tokenized_deny_or_force_ask": "shell_command",
@@ -249,6 +261,10 @@ _LAZY_EXPORTS: dict[str, str] = {
     "_append_unique_prefix": "file_path_vcs",
     "_is_within_prefix": "file_path_vcs",
     "_is_symlink_or_junction": "file_path_vcs",
+    "_resolve_workspace_handle_root": "file_path_vcs",
+    "build_allowed_root_pairs": "file_path_vcs",
+    "build_authorized_root_pairs": "file_path_vcs",
+    "build_protected_roots": "file_path_vcs",
     "check_file_write": "file_path_vcs",
     "build_allowed_prefixes": "file_path_vcs",
     "_codex_worker_args_require_slash": "slash_worker_gates",
@@ -267,6 +283,8 @@ __all__ = sorted([*_LAZY_EXPORTS.keys(), "main"])
 
 
 def _load_policy(submod_name: str):
+    import importlib
+
     if _HOOKS_DIR not in sys.path:
         sys.path.append(_HOOKS_DIR)
     return importlib.import_module(f"policies.{submod_name}")
@@ -275,8 +293,10 @@ def _load_policy(submod_name: str):
 def __getattr__(name: str):
     if name.startswith("__") and name.endswith("__"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    if name == "_common":
+        return _get_common()
     if name in _COMMON_REEXPORTS:
-        val = getattr(_common, name)
+        val = getattr(_get_common(), name)
         globals()[name] = val
         return val
     submod_name = _LAZY_EXPORTS.get(name)
@@ -294,17 +314,18 @@ def __dir__() -> list[str]:
 
 def _emit(orig_stdout, decision: str, reason: str = "") -> int:
     sys.stdout = orig_stdout
-    _common.respond_pre_tool_decision(decision, reason)
+    _get_common().respond_pre_tool_decision(decision, reason)
     return 0
 
 
 def main() -> int:
-    _common._DECISION_EMITTED = False
+    cm = _get_common()
+    cm._DECISION_EMITTED = False
     orig_stdout = sys.stdout
     try:
         try:
-            payload = _common.load_input_strict()
-        except _common.HookPayloadError as e:
+            payload = cm.load_input_strict()
+        except cm.HookPayloadError as e:
             return _emit(orig_stdout, "deny", f"Fail-closed PreToolUse input error: {e}")
 
         if not isinstance(payload, dict):
@@ -342,7 +363,7 @@ def main() -> int:
         tool_name_low = tool_name.lower()
         args = raw_args if isinstance(raw_args, dict) else {}
 
-        _common.log_stderr(f"Evaluating tool call '{tool_name}'")
+        cm.log_stderr(f"Evaluating tool call '{tool_name}'")
 
         # Redirect stdout to stderr while policy modules execute so stray writes never corrupt JSON stdout.
         sys.stdout = sys.stderr
@@ -376,12 +397,18 @@ def main() -> int:
                     "deny",
                     f"Read-Only Role Boundary Violation: Active subagent role '{active_role}' is strictly read-only and cannot call '{tool_name}'.",
                 )
-            repo_root = _common.resolve_repo_root(payload)
-            repo_root_str = _common.normalize_path(str(repo_root))
+            repo_root = cm.resolve_repo_root(payload)
+            repo_root_str = cm.normalize_path(str(repo_root))
             fv = _load_policy("file_path_vcs")
+            allowed_root_pairs = fv.build_allowed_root_pairs(payload, repo_root_str)
             allowed_prefixes = fv.build_allowed_prefixes(payload, repo_root_str)
             decision, reason = fv.check_file_write(
-                tool_name_low, args, repo_root_str, allowed_prefixes, payload=payload
+                tool_name_low,
+                args,
+                repo_root_str,
+                allowed_prefixes,
+                payload=payload,
+                allowed_root_pairs=allowed_root_pairs,
             )
             return _emit(orig_stdout, decision, reason)
 
@@ -400,8 +427,8 @@ def main() -> int:
             if "\x00" in cmd:
                 return _emit(orig_stdout, "deny", "NUL byte in CommandLine is strictly denied.")
 
-            repo_root = _common.resolve_repo_root(payload)
-            repo_root_str = _common.normalize_path(str(repo_root))
+            repo_root = cm.resolve_repo_root(payload)
+            repo_root_str = cm.normalize_path(str(repo_root))
             raw_cwd = payload.get("cwd")
             effective_cwd = (
                 raw_cwd.strip()
@@ -434,29 +461,43 @@ def main() -> int:
                 if ro_decision != "allow":
                     return _emit(orig_stdout, ro_decision, ro_reason)
 
-            decision, reason = sh.check_command_line(cmd, repo_root_str, cwd_str=effective_cwd)
+            fv = _load_policy("file_path_vcs")
+            protected_roots = fv.build_protected_roots(
+                payload, repo_root_str, cwd_str=effective_cwd
+            )
+            decision, reason = sh.check_command_line(
+                cmd,
+                repo_root_str,
+                cwd_str=effective_cwd,
+                protected_roots=protected_roots,
+            )
             return _emit(orig_stdout, decision, reason)
 
         return _emit(orig_stdout, "allow", "")
 
     except SystemExit:
         sys.stdout = orig_stdout
-        if not getattr(_common, "_DECISION_EMITTED", False):
+        if _common_mod is None or not getattr(_common_mod, "_DECISION_EMITTED", False):
             _emergency_deny(
                 "Fail-closed PreToolUse guard: unexpected SystemExit before decision emission."
             )
         raise
     except BaseException as exc:
         sys.stdout = orig_stdout
-        _common.log_stderr(f"Unhandled PreToolUse error: {type(exc).__name__}: {exc}")
-        try:
-            _common.respond_pre_tool_decision(
-                "deny",
-                f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}",
-            )
-        except SystemExit:
-            raise
-        except BaseException:
+        if _common_mod is not None:
+            _common_mod.log_stderr(f"Unhandled PreToolUse error: {type(exc).__name__}: {exc}")
+            try:
+                _common_mod.respond_pre_tool_decision(
+                    "deny",
+                    f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}",
+                )
+            except SystemExit:
+                raise
+            except BaseException:
+                _emergency_deny(
+                    f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}"
+                )
+        else:
             _emergency_deny(
                 f"Fail-closed PreToolUse guard: unhandled {type(exc).__name__}: {exc}"
             )
@@ -467,20 +508,25 @@ if __name__ == "__main__":
     try:
         main()
     except SystemExit:
-        if not getattr(_common, "_DECISION_EMITTED", False):
+        if _common_mod is None or not getattr(_common_mod, "_DECISION_EMITTED", False):
             _emergency_deny(
                 "Fail-closed PreToolUse guard: unexpected SystemExit before decision emission."
             )
         raise
     except BaseException as _top_exc:
-        try:
-            _common.respond_pre_tool_decision(
-                "deny",
-                f"Fail-closed PreToolUse guard: unhandled {type(_top_exc).__name__}: {_top_exc}",
-            )
-        except SystemExit:
-            raise
-        except BaseException:
+        if _common_mod is not None:
+            try:
+                _common_mod.respond_pre_tool_decision(
+                    "deny",
+                    f"Fail-closed PreToolUse guard: unhandled {type(_top_exc).__name__}: {_top_exc}",
+                )
+            except SystemExit:
+                raise
+            except BaseException:
+                _emergency_deny(
+                    f"Fail-closed PreToolUse guard: unhandled {type(_top_exc).__name__}: {_top_exc}"
+                )
+        else:
             _emergency_deny(
                 f"Fail-closed PreToolUse guard: unhandled {type(_top_exc).__name__}: {_top_exc}"
             )

@@ -3,7 +3,7 @@ name: agent-legion
 description: STRICT SLASH-COMMAND ONLY (/agent-legion or /legion). Autonomous 3-Tier Octa-Ralph Agent Legion skill where the Legion Commander spawns and manages up to 8 concurrent Ralph Orchestrator instances, each operating its own subordinate workers and verification agents with Peer Tactical Radio coordination. NEVER trigger via natural language conversation.
 ---
 
-# Agent Legion (에이전트 군단 — Terukirdo v6.1 × Octa-Ralph × 전술 무전망 총괄 체계)
+# Agent Legion (에이전트 군단 — Terukirdo Protocol v6.1 × CLI v1.6.6 × Octa-Ralph × 전술 무전망 총괄 체계)
 
 에이전트 군단(`agent-legion`)은 주인님께서 중간 승인 버튼을 누르지 않아도 대규모 작업을 병렬 완수하도록 설계된 **3계층 Octa-Ralph 무인 오케스트레이션 스킬**입니다:
 1. **최상위 자동 검토 사령관 (`legion-commander`)**이 전체 과업을 비충돌 파티션으로 분할하고 공용 전술 무전망(`legion_radio.py`)을 개통하며,
@@ -18,8 +18,8 @@ description: STRICT SLASH-COMMAND ONLY (/agent-legion or /legion). Autonomous 3-
 > **대화(자연어) 발동 절대 금지!**
 > `legion-commander` 및 `agent-legion` 스킬은 **오직 주인님께서 명시적으로 `/agent-legion` 또는 `/legion` 슬래시 명령을 입력하신 경우에만 발동**합니다. 자연어 요청 시 절대로 자동 호출하지 말고 `"/agent-legion <지시사항>"` 입력을 안내하십시오.
 
-- **물리적 4-Layer 훅 및 인덱서 잠금 (`v6.1` Dual-Kernel Facade & Depth-5 Lock)**:
-  - `.agents/hooks/pre_tool_use_policy.py`(`policies/*` 4-모듈 Fail-Closed Facade, `respond_pre_tool_decision` 단일 출구): (1) `define_subagent`·`run_workflow`·비내장 `TypeName` 즉시 `deny`(`#1890`, `1-A` 4-Tier `Model` 고정), (2) `legion-commander` 호출 시 `Prompt`·`lastUserInput`·`transcript.jsonl` 최신 `USER_INPUT` 3중 슬래시 검증 실패 시 즉시 `deny`, (3) `v1.6.4` `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5` 역할 계층 잠금(`Terukirdo [0] -> legion-commander [1] -> ralph-orchestrator [2] -> leaf role [3] -> pure research [4]`, 깊이 `4 <= 5`), (4) 7대 Read-Only 역할 격리 및 `CROSS_REVIEW_EXEMPT_ROLES` 경계를 물리 집행합니다.
+- **물리적 4-Layer 훅 및 인덱서 잠금 (`v6.1` × `v1.6.6` Dual-Kernel Facade & Depth-5 Lock)**:
+  - `.agents/hooks/pre_tool_use_policy.py`(`policies/*` 4-모듈 Fail-Closed Facade, `respond_pre_tool_decision` 단일 출구): (1) `define_subagent`·`run_workflow`·비내장 `TypeName` 즉시 `deny`(`#1890`, `1-A` 4-Tier `Model` 고정), (2) `legion-commander` 호출 시 `Prompt`·`lastUserInput`·`transcript.jsonl` 최신 `USER_INPUT` 3중 슬래시 검증 실패 시 즉시 `deny`, (3) Antigravity CLI `v1.6.6` `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5` (`AGY_CLI_V166_MAX_LOCAL_SUBAGENT_DEPTH = 5`) 역할 계층 잠금(`Terukirdo [0] -> legion-commander [1] -> ralph-orchestrator [2] -> leaf role [3] -> pure research [4]`, 깊이 `4 <= 5`), (4) 7대 Read-Only 역할 격리, 페어링된 `(root_lex, root_res)` 심볼릭 링크/NTFS 정션 워크스페이스 경계 및 `CROSS_REVIEW_EXEMPT_ROLES` 앵커링을 물리 집행합니다.
   - `skill_indexer.py`: 검색 쿼리에 `/agent-legion` 또는 `/legion`이 없으면 `agent-legion`을 자동 제외합니다.
 
 ---

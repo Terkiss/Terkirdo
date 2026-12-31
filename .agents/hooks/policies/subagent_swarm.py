@@ -134,36 +134,227 @@ def _record_is_swarm_call(obj: dict, stripped: str) -> bool:
                 return True
     return False
 
-def _record_executes_spec_lock(obj: dict, norm_line: str) -> bool:
-    if "validate_spec_lock.py" not in norm_line:
+_SPEC_LOCK_PURE_ECHO_OR_SEARCH_VERBS = frozenset(
+    {
+        "echo",
+        "write-output",
+        "write-host",
+        "printf",
+        "rg",
+        "grep",
+        "egrep",
+        "fgrep",
+        "findstr",
+        "select-string",
+        "sls",
+    }
+)
+_SPEC_LOCK_GIT_READONLY_SUBS = frozenset({"grep", "log", "diff", "show", "status"})
+_SPEC_LOCK_ENV_ASSIGN_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\+?=")
+_SPEC_LOCK_NON_CMD_RECORD_TYPES = frozenset(
+    {"SYSTEM_MESSAGE", "USER_INPUT", "GENERIC", "TOOL_RESULT"}
+)
+
+
+def _split_shell_segments_simple(cmd: str) -> list[str]:
+    segments: list[str] = []
+    cur: list[str] = []
+    in_single = False
+    in_double = False
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if in_single:
+            cur.append(ch)
+            if ch == "'":
+                if i + 1 < n and cmd[i + 1] == "'":
+                    cur.append("'")
+                    i += 2
+                    continue
+                in_single = False
+            i += 1
+            continue
+        if in_double:
+            if ch in ("\\", "`") and i + 1 < n:
+                cur.append(cmd[i : i + 2])
+                i += 2
+                continue
+            cur.append(ch)
+            if ch == '"':
+                in_double = False
+            i += 1
+            continue
+        if ch == "'":
+            in_single = True
+            cur.append(ch)
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            cur.append(ch)
+            i += 1
+            continue
+        if ch in (";", "\n"):
+            seg = "".join(cur).strip()
+            if seg:
+                segments.append(seg)
+            cur = []
+            i += 1
+            continue
+        if ch in ("&", "|"):
+            if i + 1 < n and cmd[i + 1] == ch:
+                seg = "".join(cur).strip()
+                if seg:
+                    segments.append(seg)
+                cur = []
+                i += 2
+                continue
+            prev_is_redir = ch == "&" and i > 0 and cmd[i - 1] in (">", "<")
+            next_is_redir = ch == "&" and i + 1 < n and cmd[i + 1] == ">"
+            if not prev_is_redir and not next_is_redir:
+                seg = "".join(cur).strip()
+                if seg:
+                    segments.append(seg)
+                cur = []
+                i += 1
+                continue
+        cur.append(ch)
+        i += 1
+    tail = "".join(cur).strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
+def _normalize_spec_lock_verb(tok: str) -> str:
+    s = tok.strip().strip('"').strip("'").lstrip("$(").rstrip(")").replace("`", "")
+    s = s.replace("\\", "/")
+    if re.match(r"^[A-Za-z]:", s):
+        s = s[2:]
+    base = s.rstrip("/").rsplit("/", 1)[-1].lower()
+    for ext in (".exe", ".cmd", ".bat", ".com", ".ps1"):
+        if base.endswith(ext) and len(base) > len(ext):
+            base = base[: -len(ext)]
+            break
+    return base
+
+
+def _is_pure_echo_or_search_segment(seg: str) -> bool:
+    import shlex
+
+    if "$(" in seg or "`" in seg:
         return False
-    if "ultimate-make/skill.md" in norm_line:
-        return False
-    rec_type = str(obj.get("type", "")).upper()
-    content_str = str(obj.get("content", ""))
-    if rec_type == "GENERIC" and (
-        "Showing lines " in content_str or "Partial read (lines " in content_str
-    ):
-        return False
-    if rec_type == "PLANNER_RESPONSE":
-        tool_calls = obj.get("tool_calls")
-        if not isinstance(tool_calls, list):
+    try:
+        raw_tokens = shlex.split(seg, posix=False)
+    except ValueError:
+        raw_tokens = seg.split()
+    tokens = [
+        t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in ("'", '"') else t
+        for t in raw_tokens
+        if t.strip()
+    ]
+    idx = 0
+    while idx < len(tokens):
+        if _SPEC_LOCK_ENV_ASSIGN_RE.match(tokens[idx]):
+            idx += 1
+            continue
+        if tokens[idx] in {"&", "command", "builtin", "nohup"}:
+            idx += 1
+            continue
+        break
+    if idx >= len(tokens):
+        return True
+    verb = _normalize_spec_lock_verb(tokens[idx])
+    rest = tokens[idx + 1 :]
+    if verb in _SPEC_LOCK_PURE_ECHO_OR_SEARCH_VERBS:
+        if verb == "rg" and any(a.lower() == "--pre" or a.lower().startswith("--pre=") for a in rest):
             return False
+        return True
+    if verb == "git":
+        g_idx = 0
+        while g_idx < len(rest):
+            gt = rest[g_idx]
+            if gt == "--":
+                sub = rest[g_idx + 1].lower() if g_idx + 1 < len(rest) else ""
+                return sub in _SPEC_LOCK_GIT_READONLY_SUBS
+            if gt in {
+                "-C",
+                "-c",
+                "--git-dir",
+                "--work-tree",
+                "--namespace",
+                "--super-prefix",
+                "--config-env",
+                "--exec-path",
+            }:
+                g_idx += 2
+                continue
+            if gt.startswith("-"):
+                g_idx += 1
+                continue
+            return gt.lower() in _SPEC_LOCK_GIT_READONLY_SUBS
+    return False
+
+
+def _cmd_line_executes_spec_lock(cmd_line: str) -> bool:
+    if not isinstance(cmd_line, str) or not cmd_line.strip():
+        return False
+    norm_full = re.sub(r"[\\/]+", "/", cmd_line).lower()
+    if "validate_spec_lock.py" not in norm_full:
+        return False
+    for seg in _split_shell_segments_simple(cmd_line):
+        seg_norm = re.sub(r"[\\/]+", "/", seg).lower()
+        if "validate_spec_lock.py" not in seg_norm:
+            continue
+        if not _is_pure_echo_or_search_segment(seg):
+            return True
+    return False
+
+
+def _extract_run_command_lines(obj: dict) -> list[str]:
+    cmd_lines: list[str] = []
+
+    def _collect_from_tool_call(tc: object) -> None:
+        if not isinstance(tc, dict):
+            return
+        tname = str(tc.get("name") or tc.get("toolName") or "").strip().lower()
+        if tname != "run_command":
+            return
+        targs = tc.get("args")
+        if not isinstance(targs, dict):
+            return
+        for k, v in targs.items():
+            if isinstance(k, str) and k.lower() in {"commandline", "command_line", "command"}:
+                if isinstance(v, str) and v.strip():
+                    cmd_lines.append(v)
+
+    tool_calls = obj.get("tool_calls")
+    if isinstance(tool_calls, list):
         for tc in tool_calls:
-            if isinstance(tc, dict) and tc.get("name") == "run_command":
-                tc_norm = re.sub(r"[\\/]+", "/", json.dumps(tc, ensure_ascii=False)).lower()
-                if "validate_spec_lock.py" in tc_norm:
-                    return True
+            _collect_from_tool_call(tc)
+
+    if isinstance(obj.get("toolCall"), dict):
+        _collect_from_tool_call(obj["toolCall"])
+
+    if str(obj.get("name") or obj.get("toolName") or "").strip().lower() == "run_command":
+        _collect_from_tool_call(obj)
+
+    return cmd_lines
+
+
+def _record_executes_spec_lock(obj: dict, norm_line: str) -> bool:
+    if not isinstance(obj, dict) or "validate_spec_lock.py" not in norm_line:
         return False
-    tool_name = str(
-        obj.get("name")
-        or obj.get("toolName")
-        or (obj.get("toolCall", {}).get("name") if isinstance(obj.get("toolCall"), dict) else "")
-        or ""
-    ).lower()
-    if tool_name in {"read_file", "view_file", "update_steps"}:
+    rec_type = str(obj.get("type", "")).strip().upper()
+    if rec_type in _SPEC_LOCK_NON_CMD_RECORD_TYPES:
         return False
-    return True
+    if str(obj.get("source", "")).strip().upper() == "SYSTEM":
+        return False
+    for cmd_line in _extract_run_command_lines(obj):
+        if _cmd_line_executes_spec_lock(cmd_line):
+            return True
+    return False
 
 def _extract_role_tags(text: str) -> list[str]:
     return [m.strip().lower() for m in TERUKIRDO_ROLE_RE.findall(text or "")]
@@ -238,6 +429,7 @@ def _parse_transcript_signals(transcript_path: Path) -> dict:
                     if ULTIMATE_MAKE_USER_PATTERN.search(content):
                         um_window_open = True
                         any_um_user_trigger = True
+                        saw_spec_lock = False
                     if SWARM_SLASH_PATTERN.search(content):
                         swarm_window_open = True
                         swarm_called_in_window = False
@@ -289,7 +481,7 @@ def _resolve_active_role(payload: dict) -> str | None:
 def check_run_workflow_invocation(args: dict, payload: dict) -> tuple[str, str]:
     return (
         "deny",
-        "Strictly Prohibited Tool: 'run_workflow' is permanently disabled and blocked by Terukirdo Protocol v6.0 safety policy.",
+        "Strictly Prohibited Tool: 'run_workflow' is permanently disabled and blocked by Terukirdo Protocol v6.1 safety policy.",
     )
 
 def check_define_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
@@ -298,7 +490,7 @@ def check_define_subagent_invocation(args: dict, payload: dict) -> tuple[str, st
     # to preserve 86.8% Turn-1 KV prefix cache sharing (6.4x lower uncached input tokens) and future anti-abuse immunity.
     return (
         "deny",
-        "4x Custom-Agent Quota Tax Shield (#1890): Although the server-side 4.00x agentScript=true surcharge was reverted on 2026-11-30, 'define_subagent' remains prohibited under Terukirdo Protocol v6.0 to preserve 86.8% Turn-1 KV prefix cache sharing (6.4x lower uncached input tokens) and future anti-abuse immunity. Use invoke_subagent(TypeName='self', ...) with [TERUKIRDO_ROLE: <role>].",
+        "4x Custom-Agent Quota Tax Shield (#1890): Although the server-side 4.00x agentScript=true surcharge was reverted on 2026-11-30, 'define_subagent' remains prohibited under Terukirdo Protocol v6.1 to preserve 86.8% Turn-1 KV prefix cache sharing (6.4x lower uncached input tokens) and future anti-abuse immunity. Use invoke_subagent(TypeName='self', ...) with [TERUKIRDO_ROLE: <role>].",
     )
 
 def check_swarm_invocation(args: dict, payload: dict) -> tuple[str, str]:
@@ -536,7 +728,7 @@ def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
         return (
             "deny",
             f"4x Custom-Agent Quota Tax Shield (#1890): Although the server-side 4.00x agentScript=true surcharge was reverted on 2026-11-30, non-built-in subagent TypeName '{args.get('TypeName')}' "
-            "remains prohibited under Terukirdo Protocol v6.0 to preserve 86.8% Turn-1 KV prefix cache sharing (6.4x lower uncached input tokens) and future anti-abuse immunity. "
+            "remains prohibited under Terukirdo Protocol v6.1 to preserve 86.8% Turn-1 KV prefix cache sharing (6.4x lower uncached input tokens) and future anti-abuse immunity. "
             "Use built-in TypeName='self' with [TERUKIRDO_ROLE: <role>] instead.",
         )
 
@@ -634,45 +826,45 @@ def check_subagent_invocation(args: dict, payload: dict) -> tuple[str, str]:
         ):
             return (
                 "deny",
-                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.6 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
                 f"Leaf role '{caller_role}' cannot spawn '{type_name}' or canonical/operator subagents.",
             )
     elif caller_role == "ralph-orchestrator":
         if explicit_role_id in ORCHESTRATOR_ROLES or implied_role in ORCHESTRATOR_ROLES or is_legion_commander:
             return (
                 "deny",
-                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.6 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
                 f"Role 'ralph-orchestrator' cannot recursively spawn orchestrator role '{explicit_role_id or implied_role or 'legion-commander'}'.",
             )
         if (type_name == "self" and explicit_role_id is None) or is_codex_operator or is_hermes_operator:
             return (
                 "deny",
-                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.6 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
                 "Role 'ralph-orchestrator' cannot spawn untagged 'self' or operator subagents.",
             )
         if type_name in {"browser", "image-generator"}:
             return (
                 "deny",
-                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.6 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
                 f"Role 'ralph-orchestrator' cannot spawn '{type_name}' subagents.",
             )
     elif caller_role == "legion-commander":
         if explicit_role_id == "legion-commander" or implied_role == "legion-commander" or is_legion_commander:
             return (
                 "deny",
-                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.6 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
                 "Role 'legion-commander' cannot recursively spawn 'legion-commander'.",
             )
         if (type_name == "self" and explicit_role_id is None) or is_codex_operator or is_hermes_operator:
             return (
                 "deny",
-                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.6 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
                 "Role 'legion-commander' cannot spawn untagged 'self' or operator subagents.",
             )
         if type_name in {"browser", "image-generator"}:
             return (
                 "deny",
-                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.4 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
+                f"Subagent Nesting & Role-Hierarchy Violation (CLI v1.6.6 max depth {MAX_LOCAL_SUBAGENT_NESTING_DEPTH}): "
                 f"Role 'legion-commander' cannot spawn '{type_name}' subagents.",
             )
 

@@ -8,7 +8,17 @@ import os
 import re
 from pathlib import Path
 
-from common import BRAIN_APP_VARIANTS, check_secret_in_content, normalize_path
+from common import (
+    BRAIN_APP_VARIANTS,
+    _find_lexical_scratch_ancestor,
+    _is_jj_root,
+    _is_non_vcs_scratch_location,
+    _join_raw_root_and_stack,
+    _payload_has_non_empty_workspace,
+    _split_raw_path_root_and_segments,
+    check_secret_in_content,
+    normalize_path,
+)
 from policies._shared import (
     ADMIN_SHARE_NAME_RE,
     BLANKET_WILDCARD_SEGMENTS,
@@ -20,6 +30,8 @@ from policies._shared import (
     WINDOWS_RESERVED_DEVICE_STEMS,
     _is_safe_conversation_id,
 )
+
+_SYMLINK_OR_JUNCTION_REPARSE_TAGS = (0, 0xA0000003, 0xA000000C)
 
 def _is_loopback_host(host: str) -> bool:
     import ipaddress
@@ -137,6 +149,8 @@ def _evaluate_single_deletion_target(
     repo_root_str: str,
     effective_cwd: str,
     cwd_mutated: bool,
+    *,
+    protected_roots: tuple[str, ...] | list[str] | None = None,
 ) -> tuple[str, str]:
     if "\x00" in cand_raw or "%00" in cand_raw.lower():
         return "deny", "NUL byte in deletion target path is strictly denied."
@@ -241,15 +255,28 @@ def _evaluate_single_deletion_target(
     joined = os.path.join(effective_cwd, rebuilt) if is_relative else rebuilt
     target_lex = normalize_path(os.path.abspath(joined))
     target_res = _clean_resolved_path(Path(joined))
+    if not target_res:
+        return "deny", f"Fail-closed: unable to resolve deletion target '{cand_raw}'."
     repo_lex = normalize_path(os.path.abspath(repo_root_str))
     repo_res = _clean_resolved_path(Path(repo_root_str))
+    if not repo_res:
+        return "deny", "Fail-closed: unable to resolve repository root for deletion check."
 
-    bad_lex, rsn_lex = _is_root_or_repo_or_ancestor(target_lex, repo_lex)
-    if bad_lex:
-        return "deny", rsn_lex
-    bad_res, rsn_res = _is_root_or_repo_or_ancestor(target_res, repo_res)
-    if bad_res:
-        return "deny", rsn_res
+    all_protected: list[str] = []
+    _append_unique_prefix(all_protected, repo_lex)
+    _append_unique_prefix(all_protected, repo_res)
+    if protected_roots:
+        for pr in protected_roots:
+            if isinstance(pr, str) and pr.strip():
+                _append_unique_prefix(all_protected, normalize_path(pr.strip()))
+
+    for proot in all_protected:
+        bad_lex, rsn_lex = _is_root_or_repo_or_ancestor(target_lex, proot)
+        if bad_lex:
+            return "deny", rsn_lex
+        bad_res, rsn_res = _is_root_or_repo_or_ancestor(target_res, proot)
+        if bad_res:
+            return "deny", rsn_res
 
     for seg_p in target_lex.split("/") + target_res.split("/"):
         if seg_p and _is_git_internal_segment(seg_p):
@@ -318,12 +345,15 @@ def _extract_written_content(args: dict) -> str:
 
 def _clean_resolved_path(path_obj: Path) -> str:
     try:
-        resolved = str(path_obj.resolve(strict=False))
-    except Exception:
-        resolved = os.path.abspath(str(path_obj))
-    if resolved.startswith("\\\\?\\UNC\\"):
-        resolved = "\\\\" + resolved[8:]
-    elif resolved.startswith("\\\\?\\"):
+        resolved = str(Path(path_obj).resolve(strict=False))
+    except (OSError, RuntimeError, ValueError):
+        return ""
+    if not resolved:
+        return ""
+    low = resolved.lower()
+    if low.startswith(("\\\\?\\unc\\", "//?/unc/")):
+        resolved = "//" + resolved[8:]
+    elif low.startswith(("\\\\?\\", "//?/")):
         resolved = resolved[4:]
     return normalize_path(resolved)
 
@@ -453,18 +483,316 @@ def _is_within_prefix(normalized_target: str, prefix: str) -> bool:
     return target_cmp == clean_prefix or target_cmp.startswith(clean_prefix + "/")
 
 def _is_symlink_or_junction(p: Path) -> bool:
+    path_obj = p if isinstance(p, Path) else Path(p)
     try:
-        if p.is_symlink():
+        if path_obj.is_symlink():
             return True
     except OSError:
         return True
     if hasattr(os.path, "isjunction"):
         try:
-            if os.path.isjunction(p):
+            if os.path.isjunction(path_obj):
                 return True
         except OSError:
             return True
+    try:
+        st = os.lstat(path_obj)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & 0x400) and getattr(
+        st, "st_reparse_tag", 0
+    ) in _SYMLINK_OR_JUNCTION_REPARSE_TAGS
+
+
+def _norm_cmp_key(path_str: str) -> str:
+    s = normalize_path(path_str).rstrip("/")
+    return s.lower() if os.name == "nt" else s
+
+
+def _is_filesystem_or_share_root(norm_path: str) -> bool:
+    raw = norm_path.replace("\\", "/")
+    cmp_val = raw.rstrip("/")
+    if not cmp_val or raw == "/" or re.fullmatch(r"[A-Za-z]:", cmp_val):
+        return True
+    if raw.startswith("//") and not raw.startswith("///"):
+        parts = [p for p in raw[2:].split("/") if p]
+        if len(parts) <= 2:
+            return True
     return False
+
+
+def _has_reparse_strictly_below_raw(raw_path_str: str, root_lex: str) -> bool:
+    root_key = _norm_cmp_key(root_lex)
+    if not root_key:
+        return True
+    raw_root, segs = _split_raw_path_root_and_segments(raw_path_str)
+    stack: list[str] = []
+    for seg in segs:
+        if seg == "..":
+            if stack:
+                stack.pop()
+            continue
+        stack.append(seg)
+        cur = _join_raw_root_and_stack(raw_root, stack)
+        cur_norm = normalize_path(str(cur))
+        cur_key = _norm_cmp_key(cur_norm)
+        if _is_within_prefix(cur_norm, root_lex) and cur_key != root_key:
+            if _is_symlink_or_junction(cur):
+                return True
+    abs_p = Path(os.path.abspath(raw_path_str))
+    abs_norm = normalize_path(str(abs_p))
+    if _is_within_prefix(abs_norm, root_lex):
+        for cand in (abs_p, *abs_p.parents):
+            cand_norm = normalize_path(str(cand))
+            cand_key = _norm_cmp_key(cand_norm)
+            if cand_key == root_key or not _is_within_prefix(cand_norm, root_lex):
+                break
+            if _is_symlink_or_junction(cand):
+                return True
+    return False
+
+
+def _check_raw_internal_reparse_below_root(
+    raw_path_str: str,
+    root_lex: str,
+    root_res: str,
+    *,
+    reject_all_reparse: bool = False,
+) -> tuple[bool, str]:
+    root_lex_key = _norm_cmp_key(root_lex)
+    if not root_lex_key or not root_res:
+        return False, "Fail-closed: missing lexical or resolved root boundary."
+    raw_root, segs = _split_raw_path_root_and_segments(raw_path_str)
+    stack: list[str] = []
+    for idx, seg in enumerate(segs):
+        if seg == "..":
+            if stack:
+                stack.pop()
+            continue
+        stack.append(seg)
+        cur = _join_raw_root_and_stack(raw_root, stack)
+        cur_norm = normalize_path(str(cur))
+        cur_key = _norm_cmp_key(cur_norm)
+        if _is_within_prefix(cur_norm, root_lex) and cur_key != root_lex_key:
+            if _is_symlink_or_junction(cur):
+                if reject_all_reparse:
+                    return (
+                        False,
+                        f"Security Violation: Writing via symlink or NTFS junction segment '{seg}' is strictly denied.",
+                    )
+                if ".." in segs[idx + 1 :]:
+                    return (
+                        False,
+                        f"Workspace escape blocked: symlink or NTFS junction '{seg}' precedes '..' traversal.",
+                    )
+                cur_res = _clean_resolved_path(cur)
+                if not cur_res or not _is_within_prefix(cur_res, root_res):
+                    return (
+                        False,
+                        f"Workspace escape blocked: internal symlink or NTFS junction '{seg}' resolves outside authorized root.",
+                    )
+    return True, ""
+
+
+def _resolve_workspace_handle_root(cwd_str: str, resolved_repo_root: str) -> str:
+    if not isinstance(cwd_str, str) or not cwd_str.strip():
+        return ""
+    if not isinstance(resolved_repo_root, str) or not resolved_repo_root.strip():
+        return ""
+    raw_cwd = cwd_str.strip()
+    if "\x00" in raw_cwd or "%00" in raw_cwd.lower():
+        return ""
+    if _is_unc_or_device_path(raw_cwd) or _is_loopback_admin_share(raw_cwd):
+        return ""
+    if re.match(r"^[A-Za-z]:(?![/\\])", raw_cwd):
+        return ""
+
+    res_repo_norm = normalize_path(resolved_repo_root)
+    res_repo_key = _norm_cmp_key(res_repo_norm)
+    if not res_repo_key or _is_filesystem_or_share_root(res_repo_norm):
+        return ""
+
+    if _find_lexical_scratch_ancestor(raw_cwd) is not None or _is_non_vcs_scratch_location(Path(raw_cwd)):
+        return ""
+
+    try:
+        repo_p = Path(res_repo_norm)
+        repo_has_git = (repo_p / ".git").exists()
+        repo_has_jj = _is_jj_root(repo_p)
+    except OSError:
+        return ""
+
+    cwd_lex_path = Path(os.path.abspath(raw_cwd))
+    for anc in (cwd_lex_path, *cwd_lex_path.parents):
+        anc_lex = normalize_path(os.path.abspath(str(anc)))
+        if _is_filesystem_or_share_root(anc_lex):
+            continue
+        anc_res = _clean_resolved_path(anc)
+        if not anc_res or _norm_cmp_key(anc_res) != res_repo_key:
+            continue
+        if _find_lexical_scratch_ancestor(anc) is not None or _is_non_vcs_scratch_location(anc):
+            return ""
+        try:
+            anc_has_git = (anc / ".git").exists()
+            anc_has_jj = _is_jj_root(anc)
+        except OSError:
+            return ""
+        if anc_has_git != repo_has_git or anc_has_jj != repo_has_jj:
+            return ""
+        if _has_reparse_strictly_below_raw(raw_cwd, anc_lex):
+            return ""
+        return anc_lex
+
+    return ""
+
+
+def _append_unique_root_pair(
+    pairs: list[tuple[str, str]], root_lex: str, root_res: str
+) -> None:
+    if not root_lex or not root_res:
+        return
+    key = (_norm_cmp_key(root_lex), _norm_cmp_key(root_res))
+    if not key[0] or not key[1]:
+        return
+    existing = {(_norm_cmp_key(rl), _norm_cmp_key(rr)) for rl, rr in pairs}
+    if key not in existing:
+        pairs.append((root_lex, root_res))
+
+
+def build_allowed_root_pairs(payload: dict, repo_root_str: str) -> list[tuple[str, str]]:
+    eff_payload = payload if isinstance(payload, dict) else {}
+    pairs: list[tuple[str, str]] = []
+    ws_pairs: list[tuple[str, str]] = []
+    has_non_empty_ws = _payload_has_non_empty_workspace(eff_payload)
+
+    workspace_paths = eff_payload.get("workspacePaths", [])
+    if isinstance(workspace_paths, list):
+        for entry in workspace_paths:
+            wp_str = _extract_workspace_path_str(entry)
+            if not wp_str:
+                continue
+            wp_lex = (
+                normalize_path(wp_str)
+                if _is_unc_or_device_path(wp_str)
+                else normalize_path(os.path.abspath(wp_str))
+            )
+            wp_res = _clean_resolved_path(Path(wp_str))
+            if wp_lex and wp_res:
+                _append_unique_root_pair(ws_pairs, wp_lex, wp_res)
+                _append_unique_root_pair(ws_pairs, wp_res, wp_res)
+
+    norm_repo_root = (
+        normalize_path(repo_root_str)
+        if not repo_root_str or _is_unc_or_device_path(repo_root_str)
+        else normalize_path(os.path.abspath(repo_root_str))
+    )
+    resolved_repo_root = _clean_resolved_path(Path(repo_root_str)) if repo_root_str else ""
+
+    if not has_non_empty_ws:
+        if norm_repo_root and resolved_repo_root:
+            _append_unique_root_pair(pairs, norm_repo_root, resolved_repo_root)
+            _append_unique_root_pair(pairs, resolved_repo_root, resolved_repo_root)
+        cwd_val = eff_payload.get("cwd")
+        if isinstance(cwd_val, str) and cwd_val.strip() and resolved_repo_root:
+            handle_root = _resolve_workspace_handle_root(cwd_val.strip(), resolved_repo_root)
+            if handle_root:
+                _append_unique_root_pair(pairs, handle_root, resolved_repo_root)
+    else:
+        for wl, wr in ws_pairs:
+            _append_unique_root_pair(pairs, wl, wr)
+        if (
+            norm_repo_root
+            and resolved_repo_root
+            and any(
+                _is_within_prefix(norm_repo_root, wl) or _is_within_prefix(resolved_repo_root, wr)
+                for wl, wr in ws_pairs
+            )
+        ):
+            _append_unique_root_pair(pairs, norm_repo_root, resolved_repo_root)
+            _append_unique_root_pair(pairs, resolved_repo_root, resolved_repo_root)
+
+    artifact_dir = eff_payload.get("artifactDirectoryPath")
+    if isinstance(artifact_dir, str) and artifact_dir.strip():
+        art_lex = normalize_path(os.path.abspath(artifact_dir.strip()))
+        art_res = _clean_resolved_path(Path(artifact_dir.strip()))
+        if art_lex and art_res:
+            _append_unique_root_pair(pairs, art_lex, art_res)
+            _append_unique_root_pair(pairs, art_res, art_res)
+
+    # Security Invariant: NEVER consult rootConversationId here — brain write prefixes bind strictly to local conversationId.
+    conversation_id = eff_payload.get("conversationId")
+    if _is_safe_conversation_id(conversation_id):
+        assert isinstance(conversation_id, str)
+        home_gemini = Path.home() / ".gemini"
+        for variant in BRAIN_APP_VARIANTS:
+            brain_dir = home_gemini / variant / "brain" / conversation_id
+            b_lex = normalize_path(str(brain_dir))
+            b_res = _clean_resolved_path(brain_dir)
+            if b_lex and b_res:
+                _append_unique_root_pair(pairs, b_lex, b_res)
+                _append_unique_root_pair(pairs, b_res, b_res)
+
+    return pairs
+
+
+def build_authorized_root_pairs(payload: dict, repo_root_str: str) -> list[tuple[str, str]]:
+    if not isinstance(repo_root_str, str) or not repo_root_str.strip():
+        return []
+    resolved_repo_root = _clean_resolved_path(Path(repo_root_str))
+    res_key = _norm_cmp_key(resolved_repo_root)
+    if not res_key:
+        return []
+    all_pairs = build_allowed_root_pairs(payload, repo_root_str)
+    return [(rl, rr) for rl, rr in all_pairs if _norm_cmp_key(rr) == res_key]
+
+
+def build_protected_roots(
+    payload: dict, repo_root_str: str, cwd_str: str = ""
+) -> tuple[str, ...]:
+    eff_payload = payload if isinstance(payload, dict) else {}
+    roots: list[str] = []
+
+    if isinstance(repo_root_str, str) and repo_root_str.strip():
+        repo_lex = (
+            normalize_path(repo_root_str.strip())
+            if _is_unc_or_device_path(repo_root_str.strip())
+            else normalize_path(os.path.abspath(repo_root_str.strip()))
+        )
+        repo_res = _clean_resolved_path(Path(repo_root_str.strip()))
+        _append_unique_prefix(roots, repo_lex)
+        _append_unique_prefix(roots, repo_res)
+    else:
+        repo_res = ""
+
+    workspace_paths = eff_payload.get("workspacePaths", [])
+    if isinstance(workspace_paths, list):
+        for entry in workspace_paths:
+            wp_str = _extract_workspace_path_str(entry)
+            if not wp_str:
+                continue
+            wp_lex = (
+                normalize_path(wp_str)
+                if _is_unc_or_device_path(wp_str)
+                else normalize_path(os.path.abspath(wp_str))
+            )
+            wp_res = _clean_resolved_path(Path(wp_str))
+            _append_unique_prefix(roots, wp_lex)
+            _append_unique_prefix(roots, wp_res)
+
+    eff_cwd = cwd_str.strip() if isinstance(cwd_str, str) and cwd_str.strip() else ""
+    if not eff_cwd:
+        raw_cwd = eff_payload.get("cwd")
+        if isinstance(raw_cwd, str) and raw_cwd.strip():
+            eff_cwd = raw_cwd.strip()
+    if eff_cwd and repo_res:
+        handle_root = _resolve_workspace_handle_root(eff_cwd, repo_res)
+        if handle_root:
+            _append_unique_prefix(roots, handle_root)
+
+    return tuple(roots)
+
 
 def check_file_write(
     tool_name: str,
@@ -472,6 +800,8 @@ def check_file_write(
     repo_root_str: str,
     allowed_prefixes: list,
     payload: dict | None = None,
+    *,
+    allowed_root_pairs: list[tuple[str, str]] | None = None,
 ) -> tuple[str, str]:
     target_keys = ("Path", "TargetFile", "AbsolutePath", "NotebookPath", "path", "file_path", "target_file")
     target_file = None
@@ -532,6 +862,18 @@ def check_file_write(
         ):
             return "deny", f"UNC or NT device path blocked. Path {target_file} is outside authorized workspace paths."
 
+    use_paired_mode = (allowed_root_pairs is not None) or (payload is not None)
+    if allowed_root_pairs is not None:
+        effective_pairs = [(rl, rr) for rl, rr in allowed_root_pairs if rl and rr]
+    elif payload is not None:
+        effective_pairs = build_allowed_root_pairs(payload, repo_root_str)
+    else:
+        effective_pairs = []
+
+    lex_prefixes_for_base = (
+        [rl for rl, _ in effective_pairs] if use_paired_mode else list(allowed_prefixes or [])
+    )
+
     target_path = Path(raw_target)
     if not target_path.is_absolute():
         base_dir = Path(repo_root_str)
@@ -539,9 +881,9 @@ def check_file_write(
             cwd_val = payload.get("cwd")
             if isinstance(cwd_val, str) and cwd_val.strip():
                 norm_cwd = normalize_path(os.path.abspath(cwd_val.strip()))
-                if any(_is_within_prefix(norm_cwd, prefix) for prefix in allowed_prefixes):
+                if any(_is_within_prefix(norm_cwd, prefix) for prefix in lex_prefixes_for_base):
                     base_dir = Path(cwd_val.strip())
-            elif not any(_is_within_prefix(normalize_path(repo_root_str), prefix) for prefix in allowed_prefixes):
+            elif not any(_is_within_prefix(normalize_path(repo_root_str), prefix) for prefix in lex_prefixes_for_base):
                 ws_list = payload.get("workspacePaths", [])
                 if isinstance(ws_list, list):
                     for entry in ws_list:
@@ -551,11 +893,14 @@ def check_file_write(
                             break
         target_path = base_dir / target_path
 
+    raw_uncollapsed_target = str(target_path)
     if _is_unc_or_device_path(raw_target):
         lexical_target = normalize_path(raw_target)
     else:
-        lexical_target = normalize_path(os.path.abspath(str(target_path)))
+        lexical_target = normalize_path(os.path.abspath(raw_uncollapsed_target))
     resolved_target = _clean_resolved_path(target_path)
+    if not resolved_target:
+        return "deny", f"Fail-closed: unable to resolve target path '{target_file}'."
 
     for check_p in (raw_target.replace("\\", "/"), lexical_target, resolved_target):
         if any(_is_git_internal_segment(seg) for seg in check_p.split("/") if seg):
@@ -565,27 +910,75 @@ def check_file_write(
     if reserved_lex is not None:
         return "deny", f"Windows reserved device name '{reserved_lex}' in path '{target_file}' is strictly denied."
 
-    is_lexical_allowed = any(_is_within_prefix(lexical_target, prefix) for prefix in allowed_prefixes)
-    is_resolved_allowed = any(_is_within_prefix(resolved_target, prefix) for prefix in allowed_prefixes)
-    if not (is_lexical_allowed and is_resolved_allowed):
-        return "deny", f"Workspace escape blocked. Path {target_file} is outside authorized directories."
-
     raw_base_clean = _canonical_segment_name(os.path.basename(raw_target.replace("\\", "/")))
     lex_base_clean = _canonical_segment_name(os.path.basename(lexical_target))
     res_base_clean = _canonical_segment_name(os.path.basename(resolved_target))
+    is_cli_server_lock = any(
+        b == "cli-server.lock" for b in (raw_base_clean, lex_base_clean, res_base_clean) if b
+    )
+
+    matched_root_lex = ""
+    matched_root_res = ""
+    if use_paired_mode:
+        matched_pairs = [
+            (rl, rr) for rl, rr in effective_pairs if _is_within_prefix(lexical_target, rl)
+        ]
+        if not matched_pairs:
+            return "deny", f"Workspace escape blocked. Path {target_file} is outside authorized directories."
+        max_len = max(len(rl.rstrip("/")) for rl, _ in matched_pairs)
+        longest_pairs = [
+            (rl, rr) for rl, rr in matched_pairs if len(rl.rstrip("/")) == max_len
+        ]
+        paired_ok_list = [
+            (rl, rr) for rl, rr in longest_pairs if _is_within_prefix(resolved_target, rr)
+        ]
+        if not paired_ok_list:
+            return "deny", f"Workspace escape blocked. Path {target_file} resolves outside its matched workspace root."
+        matched_root_lex, matched_root_res = paired_ok_list[0]
+        raw_ok, raw_rsn = _check_raw_internal_reparse_below_root(
+            raw_uncollapsed_target,
+            matched_root_lex,
+            matched_root_res,
+            reject_all_reparse=is_cli_server_lock,
+        )
+        if not raw_ok:
+            return "deny", raw_rsn
+    else:
+        flat_prefixes = [p for p in (allowed_prefixes or []) if isinstance(p, str) and p.strip()]
+        is_lexical_allowed = any(_is_within_prefix(lexical_target, prefix) for prefix in flat_prefixes)
+        is_resolved_allowed = any(_is_within_prefix(resolved_target, prefix) for prefix in flat_prefixes)
+        if not (is_lexical_allowed and is_resolved_allowed):
+            return "deny", f"Workspace escape blocked. Path {target_file} is outside authorized directories."
+        lex_hits = [p for p in flat_prefixes if _is_within_prefix(lexical_target, p)]
+        if lex_hits:
+            matched_root_lex = max(lex_hits, key=lambda p: len(p.rstrip("/")))
+            matched_root_res = _clean_resolved_path(Path(matched_root_lex))
+            if not matched_root_res:
+                return "deny", f"Fail-closed: unable to resolve matched workspace root for '{target_file}'."
+            raw_ok, raw_rsn = _check_raw_internal_reparse_below_root(
+                raw_uncollapsed_target,
+                matched_root_lex,
+                matched_root_res,
+                reject_all_reparse=is_cli_server_lock,
+            )
+            if not raw_ok:
+                return "deny", raw_rsn
+
     file_name = raw_base_clean or lex_base_clean
     content = _extract_written_content(args)
 
-    if any(b == "cli-server.lock" for b in (raw_base_clean, lex_base_clean, res_base_clean) if b):
-        abs_lock = Path(os.path.abspath(str(target_path)))
+    if is_cli_server_lock:
+        abs_lock = Path(os.path.abspath(raw_uncollapsed_target))
+        boundary_candidates = (
+            [matched_root_lex, matched_root_res]
+            if matched_root_lex
+            else [*(allowed_prefixes or []), repo_root_str]
+        )
         norm_root_boundaries = {
-            normalize_path(p).rstrip("/").lower() if os.name == "nt" else normalize_path(p).rstrip("/")
-            for p in (*allowed_prefixes, repo_root_str)
-            if isinstance(p, str) and p.strip()
+            _norm_cmp_key(p) for p in boundary_candidates if isinstance(p, str) and p.strip()
         }
         for cand_p in (target_path, abs_lock, *abs_lock.parents):
-            cand_norm = normalize_path(str(cand_p)).rstrip("/")
-            cand_key = cand_norm.lower() if os.name == "nt" else cand_norm
+            cand_key = _norm_cmp_key(str(cand_p))
             if cand_p not in (target_path, abs_lock) and cand_key in norm_root_boundaries:
                 break
             if _is_symlink_or_junction(cand_p):
@@ -644,48 +1037,7 @@ def check_file_write(
 
 def build_allowed_prefixes(payload: dict, repo_root_str: str) -> list[str]:
     allowed_prefixes: list[str] = []
-    ws_prefixes: list[str] = []
-
-    workspace_paths = payload.get("workspacePaths", [])
-    if isinstance(workspace_paths, list):
-        for entry in workspace_paths:
-            wp_str = _extract_workspace_path_str(entry)
-            if wp_str:
-                if _is_unc_or_device_path(wp_str):
-                    _append_unique_prefix(ws_prefixes, normalize_path(wp_str))
-                else:
-                    _append_unique_prefix(ws_prefixes, normalize_path(os.path.abspath(wp_str)))
-                _append_unique_prefix(ws_prefixes, _clean_resolved_path(Path(wp_str)))
-
-    norm_repo_root = normalize_path(repo_root_str)
-    resolved_repo_root = _clean_resolved_path(Path(repo_root_str))
-
-    if not ws_prefixes:
-        _append_unique_prefix(allowed_prefixes, norm_repo_root)
-        _append_unique_prefix(allowed_prefixes, resolved_repo_root)
-    else:
-        for wp in ws_prefixes:
-            _append_unique_prefix(allowed_prefixes, wp)
-        if any(
-            _is_within_prefix(norm_repo_root, wp) or _is_within_prefix(resolved_repo_root, wp)
-            for wp in ws_prefixes
-        ):
-            _append_unique_prefix(allowed_prefixes, norm_repo_root)
-            _append_unique_prefix(allowed_prefixes, resolved_repo_root)
-
-    artifact_dir = payload.get("artifactDirectoryPath")
-    if isinstance(artifact_dir, str) and artifact_dir.strip():
-        _append_unique_prefix(allowed_prefixes, normalize_path(os.path.abspath(artifact_dir.strip())))
-        _append_unique_prefix(allowed_prefixes, _clean_resolved_path(Path(artifact_dir.strip())))
-
-    # Security Invariant: NEVER consult rootConversationId here — brain write prefixes bind strictly to local conversationId.
-    conversation_id = payload.get("conversationId")
-    if _is_safe_conversation_id(conversation_id):
-        assert isinstance(conversation_id, str)
-        home_gemini = Path.home() / ".gemini"
-        for variant in BRAIN_APP_VARIANTS:
-            brain_dir = home_gemini / variant / "brain" / conversation_id
-            _append_unique_prefix(allowed_prefixes, normalize_path(str(brain_dir)))
-            _append_unique_prefix(allowed_prefixes, _clean_resolved_path(brain_dir))
-
+    for root_lex, root_res in build_allowed_root_pairs(payload, repo_root_str):
+        _append_unique_prefix(allowed_prefixes, root_lex)
+        _append_unique_prefix(allowed_prefixes, root_res)
     return allowed_prefixes

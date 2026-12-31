@@ -48,6 +48,26 @@ _HOOK_DIRECT_SCRIPT_EXTS = (
 )
 _WINDOWS_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
 _PLANTED_PYTHON_EXE_RE = re.compile(r"\Apython[^/\\]*\.(?:exe|bat|cmd|com)\Z", re.IGNORECASE)
+_PLANTED_AGY_NODE_RE = re.compile(r"\Aagy-node(?:\.(?:exe|bat|cmd|com|ps1|sh))?\Z", re.IGNORECASE)
+
+
+def _strip_win_extended_prefix(path_str: str) -> str:
+    low = path_str.lower()
+    if low.startswith("\\\\?\\unc\\"):
+        return "\\\\" + path_str[8:]
+    if low.startswith("//?/unc/"):
+        return "//" + path_str[8:]
+    if low.startswith(("\\\\?\\", "//?/")):
+        return path_str[4:]
+    return path_str
+
+
+def _clean_path_obj(p: Path) -> Path:
+    return Path(_strip_win_extended_prefix(str(p)))
+
+
+def _resolve_clean(p: Path) -> Path:
+    return Path(_strip_win_extended_prefix(str(p.resolve(strict=False))))
 
 
 def _is_symlink_or_junction(p: Path) -> bool:
@@ -56,13 +76,22 @@ def _is_symlink_or_junction(p: Path) -> bool:
             return True
     except OSError:
         return True
-    if hasattr(os.path, "isjunction"):
+    is_junc = getattr(os.path, "isjunction", None)
+    if callable(is_junc):
         try:
-            if os.path.isjunction(p):
+            if is_junc(p):
                 return True
         except OSError:
             return True
-    return False
+    try:
+        st = os.lstat(p)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & 0x400) and (
+        getattr(st, "st_reparse_tag", 0) in (0, 0xA0000003, 0xA000000C)
+    )
 
 
 def _check_reparse(path_obj: Path) -> bool:
@@ -136,22 +165,33 @@ def _check_workspace_containment_no_escape(
     reject_any_reparse: bool = False,
 ) -> list[str]:
     eff_label = label or path.as_posix()
+    clean_path = _clean_path_obj(path)
+    clean_base = _clean_path_obj(resolved_base)
+    try:
+        norm_resolved_base = _resolve_clean(clean_base)
+    except (OSError, RuntimeError):
+        return [f"{eff_label} resolves outside workspace boundary"]
+
     walk_root: Path | None = None
     rel_parts: tuple[str, ...] = ()
 
     try:
-        rel_parts = path.relative_to(resolved_base).parts
-        walk_root = resolved_base
+        rel_parts = clean_path.relative_to(norm_resolved_base).parts
+        walk_root = norm_resolved_base
     except ValueError:
-        anc_chain = [path, *path.parents]
-        for anc in reversed(anc_chain):
-            try:
-                if anc.resolve(strict=False) == resolved_base:
-                    walk_root = anc
-                    rel_parts = path.relative_to(anc).parts
-                    break
-            except (OSError, RuntimeError, ValueError):
-                continue
+        try:
+            rel_parts = clean_path.relative_to(clean_base).parts
+            walk_root = clean_base
+        except ValueError:
+            anc_chain = [clean_path, *clean_path.parents]
+            for anc in reversed(anc_chain):
+                try:
+                    if _resolve_clean(anc) == norm_resolved_base:
+                        walk_root = anc
+                        rel_parts = clean_path.relative_to(anc).parts
+                        break
+                except (OSError, RuntimeError, ValueError):
+                    continue
 
     if walk_root is None:
         return [f"{eff_label} resolves outside workspace boundary"]
@@ -161,23 +201,25 @@ def _check_workspace_containment_no_escape(
         cur = cur / seg
         if _check_reparse(cur):
             try:
-                cur_res = cur.resolve(strict=False)
-                cur_res.relative_to(resolved_base)
+                cur_res = _resolve_clean(cur)
+                cur_res.relative_to(norm_resolved_base)
             except (OSError, RuntimeError, ValueError):
                 return [
                     f"{eff_label} traverses escaping symlink or NTFS junction '{seg}' outside workspace boundary"
                 ]
-            if reject_any_reparse or Path(os.path.abspath(str(cur_res))) == Path(os.path.abspath(str(cur))):
+            cur_abs = Path(_strip_win_extended_prefix(os.path.abspath(str(cur))))
+            cur_res_abs = Path(_strip_win_extended_prefix(os.path.abspath(str(cur_res))))
+            if reject_any_reparse or cur_res_abs == cur_abs:
                 return [
                     f"{eff_label} must not traverse symlink or NTFS junction '{seg}'"
                 ]
         try:
-            cur.resolve(strict=False).relative_to(resolved_base)
+            _resolve_clean(cur).relative_to(norm_resolved_base)
         except (OSError, RuntimeError, ValueError):
             return [f"{eff_label} resolves outside workspace boundary"]
 
     try:
-        path.resolve(strict=False).relative_to(resolved_base)
+        _resolve_clean(clean_path).relative_to(norm_resolved_base)
     except (OSError, RuntimeError, ValueError):
         return [f"{eff_label} resolves outside workspace boundary"]
 
@@ -257,7 +299,7 @@ def _validate_workspace_rule_includes(
         else:
             candidate_path = cand_from_base
 
-        resolved_base = base_root.resolve(strict=False)
+        resolved_base = _resolve_clean(base_root)
         inc_contain_errs = _check_containment(
             candidate_path,
             resolved_base,
@@ -269,7 +311,7 @@ def _validate_workspace_rule_includes(
             continue
 
         try:
-            resolved_target = candidate_path.resolve(strict=False)
+            resolved_target = _resolve_clean(candidate_path)
             resolved_target.relative_to(resolved_base)
         except (OSError, RuntimeError, ValueError):
             errors.append(
@@ -287,7 +329,7 @@ def _validate_workspace_rule_includes(
 
 def validate_rules_directory(base_dir):
     base_root = Path(base_dir)
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     rules_dir = base_root / ".agents" / "rules"
     errors = []
 
@@ -543,8 +585,8 @@ def _validate_hook_handler(handler, ctx_label, agents_root, errors, require_loca
     agents_root_path = Path(agents_root)
     candidate_path = agents_root_path.joinpath(*segments)
     try:
-        resolved_agents_root = agents_root_path.resolve(strict=False)
-        resolved_script = candidate_path.resolve(strict=False)
+        resolved_agents_root = _resolve_clean(agents_root_path)
+        resolved_script = _resolve_clean(candidate_path)
         resolved_script.relative_to(resolved_agents_root)
     except (OSError, RuntimeError, ValueError):
         errors.append(
@@ -588,7 +630,7 @@ def validate_hooks_config(base_dir):
     import json
 
     base_root = Path(base_dir)
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     agents_root = base_root / ".agents"
     hooks_json_path = agents_root / "hooks.json"
     errors = []
@@ -690,7 +732,7 @@ def validate_hooks_config(base_dir):
                     ):
                         if req_pre_tool not in union_matcher_tokens:
                             errors.append(
-                                f"{policy_name}.PreToolUse matchers must include Terukirdo v6.0 gated tool '{req_pre_tool}'"
+                                f"{policy_name}.PreToolUse matchers must include Terukirdo v6.1 gated tool '{req_pre_tool}'"
                             )
             elif key in FLAT_HOOK_EVENTS:
                 if not isinstance(val, list) or not val:
@@ -831,7 +873,7 @@ def validate_skills_json(base_dir: Path | str) -> list[str]:
     import json
 
     base_root = Path(base_dir)
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     agents_dir = base_root / ".agents"
     skills_json_path = agents_dir / "skills.json"
 
@@ -881,7 +923,7 @@ def validate_skills_json(base_dir: Path | str) -> list[str]:
         errors.append(".agents/skills.json must define a non-empty 'entries' list")
         return errors
 
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     for idx, entry in enumerate(entries):
         if not isinstance(entry, dict):
             errors.append(f".agents/skills.json entries[{idx}] must be a JSON object")
@@ -927,7 +969,7 @@ def validate_skills_json(base_dir: Path | str) -> list[str]:
 
 def _validate_slash_codex_skill_md(base_dir: Path | str) -> list[str]:
     base_root = Path(base_dir)
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     rel_skill = "docs/harness/slash-skills/codex/SKILL.md"
     skill_md = base_root / "docs" / "harness" / "slash-skills" / "codex" / "SKILL.md"
     contain_errs = _check_containment(
@@ -995,7 +1037,7 @@ def _validate_slash_codex_skill_md(base_dir: Path | str) -> list[str]:
 
 def _validate_slash_hermes_skill_md(base_dir: Path | str) -> list[str]:
     base_root = Path(base_dir)
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     rel_skill = "docs/harness/slash-skills/hermes/SKILL.md"
     skill_md = base_root / "docs" / "harness" / "slash-skills" / "hermes" / "SKILL.md"
     contain_errs = _check_containment(
@@ -1063,7 +1105,7 @@ def _validate_slash_hermes_skill_md(base_dir: Path | str) -> list[str]:
 
 def validate_agents_md(base_dir: Path | str, strict: bool = False) -> list[str]:
     base_root = Path(base_dir)
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     agents_md_path = base_root / "AGENTS.md"
     try:
         exists_or_link = os.path.lexists(agents_md_path) or _check_reparse(agents_md_path)
@@ -1164,7 +1206,7 @@ def validate_agents_md(base_dir: Path | str, strict: bool = False) -> list[str]:
 
 def validate_gemini_md(base_dir: Path | str) -> list[str]:
     base_root = Path(base_dir)
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     gemini_md_path = base_root / "GEMINI.md"
     try:
         exists_or_link = os.path.lexists(gemini_md_path) or _check_reparse(gemini_md_path)
@@ -1259,7 +1301,9 @@ def validate_kernel_hygiene(base_dir: Path | str) -> list[str]:
                     rel_f = (root_path / fname).relative_to(base_root).as_posix()
                     errors.append(f"Compiled bytecode file '{rel_f}' is prohibited under kernel directory")
 
-    # (c) Zero planted python*.exe|bat|cmd|com executables inside .agents/ (excluding skillopt-engine/venv and .venv).
+    # (c) Zero planted python*.exe|bat|cmd|com or agy-node* executables inside .agents/
+    # (excluding .venv, skillopt-engine/venv, node_modules, __pycache__) plus direct non-recursive
+    # non-directory children of base_root, scripts/, scripts/harness/, scripts/harness/validators/.
     agents_dir = base_root / ".agents"
     if agents_dir.is_dir():
         for root_str, dirnames, filenames in os.walk(agents_dir, followlinks=False):
@@ -1267,7 +1311,10 @@ def validate_kernel_hygiene(base_dir: Path | str) -> list[str]:
             kept_dirs = []
             for dname in sorted(dirnames):
                 dlow = dname.lower()
-                if dlow == ".venv" or (dlow == "venv" and root_path.name.lower() == "skillopt-engine"):
+                if (
+                    dlow in (".venv", "node_modules", "__pycache__")
+                    or (dlow == "venv" and root_path.name.lower() == "skillopt-engine")
+                ):
                     continue
                 kept_dirs.append(dname)
             dirnames[:] = kept_dirs
@@ -1277,6 +1324,35 @@ def validate_kernel_hygiene(base_dir: Path | str) -> list[str]:
                     errors.append(
                         f"Planted Python executable '{rel_f}' is prohibited inside .agents/"
                     )
+                elif _PLANTED_AGY_NODE_RE.match(fname):
+                    rel_f = (root_path / fname).relative_to(base_root).as_posix()
+                    errors.append(
+                        f"Planted agy-node executable '{rel_f}' is prohibited inside .agents/"
+                    )
+
+    agy_node_direct_dirs = (
+        base_root,
+        base_root / "scripts",
+        base_root / "scripts" / "harness",
+        base_root / "scripts" / "harness" / "validators",
+    )
+    for scan_dir in agy_node_direct_dirs:
+        if not scan_dir.is_dir():
+            continue
+        try:
+            entries = sorted(scan_dir.iterdir(), key=lambda p: p.name)
+        except OSError as exc:
+            rel_d = "." if scan_dir == base_root else scan_dir.relative_to(base_root).as_posix()
+            errors.append(f"Failed to scan {rel_d}: {exc}")
+            continue
+        for entry in entries:
+            if entry.is_dir() and not _check_reparse(entry):
+                continue
+            if _PLANTED_AGY_NODE_RE.match(entry.name):
+                rel_f = entry.relative_to(base_root).as_posix()
+                errors.append(
+                    f"Planted agy-node executable '{rel_f}' is prohibited in workspace kernel path"
+                )
 
     # (d) AST check over .agents/hooks/policies/*.py banning direct wire-emission / exit / stdout calls.
     policies_dir = base_root / ".agents" / "hooks" / "policies"

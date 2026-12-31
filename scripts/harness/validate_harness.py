@@ -11,9 +11,6 @@ if sys.path and os.path.abspath(sys.path[0]) == _HARNESS_DIR:
 elif _HARNESS_DIR not in sys.path:
     sys.path.append(_HARNESS_DIR)
 
-import importlib
-from pathlib import Path
-
 _LAZY_EXPORTS: dict[str, str] = {
     # validators.catalog_roles
     "VALID_MODELS": "catalog_roles",
@@ -83,6 +80,22 @@ _LAZY_EXPORTS: dict[str, str] = {
     "AGY_CLI_V164_CATALOG_MODELS": "catalog_roles",
     "AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS": "catalog_roles",
     "AGY_CLI_V164_MAX_LOCAL_SUBAGENT_DEPTH": "catalog_roles",
+    "AGY_CLI_V165_HELIUM_MODELS": "catalog_roles",
+    "AGY_CLI_V165_RETIRED_STANDALONE_SLUGS": "catalog_roles",
+    "AGY_CLI_V165_GEMINI_MODELS": "catalog_roles",
+    "AGY_CLI_V165_EXTERNAL_MODELS": "catalog_roles",
+    "AGY_CLI_V165_CATALOG_MODELS": "catalog_roles",
+    "AGY_CLI_V165_SUBAGENT_PICKER_DISPLAY_MODELS": "catalog_roles",
+    "AGY_CLI_V165_MAX_LOCAL_SUBAGENT_DEPTH": "catalog_roles",
+    "AGY_CLI_V166_HELIUM_MODELS": "catalog_roles",
+    "AGY_CLI_V166_RETIRED_STANDALONE_SLUGS": "catalog_roles",
+    "AGY_CLI_V166_GEMINI_MODELS": "catalog_roles",
+    "AGY_CLI_V166_EXTERNAL_MODELS": "catalog_roles",
+    "AGY_CLI_V166_CATALOG_MODELS": "catalog_roles",
+    "AGY_CLI_V166_SUBAGENT_PICKER_DISPLAY_MODELS": "catalog_roles",
+    "AGY_CLI_V166_MAX_LOCAL_SUBAGENT_DEPTH": "catalog_roles",
+    "AGY_CLI_V166_CANONICAL_FILE_TOOLS": "catalog_roles",
+    "AGY_CLI_V166_RETIRED_INIT_FILE_TOOLS": "catalog_roles",
     "AGENTS_MD_TEMPLATE_BUDGET_BYTES": "catalog_roles",
     "FORBIDDEN_AGENT_TOOLS": "catalog_roles",
     "GROUPED_HOOK_EVENTS": "catalog_roles",
@@ -144,6 +157,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "loads_strict_rfc8259_bytes": "plugin_jsonc_auth",
     "parse_jsonc_bytes": "plugin_jsonc_auth",
     "validate_plugin_auth_json_bytes": "plugin_jsonc_auth",
+    "validate_import_manifest_json_bytes": "plugin_jsonc_auth",
     "validate_optional_workspace_security_files": "plugin_jsonc_auth",
 }
 
@@ -151,6 +165,8 @@ __all__ = sorted([*_LAZY_EXPORTS.keys(), "validate_harness", "main"])
 
 
 def _load_validator_module(submod_name: str):
+    import importlib
+
     if _HARNESS_DIR not in sys.path:
         sys.path.append(_HARNESS_DIR)
     return importlib.import_module(f"validators.{submod_name}")
@@ -173,6 +189,8 @@ def __dir__() -> list[str]:
 
 
 def validate_harness(strict=False, base_dir=None):
+    from pathlib import Path
+
     cr = _load_validator_module("catalog_roles")
     wi = _load_validator_module("workspace_includes")
     pa = _load_validator_module("plugin_jsonc_auth")
@@ -187,7 +205,7 @@ def validate_harness(strict=False, base_dir=None):
 
     if (base_path / ".agents" / "agents").exists():
         errors.append(
-            "Retired custom agents directory '.agents/agents' must not exist under Terukirdo Protocol v6.0 "
+            "Retired custom agents directory '.agents/agents' must not exist under Terukirdo Protocol v6.1 "
             "(#1890 post-revert 86.8% Turn-1 KV cache & anti-abuse shield); migrate roles to '.agents/skills/terukirdo-roles/personas/'."
         )
 

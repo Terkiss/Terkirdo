@@ -11,12 +11,16 @@ from pathlib import Path
 from common import normalize_path, resolve_repo_root
 from policies._shared import (
     CROSS_REVIEW_EXEMPT_ROLES,
+    NT_DEVICE_PREFIX_RE,
     PERMANENT_PROTECTED_FILES,
 )
 from policies.file_path_vcs import (
     _clean_resolved_path,
     _is_symlink_or_junction,
+    _is_unc_or_device_path,
     _is_within_prefix,
+    _norm_cmp_key,
+    build_authorized_root_pairs,
 )
 from policies.shell_command import (
     ENV_ASSIGN_RE,
@@ -143,78 +147,147 @@ def _is_pos_int(val: str) -> bool:
     return bool(_EXEMPT_POS_INT_RE.fullmatch(val)) and int(val) > 0
 
 
-def _is_same_repo_cwd(raw_cwd: str, repo_root_path: Path) -> bool:
-    if not raw_cwd or "\x00" in raw_cwd or raw_cwd.startswith("~"):
+def _is_safe_raw_review_path(raw_path: str) -> bool:
+    if not isinstance(raw_path, str):
         return False
-    if raw_cwd.lower().startswith("file:"):
+    s = raw_path.strip()
+    if not s or "\x00" in s or "%00" in s.lower() or s.startswith("~"):
         return False
+    if s.lower().startswith("file:"):
+        return False
+    if _is_unc_or_device_path(s) or NT_DEVICE_PREFIX_RE.match(s):
+        return False
+    if re.match(r"^[A-Za-z]:(?![/\\])", s):
+        return False
+    ads_rem = re.sub(r"^[A-Za-z]:[/\\]", "", s, count=1)
+    if ":" in ads_rem:
+        return False
+    raw_segs = s.replace("\\", "/").split("/")
+    if ".." in raw_segs:
+        return False
+    return True
+
+
+def _default_authorized_root_pairs(repo_root_path: Path) -> list[tuple[str, str]]:
+    res = _clean_resolved_path(repo_root_path)
+    if not res:
+        return []
+    lex = normalize_path(os.path.abspath(str(repo_root_path)))
+    pairs: list[tuple[str, str]] = []
+    if lex:
+        pairs.append((lex, res))
+    if _norm_cmp_key(lex) != _norm_cmp_key(res):
+        pairs.append((res, res))
+    return pairs
+
+
+def _anchor_review_path_no_reparse(
+    raw_path: str,
+    authorized_root_pairs: list[tuple[str, str]],
+) -> tuple[Path, str, str] | None:
+    if not _is_safe_raw_review_path(raw_path) or not authorized_root_pairs:
+        return None
+    s = raw_path.strip()
+    is_abs = bool(
+        os.path.isabs(s) or re.match(r"^[A-Za-z]:[/\\]", s) or s.startswith("/")
+    )
+
+    if is_abs:
+        cand_lex = normalize_path(s)
+        matched = [
+            (rl, rr)
+            for rl, rr in authorized_root_pairs
+            if rl and rr and _is_within_prefix(cand_lex, rl)
+        ]
+        if not matched:
+            return None
+        root_lex, root_res = max(matched, key=lambda pair: len(pair[0].rstrip("/")))
+        root_prefix = root_lex.rstrip("/")
+        tail = cand_lex[len(root_prefix) :].lstrip("/")
+        rel_segs = [seg for seg in tail.split("/") if seg and seg != "."]
+    else:
+        valid_pairs = [(rl, rr) for rl, rr in authorized_root_pairs if rl and rr]
+        if not valid_pairs:
+            return None
+        root_lex, root_res = valid_pairs[0]
+        rel_segs = [seg for seg in s.replace("\\", "/").split("/") if seg and seg != "."]
+
+    cur = Path(root_lex)
+    for seg in rel_segs:
+        cur = cur / seg
+        if _is_symlink_or_junction(cur):
+            return None
+
+    cand = cur
+    cand_res = _clean_resolved_path(cand)
+    if not cand_res or not _is_within_prefix(cand_res, root_res):
+        return None
+    return cand, cand_res, root_res
+
+
+def _is_same_repo_cwd(
+    raw_cwd: str,
+    repo_root_path: Path,
+    *,
+    authorized_root_pairs: list[tuple[str, str]] | None = None,
+) -> bool:
+    pairs = (
+        list(authorized_root_pairs)
+        if authorized_root_pairs is not None
+        else _default_authorized_root_pairs(repo_root_path)
+    )
+    anchored = _anchor_review_path_no_reparse(raw_cwd, pairs)
+    if anchored is None:
+        return False
+    cand, _, _ = anchored
     try:
-        cand = Path(raw_cwd) if os.path.isabs(raw_cwd) else (repo_root_path / raw_cwd)
-        resolved_repo = _clean_resolved_path(repo_root_path)
-        resolved_cand = _clean_resolved_path(cand)
-        if not _is_within_prefix(resolved_cand, resolved_repo):
+        if not os.path.lexists(cand):
             return False
-        # Walk components inside repo to block escaping symlink/junction cwds.
-        rel_parts = Path(os.path.abspath(str(cand))).relative_to(
-            Path(os.path.abspath(str(repo_root_path)))
-        ).parts
-        cur = repo_root_path
-        for seg in rel_parts:
-            cur = cur / seg
-            if _is_symlink_or_junction(cur):
-                return False
-        return True
-    except (OSError, RuntimeError, ValueError):
+    except OSError:
         return False
+    return True
 
 
 def _is_exact_repo_worker_script(
     raw_script: str,
     repo_root_path: Path,
     expected_filename: str,
+    *,
+    authorized_root_pairs: list[tuple[str, str]] | None = None,
 ) -> bool:
-    if (
-        not raw_script
-        or "\x00" in raw_script
-        or raw_script.startswith("~")
-        or raw_script.lower().startswith("file:")
-        or raw_script.startswith(("\\\\", "//"))
-    ):
+    pairs = (
+        list(authorized_root_pairs)
+        if authorized_root_pairs is not None
+        else _default_authorized_root_pairs(repo_root_path)
+    )
+    anchored = _anchor_review_path_no_reparse(raw_script, pairs)
+    if anchored is None:
         return False
-    norm_raw = raw_script.replace("\\", "/")
-    if ".." in norm_raw.split("/"):
+    cand, cand_res, root_res = anchored
+    expected_res = _clean_resolved_path(Path(root_res) / "scripts" / "harness" / expected_filename)
+    if not expected_res or _norm_cmp_key(cand_res) != _norm_cmp_key(expected_res):
         return False
     try:
-        cand = Path(raw_script) if os.path.isabs(raw_script) else (repo_root_path / raw_script)
-        expected_path = (repo_root_path / "scripts" / "harness" / expected_filename).resolve(strict=False)
-        cand_res = cand.resolve(strict=False)
-        if os.path.normcase(os.path.abspath(str(cand_res))) != os.path.normcase(
-            os.path.abspath(str(expected_path))
-        ):
+        if not os.path.lexists(cand):
             return False
-        # Verify no reparse point on repo_root/scripts, repo_root/scripts/harness, or target script.
-        cur = repo_root_path
-        for seg in ("scripts", "harness", expected_filename):
-            cur = cur / seg
-            if _is_symlink_or_junction(cur):
-                return False
         if _is_symlink_or_junction(cand):
             return False
-        if os.path.lexists(cand):
-            import stat
+        import stat
 
-            st = os.lstat(cand)
-            if not stat.S_ISREG(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400):
-                return False
-        return True
-    except (OSError, RuntimeError, ValueError):
+        st = os.lstat(cand)
+        if not stat.S_ISREG(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400):
+            return False
+    except OSError:
         return False
+    return True
 
 
 def _validate_exempt_worker_args(
     expected_worker: str,
     worker_args: list[str],
     repo_root_path: Path,
+    *,
+    authorized_root_pairs: list[tuple[str, str]] | None = None,
 ) -> bool:
     if not worker_args:
         return False
@@ -256,7 +329,9 @@ def _validate_exempt_worker_args(
                     if not _is_safe_git_ref(val):
                         return False
                 elif head == "--cwd":
-                    if not _is_same_repo_cwd(val, repo_root_path):
+                    if not _is_same_repo_cwd(
+                        val, repo_root_path, authorized_root_pairs=authorized_root_pairs
+                    ):
                         return False
                 elif head in {"--timeout", "--idle-timeout"}:
                     if not _is_pos_number(val):
@@ -331,7 +406,9 @@ def _validate_exempt_worker_args(
                     if not _is_valid_hermes_loopback_base_url(val):
                         return False
                 elif head == "--cwd":
-                    if not _is_same_repo_cwd(val, repo_root_path):
+                    if not _is_same_repo_cwd(
+                        val, repo_root_path, authorized_root_pairs=authorized_root_pairs
+                    ):
                         return False
                 elif head in {"--timeout", "--idle-timeout"}:
                     if not _is_pos_number(val):
@@ -426,7 +503,9 @@ def _validate_exempt_worker_args(
                 if not _is_pos_int(val):
                     return False
             elif head == "--cwd":
-                if not _is_same_repo_cwd(val, repo_root_path):
+                if not _is_same_repo_cwd(
+                    val, repo_root_path, authorized_root_pairs=authorized_root_pairs
+                ):
                     return False
         return True
 
@@ -437,6 +516,8 @@ def _is_strict_non_slash_exempt_review_cmd(
     cmd: str,
     repo_root_str: str,
     expected_worker: str,
+    *,
+    authorized_root_pairs: list[tuple[str, str]] | None = None,
 ) -> bool:
     """Strictly verify a single-segment Python read-only cross-review invocation under BOTH Windows AND POSIX quote modes."""
     if expected_worker not in _WORKER_TARGET_FILENAMES:
@@ -446,7 +527,17 @@ def _is_strict_non_slash_exempt_review_cmd(
     if any(ch in _EXEMPT_FORBIDDEN_RAW_CHARS for ch in cmd):
         return False
 
-    repo_root_path = Path(repo_root_str).resolve(strict=False)
+    resolved_repo = _clean_resolved_path(Path(repo_root_str))
+    if not resolved_repo:
+        return False
+    repo_root_path = Path(resolved_repo)
+    eff_pairs = (
+        list(authorized_root_pairs)
+        if authorized_root_pairs is not None
+        else _default_authorized_root_pairs(Path(repo_root_str))
+    )
+    if not eff_pairs:
+        return False
     expected_filename = _WORKER_TARGET_FILENAMES[expected_worker]
 
     for posix_flag in (False, True):
@@ -490,11 +581,21 @@ def _is_strict_non_slash_exempt_review_cmd(
             return False
 
         script_tok = tokens[idx]
-        if not _is_exact_repo_worker_script(script_tok, repo_root_path, expected_filename):
+        if not _is_exact_repo_worker_script(
+            script_tok,
+            repo_root_path,
+            expected_filename,
+            authorized_root_pairs=eff_pairs,
+        ):
             return False
 
         worker_args = tokens[idx + 1 :]
-        if not _validate_exempt_worker_args(expected_worker, worker_args, repo_root_path):
+        if not _validate_exempt_worker_args(
+            expected_worker,
+            worker_args,
+            repo_root_path,
+            authorized_root_pairs=eff_pairs,
+        ):
             return False
 
     return True
@@ -942,7 +1043,10 @@ def check_codex_slash_command_gate(
     caller_role = _resolve_active_role(payload)
     if caller_role in CROSS_REVIEW_EXEMPT_ROLES:
         eff_repo = repo_root_str or normalize_path(str(resolve_repo_root(payload)))
-        if _is_strict_non_slash_exempt_review_cmd(cmd, eff_repo, "codex"):
+        auth_pairs = build_authorized_root_pairs(payload, eff_repo)
+        if _is_strict_non_slash_exempt_review_cmd(
+            cmd, eff_repo, "codex", authorized_root_pairs=auth_pairs
+        ):
             return "allow", ""
     return (
         "deny",
@@ -1416,7 +1520,10 @@ def check_hermes_slash_command_gate(
     caller_role = _resolve_active_role(payload)
     if caller_role in CROSS_REVIEW_EXEMPT_ROLES:
         eff_repo = repo_root_str or normalize_path(str(resolve_repo_root(payload)))
-        if _is_strict_non_slash_exempt_review_cmd(cmd, eff_repo, "hermes"):
+        auth_pairs = build_authorized_root_pairs(payload, eff_repo)
+        if _is_strict_non_slash_exempt_review_cmd(
+            cmd, eff_repo, "hermes", authorized_root_pairs=auth_pairs
+        ):
             return "allow", ""
     return (
         "deny",
@@ -1776,7 +1883,10 @@ def check_multi_engine_review_gate(
             "Cross-Review Policy Violation: 'multi_engine_review.py' requires an explicit '/codex' or '/hermes' user slash command, or a local-transcript bound 'first-reviewer' / 'tech-expert' role.",
         )
     eff_repo = repo_root_str or normalize_path(str(resolve_repo_root(payload)))
-    if _is_strict_non_slash_exempt_review_cmd(cmd, eff_repo, "multi_engine_review"):
+    auth_pairs = build_authorized_root_pairs(payload, eff_repo)
+    if _is_strict_non_slash_exempt_review_cmd(
+        cmd, eff_repo, "multi_engine_review", authorized_root_pairs=auth_pairs
+    ):
         return "allow", ""
     return (
         "deny",

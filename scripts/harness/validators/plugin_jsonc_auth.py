@@ -5,13 +5,18 @@ sys.dont_write_bytecode = True
 import json
 import math
 import os
+import re
 import stat
 from pathlib import Path
 
-from validators.mcp_http import validate_mcp_server_http_security
+from validators.mcp_http import (
+    _format_safe_header_name_diag,
+    validate_mcp_server_http_security,
+)
 from validators.workspace_includes import (
     _check_containment,
     _check_reparse,
+    _resolve_clean,
 )
 
 VALID_PLUGIN_AUTH_PROVIDER_TYPES = frozenset({"oauth2", "api_key", "ssoproxy"})
@@ -36,6 +41,12 @@ VALID_PLUGIN_AUTH_PROVIDER_KEYS = frozenset(
     }
 )
 MAX_PLUGIN_THEME_BYTES = 1048576
+
+_IMPORT_MANIFEST_PROVENANCE_KEYS = frozenset({"source", "sourceUrl", "repository"})
+_ISO8601_TIMESTAMP_RE = re.compile(
+    r"\A\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})\Z"
+)
+_WIN_DRIVE_PREFIX_RE = re.compile(r"\A[A-Za-z]:[/\\]")
 
 _FORBIDDEN_STRICT_BOMS: tuple[tuple[bytes, str], ...] = (
     (b"\xef\xbb\xbf", "UTF-8 BOM"),
@@ -327,9 +338,169 @@ def validate_plugin_auth_json_bytes(
     return errors
 
 
+def _validate_https_provenance_url(val: str, ctx_label: str) -> list[str]:
+    import urllib.parse
+
+    if (
+        "\x00" in val
+        or "%00" in val.lower()
+        or any(ch.isspace() for ch in val)
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in val)
+    ):
+        return [
+            f"{ctx_label}: provenance URL contains prohibited whitespace, NUL, or control characters"
+        ]
+    if "\\" in val:
+        return [f"{ctx_label}: provenance URL must not contain backslashes"]
+    try:
+        parsed = urllib.parse.urlsplit(val)
+    except ValueError:
+        return [f"{ctx_label}: malformed provenance URL"]
+    if parsed.scheme.lower() != "https":
+        return [f"{ctx_label}: provenance URL must use 'https://' scheme"]
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return [f"{ctx_label}: provenance URL must not contain embedded credentials"]
+    if not parsed.netloc or not parsed.hostname:
+        return [f"{ctx_label}: provenance URL is missing a valid host"]
+    if not parsed.hostname.isascii():
+        return [f"{ctx_label}: provenance URL hostname must be ASCII-only"]
+
+    hostport = parsed.netloc
+    if hostport.startswith("["):
+        bracket_end = hostport.find("]")
+        if bracket_end == -1:
+            return [f"{ctx_label}: provenance URL has malformed IPv6 host syntax"]
+        remainder = hostport[bracket_end + 1 :]
+        if remainder == ":" or (remainder and not remainder.startswith(":")):
+            return [f"{ctx_label}: provenance URL has malformed host/port syntax"]
+    elif ":" in hostport and hostport.rsplit(":", 1)[1] == "":
+        return [f"{ctx_label}: provenance URL has an empty trailing port separator ':'"]
+
+    try:
+        port_val = parsed.port
+    except ValueError:
+        return [f"{ctx_label}: provenance URL has an invalid port number"]
+    if port_val is not None and not (1 <= port_val <= 65535):
+        return [f"{ctx_label}: provenance URL port must be between 1 and 65535"]
+
+    raw_path = parsed.path
+    dec_once = urllib.parse.unquote(raw_path)
+    dec_twice = urllib.parse.unquote(dec_once)
+    for candidate_path in (raw_path, dec_once, dec_twice):
+        if "\x00" in candidate_path:
+            return [f"{ctx_label}: provenance URL path contains prohibited NUL byte"]
+        if "\\" in candidate_path:
+            return [f"{ctx_label}: provenance URL path must not contain backslashes"]
+        segs = [seg for seg in candidate_path.split("/") if seg != ""]
+        if ".." in segs:
+            return [f"{ctx_label}: provenance URL path must not contain '..' traversal"]
+    return []
+
+
+def _validate_import_manifest_string(
+    val: str,
+    ctx_label: str,
+    *,
+    allow_https_provenance: bool = False,
+) -> list[str]:
+    if "\x00" in val or "%00" in val.lower():
+        return [f"{ctx_label}: contains prohibited NUL byte"]
+
+    stripped = val.strip()
+    low = stripped.lower()
+
+    if allow_https_provenance and low.startswith("https://"):
+        return _validate_https_provenance_url(val, ctx_label)
+
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
+        return [f"{ctx_label}: contains prohibited control characters"]
+
+    if low.startswith("file:") or "file://" in low:
+        return [f"{ctx_label}: 'file:' URIs are prohibited in import manifest"]
+
+    if allow_https_provenance and (low.startswith(("http://", "http:")) or "://" in low):
+        return [
+            f"{ctx_label}: provenance URL must use 'https://' scheme (non-HTTPS URI rejected)"
+        ]
+
+    if stripped.startswith(("\\\\", "//")) or "\\\\" in val or "//" in val:
+        return [f"{ctx_label}: UNC or '//' paths are prohibited in import manifest"]
+
+    norm_slash = val.replace("\\", "/")
+    raw_segs = [seg for seg in norm_slash.split("/") if seg != ""]
+    for seg in raw_segs:
+        seg_clean = seg.split(":", 1)[0].rstrip(" ")
+        if seg == ".." or seg_clean == "..":
+            return [f"{ctx_label}: local path traversal '..' is prohibited in import manifest"]
+
+    if ":" in val and not _ISO8601_TIMESTAMP_RE.fullmatch(stripped):
+        remainder = _WIN_DRIVE_PREFIX_RE.sub("", stripped, count=1)
+        if ":" in remainder:
+            return [
+                f"{ctx_label}: Windows Alternate Data Stream or prohibited ':' detected in import manifest"
+            ]
+
+    return []
+
+
+def validate_import_manifest_json_bytes(
+    raw_bytes: bytes,
+    label: str = "import_manifest.json",
+    *,
+    max_bytes: int = MAX_PLUGIN_THEME_BYTES,
+) -> list[str]:
+    """Validate optional plugin import_manifest.json using strict RFC 8259 JSON and path/provenance guards."""
+    if not isinstance(raw_bytes, (bytes, bytearray)):
+        return [f"{label}: expected raw bytes, got {type(raw_bytes).__name__}"]
+    data = bytes(raw_bytes)
+    eff_max = max(1, int(max_bytes))
+    if len(data) > eff_max:
+        return [f"{label}: file size {len(data)} bytes exceeds {eff_max}-byte limit"]
+
+    try:
+        obj = loads_strict_rfc8259_bytes(
+            data,
+            label=label,
+            reject_duplicate_keys=True,
+        )
+    except ValueError as exc:
+        return [str(exc)]
+
+    if not isinstance(obj, dict):
+        return [f"{label}: must decode to a top-level JSON object (got {type(obj).__name__})"]
+
+    errors: list[str] = []
+    stack: list[tuple[object, str, bool]] = [(obj, label, False)]
+    while stack:
+        cur, cur_ctx, is_prov = stack.pop()
+        if isinstance(cur, dict):
+            for k, v in cur.items():
+                if not isinstance(k, str):
+                    continue
+                safe_k = _format_safe_header_name_diag(k)
+                errors.extend(
+                    _validate_import_manifest_string(
+                        k, f"{cur_ctx}['{safe_k}'] key", allow_https_provenance=False
+                    )
+                )
+                child_is_prov = k in _IMPORT_MANIFEST_PROVENANCE_KEYS
+                stack.append((v, f"{cur_ctx}['{safe_k}']", child_is_prov))
+        elif isinstance(cur, list):
+            for idx, item in enumerate(cur):
+                stack.append((item, f"{cur_ctx}[{idx}]", False))
+        elif isinstance(cur, str):
+            errors.extend(
+                _validate_import_manifest_string(
+                    cur, cur_ctx, allow_https_provenance=is_prov
+                )
+            )
+
+    return errors
+
+
 def validate_optional_workspace_security_files(base_dir: Path | str) -> list[str]:
     base_root = Path(base_dir)
-    resolved_base = base_root.resolve(strict=False)
+    resolved_base = _resolve_clean(base_root)
     errors: list[str] = []
 
     # Step A: Confine .antigravity-plugin and .gemini-plugin directories before reading nested files.
@@ -666,6 +837,70 @@ def validate_optional_workspace_security_files(base_dir: Path | str) -> list[str
                 )
             else:
                 seen_theme_ids[eff_id] = entry_label
+
+    # Step F: Optional Plugin import_manifest.json files (strict RFC 8259 JSON, <= 1 MiB, traversal/provenance guards).
+    optional_import_manifests = (
+        ("import_manifest.json", base_root / "import_manifest.json", None),
+        (
+            ".antigravity-plugin/import_manifest.json",
+            base_root / ".antigravity-plugin" / "import_manifest.json",
+            ".antigravity-plugin",
+        ),
+        (
+            ".gemini-plugin/import_manifest.json",
+            base_root / ".gemini-plugin" / "import_manifest.json",
+            ".gemini-plugin",
+        ),
+    )
+    for rel_label, manifest_path, parent_pdir in optional_import_manifests:
+        if parent_pdir and parent_pdir in rejected_plugin_dirs:
+            continue
+        try:
+            present = os.path.lexists(manifest_path) or _check_reparse(manifest_path)
+        except OSError:
+            present = False
+        if not present:
+            continue
+        c_errs = _check_containment(
+            manifest_path, resolved_base, rel_label, reject_any_reparse=True
+        )
+        if c_errs:
+            errors.extend(c_errs)
+            continue
+        if _check_reparse(manifest_path):
+            errors.append(
+                f"{rel_label} must be a regular non-reparse file inside workspace boundary"
+            )
+            continue
+        try:
+            st = os.lstat(manifest_path)
+        except OSError as exc:
+            errors.append(f"Failed to stat {rel_label}: {exc}")
+            continue
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+            or not manifest_path.is_file()
+        ):
+            errors.append(
+                f"{rel_label} must be a regular non-reparse file inside workspace boundary"
+            )
+            continue
+        if st.st_size > MAX_PLUGIN_THEME_BYTES:
+            errors.append(
+                f"{rel_label}: file size {st.st_size} bytes exceeds {MAX_PLUGIN_THEME_BYTES}-byte limit"
+            )
+            continue
+        try:
+            raw_manifest = manifest_path.read_bytes()
+        except OSError as exc:
+            errors.append(f"Failed to read {rel_label}: {exc}")
+            continue
+        errors.extend(
+            validate_import_manifest_json_bytes(
+                raw_manifest, rel_label, max_bytes=MAX_PLUGIN_THEME_BYTES
+            )
+        )
 
     optional_lock_files = (
         ("cli-server.lock", base_root / "cli-server.lock"),

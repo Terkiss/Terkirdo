@@ -50,6 +50,23 @@ MODULE_LPT_WEIGHTS: dict[str, float] = {
     "test_facade_and_latency": 45.0,
 }
 
+# Deterministic cold-cache method-level LPT weight hints (ms) so known heavy tests
+# launch at the front of the Phase 1 queue when harness_test_timings.json is absent.
+# Precedence: timings_ms (cache) > METHOD_LPT_WEIGHT_HINTS > MODULE_LPT_WEIGHTS.
+METHOD_LPT_WEIGHT_HINTS: dict[str, float] = {
+    "test_codex_worker.TestCodexWorker.test_05_integrity_audit_allowed_files_pre_dirty_preservation_and_git_tamper_halt": 32000.0,
+    "test_hermes_worker_and_coral.TestHermesWorkerAndCoral.test_10_high_reasoning_48_turn_scaling_and_recoverable_408_502_vs_403_persistence": 28000.0,
+    "test_hermes_worker_and_coral.TestHermesWorkerAndCoral.test_09_ac08_coralbricks_klock_serialization_dead_holder_recovery_and_409_contention": 22000.0,
+    "test_hermes_worker_and_coral.TestHermesWorkerAndCoral.test_05_pre_post_sha256_integrity_audit_and_git_config_halt": 20000.0,
+    "test_hermes_worker_and_coral.TestHermesWorkerAndCoral.test_06_t12_kill_switch_forbidden_toolset_watchdog_and_quiescence": 18000.0,
+    "test_codex_worker.TestCodexWorker.test_06_timeout_watchdog_subagent_kill_switch_and_grandchild_tree_termination": 17000.0,
+    "test_post_and_stop_hooks.TestPostAndStopHooks.test_04_stop_hook_dual_mode_protojson_quotepath_utf8_child_skip_and_fail_closed_diff": 16000.0,
+    "test_post_and_stop_hooks.TestPostAndStopHooks.test_06_standalone_brain_scratch_isolation_across_hooks": 15000.0,
+    "test_catalog_and_plugin_security.TestCatalogAndPluginSecurity.test_02_canonical_live_agy_version_models_and_plugin_validate_strict": 14000.0,
+    "test_multi_engine_review_and_guest.TestMultiEngineReviewAndGuest.test_04_multi_engine_review_zero_temp_fanout_sarif_dedup_and_demotion": 13000.0,
+    "test_legion_orchestration.TestLegionOrchestration.test_06_octa_ralph_8_process_concurrent_stress": 12500.0,
+}
+
 _SKIPPED_RE = re.compile(r"\bOK\s*\([^)]*skipped=(\d+)", re.IGNORECASE)
 
 
@@ -217,6 +234,8 @@ def schedule_lpt(test_ids: list[str], timings_ms: dict[str, float]) -> list[str]
         mod_name = tid.split(".", 1)[0]
         if tid in timings_ms:
             weight = timings_ms[tid]
+        elif tid in METHOD_LPT_WEIGHT_HINTS:
+            weight = METHOD_LPT_WEIGHT_HINTS[tid]
         else:
             weight = MODULE_LPT_WEIGHTS.get(mod_name, 30.0) * 100.0
         return (-weight, tid)
@@ -462,8 +481,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--timeout-per-test",
         type=float,
-        default=30.0,
-        help="Per-test timeout in seconds (default: 30.0).",
+        default=45.0,
+        help="Per-test timeout in seconds (default: 45.0).",
     )
     parser.add_argument(
         "--hard-cap",

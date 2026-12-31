@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -38,13 +39,31 @@ from validate_harness import (  # noqa: E402
     AGY_CLI_V164_MAX_LOCAL_SUBAGENT_DEPTH,
     AGY_CLI_V164_RETIRED_STANDALONE_SLUGS,
     AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS,
+    AGY_CLI_V165_CATALOG_MODELS,
+    AGY_CLI_V165_EXTERNAL_MODELS,
+    AGY_CLI_V165_GEMINI_MODELS,
+    AGY_CLI_V165_HELIUM_MODELS,
+    AGY_CLI_V165_MAX_LOCAL_SUBAGENT_DEPTH,
+    AGY_CLI_V165_RETIRED_STANDALONE_SLUGS,
+    AGY_CLI_V165_SUBAGENT_PICKER_DISPLAY_MODELS,
+    AGY_CLI_V166_CANONICAL_FILE_TOOLS,
+    AGY_CLI_V166_CATALOG_MODELS,
+    AGY_CLI_V166_EXTERNAL_MODELS,
+    AGY_CLI_V166_GEMINI_MODELS,
+    AGY_CLI_V166_HELIUM_MODELS,
+    AGY_CLI_V166_MAX_LOCAL_SUBAGENT_DEPTH,
+    AGY_CLI_V166_RETIRED_INIT_FILE_TOOLS,
+    AGY_CLI_V166_RETIRED_STANDALONE_SLUGS,
+    AGY_CLI_V166_SUBAGENT_PICKER_DISPLAY_MODELS,
     FLAT_HOOK_EVENTS,
     FORBIDDEN_MCP_HTTP_FRAMING_HEADERS,
     MAX_MCP_HTTP_HEADER_BYTES,
     MAX_PLUGIN_THEME_BYTES,
     MAX_RULE_FILE_BYTES,
     VALID_MODELS,
+    _check_workspace_containment_no_escape,
     _format_safe_header_name_diag,
+    _is_symlink_or_junction as vh_is_symlink_or_junction,
     _validate_workspace_rule_includes,
     loads_strict_rfc8259_bytes,
     parse_jsonc_bytes,
@@ -52,6 +71,8 @@ from validate_harness import (  # noqa: E402
     validate_gemini_md,
     validate_harness,
     validate_hooks_config,
+    validate_import_manifest_json_bytes,
+    validate_kernel_hygiene,
     validate_mcp_server_http_security,
     validate_optional_workspace_security_files,
     validate_plugin_auth_json_bytes,
@@ -97,6 +118,8 @@ class TestCatalogAndPluginSecurity(unittest.TestCase):
             AGY_CLI_V162_CATALOG_MODELS,
             AGY_CLI_V163_CATALOG_MODELS,
             AGY_CLI_V164_CATALOG_MODELS,
+            AGY_CLI_V165_CATALOG_MODELS,
+            AGY_CLI_V166_CATALOG_MODELS,
         ):
             self.assertIsInstance(cat, frozenset)
             self.assertEqual(len(cat), 23)
@@ -115,6 +138,41 @@ class TestCatalogAndPluginSecurity(unittest.TestCase):
         self.assertEqual(VALID_MODELS, {"inherit", "pro", "flash", "flash_lite"})
         self.assertTrue(AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS.isdisjoint(VALID_MODELS))
         self.assertEqual(AGY_CLI_V164_MAX_LOCAL_SUBAGENT_DEPTH, 5)
+
+        # CLI v1.6.5 & v1.6.6 catalog, canonical file tools, and 1-A lock parity (AC-01)
+        for gem, ext, hel, ret, pkr, depth in (
+            (
+                AGY_CLI_V165_GEMINI_MODELS,
+                AGY_CLI_V165_EXTERNAL_MODELS,
+                AGY_CLI_V165_HELIUM_MODELS,
+                AGY_CLI_V165_RETIRED_STANDALONE_SLUGS,
+                AGY_CLI_V165_SUBAGENT_PICKER_DISPLAY_MODELS,
+                AGY_CLI_V165_MAX_LOCAL_SUBAGENT_DEPTH,
+            ),
+            (
+                AGY_CLI_V166_GEMINI_MODELS,
+                AGY_CLI_V166_EXTERNAL_MODELS,
+                AGY_CLI_V166_HELIUM_MODELS,
+                AGY_CLI_V166_RETIRED_STANDALONE_SLUGS,
+                AGY_CLI_V166_SUBAGENT_PICKER_DISPLAY_MODELS,
+                AGY_CLI_V166_MAX_LOCAL_SUBAGENT_DEPTH,
+            ),
+        ):
+            self.assertEqual(gem, AGY_CLI_V164_GEMINI_MODELS)
+            self.assertEqual(ext, AGY_CLI_V164_EXTERNAL_MODELS)
+            self.assertEqual(hel, AGY_CLI_V164_HELIUM_MODELS)
+            self.assertEqual(ret, AGY_CLI_V164_RETIRED_STANDALONE_SLUGS)
+            self.assertEqual(pkr, AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS)
+            self.assertEqual(len(pkr), 17)
+            self.assertTrue(pkr.isdisjoint(VALID_MODELS))
+            self.assertEqual(depth, 5)
+
+        self.assertEqual(AGY_CLI_V166_CANONICAL_FILE_TOOLS, frozenset({"read_file", "write_file", "edit_file"}))
+        self.assertEqual(
+            AGY_CLI_V166_RETIRED_INIT_FILE_TOOLS,
+            frozenset({"view_file", "write_to_file", "replace_file_content"}),
+        )
+        self.assertTrue(AGY_CLI_V166_CANONICAL_FILE_TOOLS.isdisjoint(AGY_CLI_V166_RETIRED_INIT_FILE_TOOLS))
 
         for role_id, tier in pre_hook.CANONICAL_ROLE_MODELS.items():
             prompt = f"/agent-legion\n[TERUKIRDO_ROLE: {role_id}]\nGo." if role_id == "legion-commander" else f"[TERUKIRDO_ROLE: {role_id}]\nGo."
@@ -240,6 +298,8 @@ class TestCatalogAndPluginSecurity(unittest.TestCase):
             (out_dir / "sec.md").write_text("# Out\n", encoding="utf-8")
             junc = ws / "junc_inc"
             created = self._try_junction(junc, out_dir) or self._try_symlink(junc, out_dir, is_dir=True)
+            if os.name == "nt":
+                self.assertTrue(created, "Windows mklink /J creation failed")
             esc_txt = '---\ndescription: "Esc"\n---\n\n@[esc](junc_inc/sec.md)\n'
             (ws / "AGENTS.md").write_text(esc_txt, encoding="utf-8")
             if created:
@@ -250,6 +310,30 @@ class TestCatalogAndPluginSecurity(unittest.TestCase):
                         os.rmdir(junc)
                     else:
                         junc.unlink()
+
+            # st_reparse_tag-gated 0x400 fallback (AC-06: OneDrive/WOF False; junction/symlink/0 True)
+            guide_f = ws / "docs" / "guide.md"
+            with mock.patch("os.path.isjunction", return_value=False):
+                for benign_tag in (0x9000001A, 0x80000017):
+                    with mock.patch(
+                        "os.lstat",
+                        return_value=SimpleNamespace(st_file_attributes=0x400, st_reparse_tag=benign_tag),
+                    ):
+                        self.assertFalse(vh_is_symlink_or_junction(guide_f), hex(benign_tag))
+                for blocked_tag in (0, 0xA0000003, 0xA000000C):
+                    with mock.patch(
+                        "os.lstat",
+                        return_value=SimpleNamespace(st_file_attributes=0x400, st_reparse_tag=blocked_tag),
+                    ):
+                        self.assertTrue(vh_is_symlink_or_junction(guide_f), hex(blocked_tag))
+
+            # Extended \\?\ prefix normalization inside _check_workspace_containment_no_escape
+            if os.name == "nt":
+                ext_guide = Path("\\\\?\\" + str(guide_f.resolve()))
+                self.assertEqual(
+                    _check_workspace_containment_no_escape(ext_guide, ws.resolve(), "docs/guide.md"),
+                    [],
+                )
 
     def test_05_parse_jsonc_bytes_and_optional_workspace_security_files_reparse_guards(self) -> None:
         raw = b'\xef\xbb\xbf{\n  // line\n  "url": "https://a.com/*v1*/?x=1//2",\n  /* block */\n  "items": [1, 2,],\n}\n'
@@ -283,7 +367,10 @@ class TestCatalogAndPluginSecurity(unittest.TestCase):
                 pws = td_p / f"pws_{pname.strip('.')}"
                 pws.mkdir()
                 ldir = pws / pname
-                if self._try_junction(ldir, ext) or self._try_symlink(ldir, ext, is_dir=True):
+                created_p = self._try_junction(ldir, ext) or self._try_symlink(ldir, ext, is_dir=True)
+                if os.name == "nt":
+                    self.assertTrue(created_p, f"Windows mklink /J creation failed for {pname}")
+                if created_p:
                     try:
                         self.assertTrue(validate_optional_workspace_security_files(pws))
                     finally:
@@ -291,6 +378,19 @@ class TestCatalogAndPluginSecurity(unittest.TestCase):
                             os.rmdir(ldir)
                         else:
                             ldir.unlink()
+
+            # validate_kernel_hygiene planted agy-node* rejection + v6.0 conflict retention (AC-06)
+            hyg_root = td_p / "hyg_ws"
+            (hyg_root / ".agents" / "hooks" / "policies").mkdir(parents=True)
+            (hyg_root / "scripts" / "harness" / "validators").mkdir(parents=True)
+            (hyg_root / ".agents" / "agy-node.exe").write_bytes(b"MZ")
+            (hyg_root / "scripts" / "harness" / "agy-node.cmd").write_text("@echo off\n", encoding="utf-8")
+            (hyg_root / "agy-node.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+            (hyg_root / "Terukirdo_Protocol_v6.1.md").write_text("# v6.1\n", encoding="utf-8")
+            (hyg_root / "Terukirdo_Protocol_v6.0.md").write_text("# v6.0\n", encoding="utf-8")
+            hyg_errs = "\n".join(validate_kernel_hygiene(hyg_root))
+            for expected_hit in (".agents/agy-node.exe", "scripts/harness/agy-node.cmd", "agy-node.sh", "Terukirdo_Protocol_v6.0.md"):
+                self.assertIn(expected_hit, hyg_errs)
 
     def test_06_ac11_strict_rfc8259_nan_infinity_1e999_dup_keys_surrogates_auth_and_themes(self) -> None:
         # Direct loads_strict_rfc8259_bytes checks
@@ -348,6 +448,74 @@ class TestCatalogAndPluginSecurity(unittest.TestCase):
                 (tdir / "bad.json").write_bytes(bad_theme)
                 self.assertTrue(validate_optional_workspace_security_files(ws), f"Bad theme accepted: {bad_theme[:40]!r}")
 
+        # import_manifest.json strict RFC 8259 & Step F optional workspace validation (AC-06)
+        ok_manifest = json.dumps(
+            {
+                "name": "demo-plugin",
+                "source": "https://github.com/org/repo",
+                "sourceUrl": "https://github.com/org/repo/tree/release/v1.0",
+                "repository": "https://github.com/org/repo",
+                "importedAt": "2026-12-31T12:00:00Z",
+                "files": ["skills/demo/SKILL.md"],
+            }
+        ).encode("utf-8")
+        self.assertEqual(validate_import_manifest_json_bytes(ok_manifest, "import_manifest.json"), [])
+
+        for bad_im in (
+            b'{"source": "http://example.com/repo"}',
+            b'{"source": "file:///C:/secret.txt"}',
+            b'{"sourceUrl": "https://user:pass@example.com/repo"}',
+            b'{"repository": "https://example.com/a/../b"}',
+            b'{"otherUrl": "https://example.com/not-provenance"}',
+            b'{"files": ["../escape.txt"]}',
+            b'{"files": ["safe.txt:ads"]}',
+            b'{"files": ["\\\\\\\\server\\\\share\\\\a"]}',
+            b'\xef\xbb\xbf{"name": "bom"}',
+            b'{"name": "nul"}\x00',
+            b'{"a": 1, "a": 2}',
+            b'{"pad": "' + (b"x" * MAX_PLUGIN_THEME_BYTES) + b'"}',
+        ):
+            self.assertTrue(
+                validate_import_manifest_json_bytes(bad_im, "import_manifest.json"),
+                f"Bad import_manifest accepted: {bad_im[:50]!r}",
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            im_base = Path(td)
+            im_ws = im_base / "ws"
+            (im_ws / ".antigravity-plugin").mkdir(parents=True)
+            (im_ws / "import_manifest.json").write_bytes(ok_manifest)
+            (im_ws / ".antigravity-plugin" / "import_manifest.json").write_bytes(ok_manifest)
+            self.assertEqual(validate_optional_workspace_security_files(im_ws), [])
+
+            (im_ws / "import_manifest.json").write_bytes(b'{"files": ["../escape.txt"]}')
+            self.assertTrue(validate_optional_workspace_security_files(im_ws))
+            (im_ws / "import_manifest.json").unlink()
+
+            # Non-regular import_manifest.json (directory) rejected
+            (im_ws / "import_manifest.json").mkdir()
+            self.assertTrue(any("import_manifest.json" in e for e in validate_optional_workspace_security_files(im_ws)))
+            (im_ws / "import_manifest.json").rmdir()
+
+            # Rejected junctioned .antigravity-plugin does not trust nested import_manifest.json
+            ext_p = im_base / "ext_p"
+            ext_p.mkdir()
+            (ext_p / "import_manifest.json").write_bytes(ok_manifest)
+            j_ws = im_base / "j_ws"
+            j_ws.mkdir()
+            j_pdir = j_ws / ".antigravity-plugin"
+            created_im_j = self._try_junction(j_pdir, ext_p) or self._try_symlink(j_pdir, ext_p, is_dir=True)
+            if os.name == "nt":
+                self.assertTrue(created_im_j, "Windows mklink /J creation failed for import_manifest plugin dir")
+            if created_im_j:
+                try:
+                    self.assertTrue(validate_optional_workspace_security_files(j_ws))
+                finally:
+                    if os.name == "nt" and os.path.isdir(j_pdir):
+                        os.rmdir(j_pdir)
+                    else:
+                        j_pdir.unlink()
+
     def test_07_ac11_mcp_http_security_64_char_redacted_header_and_server_name_diagnostics(self) -> None:
         self.assertEqual(MAX_MCP_HTTP_HEADER_BYTES, 8192)
         self.assertEqual(
@@ -391,6 +559,44 @@ class TestCatalogAndPluginSecurity(unittest.TestCase):
             self.assertTrue(validate_mcp_server_http_security("s", {"url": bad_url}, "mcp.json"), bad_url)
         for hdr in sorted(FORBIDDEN_MCP_HTTP_FRAMING_HEADERS):
             self.assertTrue(validate_mcp_server_http_security("s", {"url": "https://api.example.com/mcp", "headers": {hdr.title(): "x"}}, "mcp.json"))
+
+        # Minimal safe stdio MCP checks (AC-06)
+        self.assertEqual(validate_mcp_server_http_security("s", {"command": "echo"}, "mcp.json"), [])
+        self.assertEqual(
+            validate_mcp_server_http_security("s", {"command": "echo", "args": ["ok"], "env": {"SAFE_FLAG": "1"}}, "mcp.json"),
+            [],
+        )
+        for bad_stdio in (
+            {"command": ""},
+            {"command": 123},
+            {"command": "echo\nrm"},
+            {"command": "echo\x00"},
+            {"command": "echo", "args": "not-list"},
+            {"command": "echo", "args": [1]},
+            {"command": "echo", "args": ["ok", "bad\x00"]},
+            {"command": "echo", "env": "not-dict"},
+            {"command": "echo", "env": {"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:99"}},
+            {"command": "echo", "env": {"ANTIGRAVITY_CSRF_TOKEN": "tok"}},
+            {"command": "echo", "env": {"LD_PRELOAD": "/tmp/a.so"}},
+            {"command": "echo", "env": {"DYLD_INSERT_LIBRARIES": "/tmp/a.dylib"}},
+            {"command": "echo", "env": {"PYTHONPATH": "/tmp/evil"}},
+            {"command": "echo", "env": {"NODE_OPTIONS": "--require /tmp/e.js"}},
+            {"command": "echo", "env": {"BASH_ENV": "/tmp/e.sh"}},
+            {"command": "echo", "env": {"DOTNET_STARTUP_HOOKS": "/tmp/e.dll"}},
+            {"command": "echo", "env": {"COR_PROFILER": "{0}"}},
+            {"command": "echo", "env": {"CORECLR_PROFILER": "{0}"}},
+            {"command": "echo", "env": {"HERMES_API_KEY": "x"}},
+        ):
+            self.assertTrue(validate_mcp_server_http_security("s", bad_stdio, "mcp.json"), bad_stdio)
+
+        long_secret_env = "HERMES_" + fake_sk
+        env_errs = validate_mcp_server_http_security(fake_ghp, {"command": "echo", "env": {long_secret_env: "v"}}, "mcp.json")
+        self.assertTrue(env_errs)
+        for err in env_errs:
+            self.assertTrue(err.isascii())
+            self.assertNotIn("A" * 20, err)
+            self.assertNotIn("B" * 20, err)
+            self.assertIn("[REDACTED]", err)
 
 
 if __name__ == "__main__":

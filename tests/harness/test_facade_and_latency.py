@@ -35,6 +35,16 @@ class TestFacadeAndLatency(unittest.TestCase):
     def test_01_pre_tool_facade_exports_pep562_and_policies_ast_hygiene(self) -> None:
         self.assertTrue(getattr(pre_hook.sys, "dont_write_bytecode", False))
         self.assertGreaterEqual(len(pre_hook.__all__), 179)
+        self.assertEqual(len(pre_hook.__all__), 184)
+        for new_sym in (
+            "_resolve_workspace_handle_root",
+            "build_allowed_root_pairs",
+            "build_authorized_root_pairs",
+            "build_protected_roots",
+            "_validate_agy_print_timeout_value",
+        ):
+            self.assertIn(new_sym, pre_hook.__all__)
+            self.assertTrue(callable(getattr(pre_hook, new_sym)), new_sym)
 
         dir_names = set(dir(pre_hook))
         for sym in pre_hook.__all__:
@@ -89,6 +99,28 @@ class TestFacadeAndLatency(unittest.TestCase):
     def test_02_validate_harness_facade_exports_root_depth_and_zero_pycache(self) -> None:
         self.assertTrue(getattr(vh_mod.sys, "dont_write_bytecode", False))
         self.assertGreaterEqual(len(vh_mod.__all__), 128)
+        self.assertEqual(len(vh_mod.__all__), 145)
+        for new_vh_sym in (
+            "AGY_CLI_V165_HELIUM_MODELS",
+            "AGY_CLI_V165_RETIRED_STANDALONE_SLUGS",
+            "AGY_CLI_V165_GEMINI_MODELS",
+            "AGY_CLI_V165_EXTERNAL_MODELS",
+            "AGY_CLI_V165_CATALOG_MODELS",
+            "AGY_CLI_V165_SUBAGENT_PICKER_DISPLAY_MODELS",
+            "AGY_CLI_V165_MAX_LOCAL_SUBAGENT_DEPTH",
+            "AGY_CLI_V166_HELIUM_MODELS",
+            "AGY_CLI_V166_RETIRED_STANDALONE_SLUGS",
+            "AGY_CLI_V166_GEMINI_MODELS",
+            "AGY_CLI_V166_EXTERNAL_MODELS",
+            "AGY_CLI_V166_CATALOG_MODELS",
+            "AGY_CLI_V166_SUBAGENT_PICKER_DISPLAY_MODELS",
+            "AGY_CLI_V166_MAX_LOCAL_SUBAGENT_DEPTH",
+            "AGY_CLI_V166_CANONICAL_FILE_TOOLS",
+            "AGY_CLI_V166_RETIRED_INIT_FILE_TOOLS",
+            "validate_import_manifest_json_bytes",
+        ):
+            self.assertIn(new_vh_sym, vh_mod.__all__)
+            self.assertIsNotNone(getattr(vh_mod, new_vh_sym), new_vh_sym)
         for sym in vh_mod.__all__:
             self.assertTrue(hasattr(vh_mod, sym), f"Missing exported symbol: {sym}")
 
@@ -176,8 +208,9 @@ class TestFacadeAndLatency(unittest.TestCase):
             # (b) __pycache__ / .pyc under .agents/hooks/
             (root / ".agents" / "hooks" / "__pycache__").mkdir()
             (root / ".agents" / "hooks" / "__pycache__" / "common.cpython-314.pyc").write_bytes(b"pyc")
-            # (c) planted python.exe inside .agents/
+            # (c) planted python.exe and agy-node.exe inside .agents/
             (root / ".agents" / "python.exe").write_bytes(b"MZ")
+            (root / ".agents" / "agy-node.exe").write_bytes(b"MZ")
             # (d) banned respond_json call inside .agents/hooks/policies/
             (root / ".agents" / "hooks" / "policies" / "evil_mod.py").write_text(
                 "def bad():\n    respond_json({'decision': 'allow'})\n",
@@ -191,6 +224,7 @@ class TestFacadeAndLatency(unittest.TestCase):
             self.assertIn("re.py", errs)
             self.assertIn("__pycache__", errs)
             self.assertIn("python.exe", errs)
+            self.assertIn("agy-node.exe", errs)
             self.assertIn("respond_json", errs)
             self.assertIn("Terukirdo_Protocol_v6.0.md", errs)
 

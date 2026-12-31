@@ -29,7 +29,7 @@ description: >-
 
 ## 2. Mandatory 2-Tier `Helium Hermes Operator` Dispatch Contract
 
-When `/hermes` or `/hermes-worker` is active on **Antigravity CLI `v1.6.4`+ (`23`-slug `AGY_CLI_V164_CATALOG_MODELS`, including native `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}` and `5`-level local subagent nesting depth cap `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`)**, `Terukirdo` dispatches an **untagged** `TypeName="self"` controller subagent and **MUST forward `/hermes` (or `/hermes-worker`) in `Prompt`** so `.agents/hooks/pre_tool_use_policy.py` verifies 3-point slash authorization (`Prompt` + `lastUserInput` / `transcript.jsonl` / `rootConversationId`):
+When `/hermes` or `/hermes-worker` is active on **Antigravity CLI `v1.6.6` (`23`-slug `AGY_CLI_V166_CATALOG_MODELS`, including native `Gemini Helium` `gemini-helium-{low,medium,high,xhigh}`, `5`-level local subagent nesting depth cap `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`, and paired `(root_lex, root_res)` symlink/NTFS junction workspace anchoring)**, `Terukirdo` dispatches an **untagged** `TypeName="self"` controller subagent and **MUST forward `/hermes` (or `/hermes-worker`) in `Prompt`** so `.agents/hooks/pre_tool_use_policy.py` verifies 3-point slash authorization (`Prompt` + `lastUserInput` / `transcript.jsonl` / `rootConversationId`):
 
 ```text
 invoke_subagent(

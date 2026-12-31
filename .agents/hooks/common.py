@@ -19,6 +19,195 @@ _DECISION_EMITTED: bool = False
 
 VALID_PRE_TOOL_DECISIONS = frozenset({"allow", "deny", "ask", "force_ask"})
 BRAIN_APP_VARIANTS = ("antigravity-cli", "antigravity", "antigravity-ide")
+_SYMLINK_OR_JUNCTION_REPARSE_TAGS = (0, 0xA0000003, 0xA000000C)
+
+
+def _is_symlink_or_junction(p: Path) -> bool:
+    path_obj = p if isinstance(p, Path) else Path(p)
+    try:
+        if path_obj.is_symlink():
+            return True
+    except OSError:
+        return True
+    if hasattr(os.path, "isjunction"):
+        try:
+            if os.path.isjunction(path_obj):
+                return True
+        except OSError:
+            return True
+    try:
+        st = os.lstat(path_obj)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & 0x400) and getattr(
+        st, "st_reparse_tag", 0
+    ) in _SYMLINK_OR_JUNCTION_REPARSE_TAGS
+
+
+def _split_raw_path_root_and_segments(raw_path: Path | str) -> tuple[str, list[str]]:
+    s = str(raw_path).strip()
+    if not s:
+        return "", []
+    if not os.path.isabs(s) and not re.match(r"^[A-Za-z]:[/\\]", s) and not s.startswith(("/", "\\")):
+        try:
+            cwd_s = os.getcwd()
+        except OSError:
+            cwd_s = ""
+        if cwd_s:
+            sep = "\\" if os.name == "nt" else "/"
+            s = cwd_s.rstrip("/\\") + sep + s
+    s_slash = s.replace("\\", "/")
+    if s_slash.startswith("//") and not s_slash.startswith("///"):
+        parts = [p for p in s_slash[2:].split("/") if p]
+        if len(parts) >= 2:
+            return "//" + parts[0] + "/" + parts[1], [p for p in parts[2:] if p != "."]
+        return "//" + "/".join(parts), []
+    m_drv = re.match(r"^([A-Za-z]:)(?:/(.*))?$", s_slash)
+    if m_drv:
+        root = m_drv.group(1) + "/"
+        tail = m_drv.group(2) or ""
+        return root, [p for p in tail.split("/") if p and p != "."]
+    if s_slash.startswith("/"):
+        return "/", [p for p in s_slash.lstrip("/").split("/") if p and p != "."]
+    return "", [p for p in s_slash.split("/") if p and p != "."]
+
+
+def _join_raw_root_and_stack(root: str, stack: list[str]) -> Path:
+    if not stack:
+        return Path(root or ".")
+    if root.endswith("/"):
+        return Path(root + "/".join(stack))
+    if root:
+        return Path(root + "/" + "/".join(stack))
+    return Path("/".join(stack))
+
+
+def _is_brain_scratch_dir_shape(cand: Path) -> bool:
+    if cand.name.lower() != "scratch":
+        return False
+    conv_dir = cand.parent
+    brain_dir = conv_dir.parent
+    variant_dir = brain_dir.parent
+    gemini_dir = variant_dir.parent
+    variants_low = {v.lower() for v in BRAIN_APP_VARIANTS}
+    return (
+        bool(conv_dir.name)
+        and conv_dir.name not in {".", ".."}
+        and brain_dir.name.lower() == "brain"
+        and variant_dir.name.lower() in variants_low
+        and gemini_dir.name.lower() == ".gemini"
+    )
+
+
+def _same_norm_path_common(a: Path | str, b: Path | str) -> bool:
+    a_norm = normalize_path(os.path.abspath(str(a))).rstrip("/")
+    b_norm = normalize_path(os.path.abspath(str(b))).rstrip("/")
+    if os.name == "nt":
+        return bool(a_norm) and a_norm.lower() == b_norm.lower()
+    return bool(a_norm) and a_norm == b_norm
+
+
+def _has_reparse_at_or_below(raw_path: Path | str, anchor: Path) -> bool:
+    if _is_symlink_or_junction(anchor):
+        return True
+    root, segs = _split_raw_path_root_and_segments(raw_path)
+    stack: list[str] = []
+    for seg in segs:
+        if seg == "..":
+            if stack:
+                stack.pop()
+            continue
+        stack.append(seg)
+        cur = _join_raw_root_and_stack(root, stack)
+        if _path_is_same_or_descendant(cur, anchor):
+            if _is_symlink_or_junction(cur):
+                return True
+    abs_p = Path(os.path.abspath(str(raw_path)))
+    if _path_is_same_or_descendant(abs_p, anchor):
+        for cand in (abs_p, *abs_p.parents):
+            if _is_symlink_or_junction(cand):
+                return True
+            if _same_norm_path_common(cand, anchor):
+                break
+            if not _path_is_same_or_descendant(cand, anchor):
+                break
+    return False
+
+
+def _find_lexical_scratch_ancestor(
+    raw_path: Path | str, payload: dict | None = None
+) -> Path | None:
+    art_scratch_lex: Path | None = None
+    if isinstance(payload, dict):
+        art_val = payload.get("artifactDirectoryPath")
+        if isinstance(art_val, str) and art_val.strip():
+            art_scratch_lex = Path(os.path.abspath(art_val.strip())) / "scratch"
+
+    abs_p = Path(os.path.abspath(str(raw_path)))
+    for cand in (abs_p, *abs_p.parents):
+        if _is_brain_scratch_dir_shape(cand):
+            return cand
+        if art_scratch_lex is not None and _same_norm_path_common(cand, art_scratch_lex):
+            return art_scratch_lex
+
+    root, segs = _split_raw_path_root_and_segments(raw_path)
+    stack: list[str] = []
+    for seg in segs:
+        if seg == "..":
+            if stack:
+                stack.pop()
+            continue
+        stack.append(seg)
+        cur = _join_raw_root_and_stack(root, stack)
+        if _is_brain_scratch_dir_shape(cur):
+            return cur
+        if art_scratch_lex is not None and _same_norm_path_common(cur, art_scratch_lex):
+            return art_scratch_lex
+    return None
+
+
+def _find_reparse_tainted_scratch_root(
+    raw_path: Path | str, payload: dict | None = None
+) -> Path | None:
+    art_scratch_lex: Path | None = None
+    if isinstance(payload, dict):
+        art_val = payload.get("artifactDirectoryPath")
+        if isinstance(art_val, str) and art_val.strip():
+            art_scratch_lex = Path(os.path.abspath(art_val.strip())) / "scratch"
+
+    root, segs = _split_raw_path_root_and_segments(raw_path)
+    stack: list[str] = []
+    active_scratch: Path | None = None
+    for seg in segs:
+        if seg == "..":
+            if stack:
+                stack.pop()
+            continue
+        stack.append(seg)
+        cur = _join_raw_root_and_stack(root, stack)
+        is_scratch_root = _is_brain_scratch_dir_shape(cur) or (
+            art_scratch_lex is not None and _same_norm_path_common(cur, art_scratch_lex)
+        )
+        if is_scratch_root:
+            active_scratch = cur
+            if _is_symlink_or_junction(cur):
+                return cur
+        elif active_scratch is not None and _path_is_same_or_descendant(cur, active_scratch):
+            if _is_symlink_or_junction(cur):
+                return active_scratch
+
+    lex_scratch = _find_lexical_scratch_ancestor(raw_path, payload=payload)
+    if lex_scratch is not None and _has_reparse_at_or_below(raw_path, lex_scratch):
+        return lex_scratch
+    return None
+
+
+def _safe_scratch_ceiling_dir(tainted_scratch: Path) -> Path:
+    if _is_symlink_or_junction(tainted_scratch):
+        return unwrap_customization_dir(tainted_scratch.parent)
+    return unwrap_customization_dir(tainted_scratch)
 
 
 def _get_subprocess():
@@ -202,27 +391,23 @@ def _has_direct_vcs_marker(cand: Path) -> bool:
 
 
 def _match_brain_scratch_ancestor(start_path: Path) -> Path | None:
-    variants_low = {v.lower() for v in BRAIN_APP_VARIANTS}
-    for cand in (start_path, *start_path.parents):
-        if cand.name.lower() != "scratch":
-            if _has_direct_vcs_marker(cand):
-                return None
-            continue
-        conv_dir = cand.parent
-        brain_dir = conv_dir.parent
-        variant_dir = brain_dir.parent
-        gemini_dir = variant_dir.parent
-        if (
-            bool(conv_dir.name)
-            and conv_dir.name not in {".", ".."}
-            and brain_dir.name.lower() == "brain"
-            and variant_dir.name.lower() in variants_low
-            and gemini_dir.name.lower() == ".gemini"
-        ):
-            if not _has_direct_vcs_marker(cand):
-                return cand
+    raw_str = str(start_path)
+    abs_path = Path(os.path.abspath(raw_str))
+    matched_cand: Path | None = None
+    for cand in (abs_path, *abs_path.parents):
+        if _is_brain_scratch_dir_shape(cand):
+            matched_cand = cand
+            break
+    if matched_cand is None:
+        return None
+    if _has_reparse_at_or_below(raw_str, matched_cand):
+        return None
+    for cand in (abs_path, *abs_path.parents):
+        if _has_direct_vcs_marker(cand):
             return None
-    return None
+        if _same_norm_path_common(cand, matched_cand):
+            break
+    return matched_cand
 
 
 def _path_is_same_or_descendant(child: Path, root_cand: Path) -> bool:
@@ -311,7 +496,10 @@ def _has_vcs_between_child_and_root(child: Path, anc_root: Path) -> bool:
 
 
 def _match_artifact_scratch_ancestor(
-    base_lex: Path, base_res: Path, payload: dict | None
+    base_lex: Path,
+    base_res: Path,
+    payload: dict | None,
+    raw_path: Path | str | None = None,
 ) -> Path | None:
     if not isinstance(payload, dict):
         return None
@@ -319,38 +507,50 @@ def _match_artifact_scratch_ancestor(
     if not isinstance(art_val, str) or not art_val.strip():
         return None
     art_scratch_lex = Path(os.path.abspath(art_val.strip())) / "scratch"
+    if _is_symlink_or_junction(art_scratch_lex):
+        return None
     try:
         art_scratch_res = art_scratch_lex.resolve(strict=False)
     except OSError:
         art_scratch_res = art_scratch_lex
-    if _has_direct_vcs_marker(art_scratch_lex):
-        return None
-    if _path_is_same_or_descendant(base_lex, art_scratch_lex) and not _has_vcs_between_child_and_root(
-        base_lex, art_scratch_lex
-    ):
+    raw_src = raw_path if raw_path is not None else base_lex
+    if _path_is_same_or_descendant(base_lex, art_scratch_lex):
+        if _has_reparse_at_or_below(raw_src, art_scratch_lex):
+            return None
+        if _has_direct_vcs_marker(art_scratch_lex) or _has_vcs_between_child_and_root(
+            base_lex, art_scratch_lex
+        ):
+            return None
         return art_scratch_lex
-    if _path_is_same_or_descendant(base_res, art_scratch_res) and not _has_vcs_between_child_and_root(
-        base_res, art_scratch_res
-    ):
-        return art_scratch_res
+    if _has_reparse_at_or_below(raw_src, art_scratch_lex):
+        return None
+    if _is_symlink_or_junction(art_scratch_res):
+        return None
+    if _has_direct_vcs_marker(art_scratch_res):
+        return None
+    if _path_is_same_or_descendant(base_res, art_scratch_res):
+        if _has_reparse_at_or_below(base_res, art_scratch_res):
+            return None
+        if not _has_vcs_between_child_and_root(base_res, art_scratch_res):
+            return art_scratch_res
     return None
 
 
 def _is_non_vcs_scratch_location(
     path: Path, payload: dict | None = None
 ) -> bool:
-    base_lex = Path(path)
-    if not base_lex.is_absolute():
-        base_lex = Path(os.path.abspath(str(base_lex)))
+    if _find_reparse_tainted_scratch_root(path, payload=payload) is not None:
+        return False
+    base_lex = Path(os.path.abspath(str(path)))
     try:
-        base_res = base_lex.resolve(strict=False)
+        base_res = Path(path).resolve(strict=False)
     except OSError:
         base_res = base_lex
-    if _match_brain_scratch_ancestor(base_lex) is not None:
+    if _match_brain_scratch_ancestor(Path(path)) is not None:
         return True
     if _match_brain_scratch_ancestor(base_res) is not None:
         return True
-    if _match_artifact_scratch_ancestor(base_lex, base_res, payload) is not None:
+    if _match_artifact_scratch_ancestor(base_lex, base_res, payload, raw_path=path) is not None:
         return True
     return False
 
@@ -361,22 +561,24 @@ def _find_isolated_brain_scratch_root(
     if isinstance(payload, dict) and _payload_has_non_empty_workspace(payload):
         return None
 
-    base_lex = Path(path)
-    if not base_lex.is_absolute():
-        base_lex = Path(os.path.abspath(str(base_lex)))
+    if _find_reparse_tainted_scratch_root(path, payload=payload) is not None:
+        return None
+
+    raw_path = Path(path)
+    base_lex = Path(os.path.abspath(str(raw_path)))
     try:
-        base_res = base_lex.resolve(strict=False)
+        base_res = raw_path.resolve(strict=False)
     except OSError:
         base_res = base_lex
 
-    lex_hit = _match_brain_scratch_ancestor(base_lex)
+    lex_hit = _match_brain_scratch_ancestor(raw_path)
     if lex_hit is not None:
         return lex_hit
     res_hit = _match_brain_scratch_ancestor(base_res)
     if res_hit is not None:
         return res_hit
 
-    art_hit = _match_artifact_scratch_ancestor(base_lex, base_res, payload)
+    art_hit = _match_artifact_scratch_ancestor(base_lex, base_res, payload, raw_path=raw_path)
     if art_hit is not None:
         return art_hit
 
@@ -407,6 +609,9 @@ def _find_closest_jj_root_before_git(start_dir: Path) -> Path | None:
 
 def find_repo_root() -> Path:
     cwd = Path.cwd()
+    tainted_scratch = _find_reparse_tainted_scratch_root(cwd)
+    if tainted_scratch is not None:
+        return _safe_scratch_ceiling_dir(tainted_scratch)
     scratch_root = _find_isolated_brain_scratch_root(cwd)
     if scratch_root is not None:
         return unwrap_customization_dir(scratch_root)
@@ -457,20 +662,39 @@ def resolve_repo_root(payload: dict) -> Path:
         has_attached_ws = _payload_has_non_empty_workspace(payload)
         cwd_val = payload.get("cwd")
         if isinstance(cwd_val, str) and cwd_val.strip():
-            cwd_path = Path(cwd_val.strip())
-            if not cwd_path.is_absolute():
-                cwd_path = Path(os.path.abspath(str(cwd_path)))
-            scratch_root = _find_isolated_brain_scratch_root(cwd_path, payload=payload)
+            raw_cwd_str = cwd_val.strip()
+            raw_cwd_path = Path(raw_cwd_str)
+            cwd_path = (
+                raw_cwd_path
+                if raw_cwd_path.is_absolute()
+                else Path(os.path.abspath(raw_cwd_str))
+            )
+            tainted_scratch = _find_reparse_tainted_scratch_root(raw_cwd_str, payload=payload)
+            if tainted_scratch is not None:
+                if has_attached_ws:
+                    ws_dir = _extract_first_existing_workspace_dir(payload)
+                    if ws_dir is not None:
+                        return _resolve_vcs_or_dir_root(ws_dir)
+                return _safe_scratch_ceiling_dir(tainted_scratch)
+            scratch_root = _find_isolated_brain_scratch_root(raw_cwd_path, payload=payload)
             if scratch_root is not None:
                 return unwrap_customization_dir(scratch_root)
-            if has_attached_ws and _is_non_vcs_scratch_location(cwd_path, payload=payload):
+            if has_attached_ws and _is_non_vcs_scratch_location(raw_cwd_path, payload=payload):
                 ws_dir = _extract_first_existing_workspace_dir(payload)
                 if ws_dir is not None:
                     return _resolve_vcs_or_dir_root(ws_dir)
             if cwd_path.is_dir():
                 return _resolve_vcs_or_dir_root(cwd_path)
         else:
-            scratch_cwd = _find_isolated_brain_scratch_root(Path.cwd(), payload=payload)
+            cur_cwd = Path.cwd()
+            tainted_cwd = _find_reparse_tainted_scratch_root(cur_cwd, payload=payload)
+            if tainted_cwd is not None:
+                if has_attached_ws:
+                    ws_dir = _extract_first_existing_workspace_dir(payload)
+                    if ws_dir is not None:
+                        return _resolve_vcs_or_dir_root(ws_dir)
+                return _safe_scratch_ceiling_dir(tainted_cwd)
+            scratch_cwd = _find_isolated_brain_scratch_root(cur_cwd, payload=payload)
             if scratch_cwd is not None:
                 return unwrap_customization_dir(scratch_cwd)
             if has_attached_ws:

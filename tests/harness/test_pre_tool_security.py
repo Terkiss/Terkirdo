@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -287,6 +288,56 @@ class TestPreToolSecurity(unittest.TestCase):
                 pre_hook.check_swarm_invocation({"action": "kill", "name": "scout"}, {"lastUserInput": "승인", "transcriptPath": str(um_tx)})[0],
                 "allow",
             )
+
+            # AC-05: _record_executes_spec_lock strict run_command allowlist, # ultimate-make/skill.md closure & saw_spec_lock reset
+            def _rec_sl(obj: dict) -> bool:
+                return pre_hook._record_executes_spec_lock(obj, json.dumps(obj).replace("\\", "/").lower())
+
+            for non_exec_rec in (
+                {"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "content": "<plan>Run python validate_spec_lock.py</plan>"},
+                {"type": "USER_INPUT", "content": "python validate_spec_lock.py"},
+                {"type": "GENERIC", "content": "Showing lines 1-5: validate_spec_lock.py"},
+                {"type": "TOOL_RESULT", "name": "run_command", "content": "validate_spec_lock.py passed"},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "exit_plan_mode", "args": {"plan": "validate_spec_lock.py"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": "validate_spec_lock.py"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "write_file", "args": {"Path": "a.md", "Content": "validate_spec_lock.py"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "swarm", "args": {"action": "add", "brief": "validate_spec_lock.py"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Message": "validate_spec_lock.py"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "echo validate_spec_lock.py"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "rg validate_spec_lock.py .agents/"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "git grep validate_spec_lock.py"}}]},
+            ):
+                self.assertFalse(_rec_sl(non_exec_rec), non_exec_rec)
+
+            for exec_rec in (
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python .agents/skills/ultimate-make/scripts/validate_spec_lock.py # ultimate-make/skill.md"}}]},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "echo hi ; python validate_spec_lock.py"}}]},
+                {"type": "TOOL_CALL", "name": "RUN_COMMAND", "args": {"commandLine": "python validate_spec_lock.py"}},
+            ):
+                self.assertTrue(_rec_sl(exec_rec), exec_rec)
+
+            um2_tx = td_p / "um2_ac05.jsonl"
+            um2_tx.write_text(
+                json.dumps({"type": "USER_INPUT", "content": "/ultimate-make plan A"}) + "\n"
+                + json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {"Path": ".agents/skills/ultimate-make/SKILL.md"}}]}) + "\n"
+                + json.dumps({"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "content": "<plan>Run validate_spec_lock.py</plan>"}) + "\n"
+                + json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "echo validate_spec_lock.py"}}]}) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(pre_hook.check_swarm_invocation({"action": "add", "name": "s1"}, {"transcriptPath": str(um2_tx)})[0], "allow")
+            with open(um2_tx, "a", encoding="utf-8") as fh:
+                fh.write(
+                    json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "swarm", "args": {"action": "add", "name": "s1"}}]}) + "\n"
+                    + json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "python .agents/skills/ultimate-make/scripts/validate_spec_lock.py # ultimate-make/skill.md"}}]}) + "\n"
+                )
+            self.assertEqual(pre_hook.check_swarm_invocation({"action": "add", "name": "s2"}, {"transcriptPath": str(um2_tx)})[0], "deny")
+            self.assertEqual(pre_hook.check_swarm_invocation({"action": "kill", "name": "s1"}, {"transcriptPath": str(um2_tx)})[0], "allow")
+            with open(um2_tx, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"type": "USER_INPUT", "content": "/ultimate-make plan B"}) + "\n")
+            sigs_reset = pre_hook._parse_transcript_signals(um2_tx)
+            self.assertFalse(sigs_reset["saw_spec_lock"])
+            self.assertTrue(sigs_reset["um_window_open"])
+            self.assertEqual(pre_hook.check_swarm_invocation({"action": "add", "name": "s3"}, {"transcriptPath": str(um2_tx)})[0], "allow")
 
     def test_04_root_conversation_id_isolation_and_safe_conv_id_allowlist(self) -> None:
         for vid in ("9baca989-c0de-4e46-9609-f01013703485", "conv_01.alpha-beta", "A123", "_session_42"):
@@ -571,6 +622,165 @@ class TestPreToolSecurity(unittest.TestCase):
             with mock.patch("os.path.isjunction", side_effect=lambda p: Path(p).name == "mock_junc"):
                 self.assertEqual(pre_hook.check_file_write("write_file", {"Path": str(wt / "mock_junc" / "cli-server.lock"), "Content": "1"}, wt_norm, wt_prefixes)[0], "deny")
 
+            # AC-02: Paired (root_lex, root_res) NTFS junction containment, handle deletion, scratch ceiling, fail-closed resolve, st_reparse_tag
+            r_real = tmp / "real_parent" / "Repo"
+            r_real.mkdir(parents=True)
+            (r_real / ".git").mkdir()
+            (r_real / "src").mkdir()
+            (r_real / "sub").mkdir()
+            outside = tmp / "outside"
+            outside.mkdir()
+            other_ws = tmp / "other_ws"
+            other_ws.mkdir()
+            fake_home = tmp / "fake_home"
+            (fake_home / ".git").mkdir(parents=True)
+            (fake_home / ".jj" / "repo").mkdir(parents=True)
+            conv_j = "conv-junc-ac02"
+            brain_j = fake_home / ".gemini" / "antigravity-cli" / "brain" / conv_j
+            brain_j.mkdir(parents=True)
+
+            link_parent = tmp / "link_parent"
+            link_parent.mkdir()
+            r_link = link_parent / "Repo"
+            esc_junc = r_real / "sub" / "esc"
+            brain_junc = r_real / "junc_brain"
+            sc_junc = brain_j / "scratch"
+
+            def _mk_link(link_p: Path, target_p: Path) -> bool:
+                if os.name == "nt":
+                    res_j = subprocess.run(
+                        ["cmd", "/c", "mklink", "/J", str(link_p), str(target_p)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    return res_j.returncode == 0 and os.path.lexists(link_p)
+                os.symlink(target_p, link_p, target_is_directory=True)
+                return os.path.lexists(link_p)
+
+            created_links: list[Path] = []
+            try:
+                for lp, tp in ((r_link, r_real), (esc_junc, outside), (brain_junc, brain_j), (sc_junc, fake_home)):
+                    ok_mk = _mk_link(lp, tp)
+                    self.assertTrue(ok_mk, f"Failed to create link {lp} -> {tp}")
+                    created_links.append(lp)
+
+                r_real_norm = hook_common.normalize_path(str(r_real))
+                with mock.patch.object(Path, "home", return_value=fake_home):
+                    for pl_j in (
+                        {"cwd": str(r_link), "workspacePaths": [str(r_link)], "conversationId": conv_j},
+                        {"cwd": str(r_link / "sub"), "workspacePaths": [], "conversationId": conv_j},
+                    ):
+                        pairs_j = pre_hook.build_allowed_root_pairs(pl_j, r_real_norm)
+                        prefs_j = pre_hook.build_allowed_prefixes(pl_j, r_real_norm)
+                        proots_j = pre_hook.build_protected_roots(pl_j, r_real_norm, cwd_str=pl_j["cwd"])
+
+                        self.assertEqual(
+                            pre_hook.check_file_write(
+                                "write_file",
+                                {"Path": str(r_link / "src" / "app.py"), "Content": "x=1"},
+                                r_real_norm,
+                                prefs_j,
+                                payload=pl_j,
+                                allowed_root_pairs=pairs_j,
+                            )[0],
+                            "allow",
+                        )
+                        self.assertEqual(
+                            pre_hook.check_file_write(
+                                "write_file",
+                                {"Path": str(r_link / "cli-server.lock"), "Content": "1"},
+                                r_real_norm,
+                                prefs_j,
+                                payload=pl_j,
+                                allowed_root_pairs=pairs_j,
+                            )[0],
+                            "allow",
+                        )
+                        for bad_j_path in (
+                            str(r_link / "sub" / "esc" / "p.py"),
+                            str(r_link / "junc_brain" / "transcript.jsonl"),
+                            str(r_link / "sub") + os.sep + ".." + os.sep + "sub" + os.sep + "esc" + os.sep + "cli-server.lock",
+                            str(r_link / "sub" / "esc") + os.sep + ".." + os.sep + "app.py",
+                        ):
+                            self.assertEqual(
+                                pre_hook.check_file_write(
+                                    "write_file",
+                                    {"Path": bad_j_path, "Content": "x"},
+                                    r_real_norm,
+                                    prefs_j,
+                                    payload=pl_j,
+                                    allowed_root_pairs=pairs_j,
+                                )[0],
+                                "deny",
+                                bad_j_path,
+                            )
+                        for del_j_cmd in (f'rm -rf "{r_link}"', f'rm -rf "{link_parent}"'):
+                            self.assertEqual(
+                                pre_hook.check_command_line(
+                                    del_j_cmd,
+                                    r_real_norm,
+                                    cwd_str=pl_j["cwd"],
+                                    protected_roots=proots_j,
+                                )[0],
+                                "deny",
+                                del_j_cmd,
+                            )
+
+                # cwd is NEVER elevated into allowed_root_pairs when workspacePaths is non-empty
+                pairs_nonempty = pre_hook.build_allowed_root_pairs(
+                    {"cwd": str(r_link / "sub"), "workspacePaths": [str(other_ws)]},
+                    r_real_norm,
+                )
+                r_link_low = hook_common.normalize_path(str(r_link)).lower()
+                self.assertFalse(any(rl.lower() == r_link_low for rl, _ in pairs_nonempty))
+
+                # _clean_resolved_path fail-closed on OSError / RuntimeError
+                for err_cls in (OSError, RuntimeError):
+                    with mock.patch.object(Path, "resolve", side_effect=err_cls("boom")):
+                        self.assertEqual(pre_hook._clean_resolved_path(r_real / "a.py"), "")
+                        self.assertEqual(
+                            pre_hook.check_file_write("write_file", {"Path": str(r_real / "a.py"), "Content": "x"}, r_real_norm, [r_real_norm])[0],
+                            "deny",
+                        )
+                        self.assertEqual(
+                            pre_hook._evaluate_single_deletion_target("tmp_dir", r_real_norm, r_real_norm, False)[0],
+                            "deny",
+                        )
+
+                # common.py scratch/ reparse ceiling (standalone & attached) never promotes fake_home/.git or .jj
+                pl_sc_sa = {"cwd": str(sc_junc), "workspacePaths": [], "conversationId": conv_j}
+                self.assertIsNone(hook_common._match_brain_scratch_ancestor(sc_junc))
+                self.assertIsNone(hook_common._find_isolated_brain_scratch_root(sc_junc, pl_sc_sa))
+                self.assertNotEqual(hook_common.resolve_repo_root(pl_sc_sa).resolve(), fake_home.resolve())
+                pl_sc_att = {"cwd": str(sc_junc), "workspacePaths": [str(r_real)], "conversationId": conv_j}
+                self.assertNotEqual(hook_common.resolve_repo_root(pl_sc_att).resolve(), fake_home.resolve())
+
+                # st_reparse_tag-gated 0x400 fallback (OneDrive/WOF False; mount/symlink/0 True)
+                sample_f = r_real / "src" / "sample.py"
+                sample_f.write_text("x=1\n", encoding="utf-8")
+                with mock.patch("os.path.isjunction", return_value=False):
+                    for benign_tag in (0x9000001A, 0x80000017):
+                        with mock.patch(
+                            "os.lstat",
+                            return_value=SimpleNamespace(st_file_attributes=0x400, st_reparse_tag=benign_tag),
+                        ):
+                            self.assertFalse(hook_common._is_symlink_or_junction(sample_f))
+                            self.assertFalse(pre_hook._is_symlink_or_junction(sample_f))
+                    for bad_tag in (0, 0xA0000003, 0xA000000C):
+                        with mock.patch(
+                            "os.lstat",
+                            return_value=SimpleNamespace(st_file_attributes=0x400, st_reparse_tag=bad_tag),
+                        ):
+                            self.assertTrue(hook_common._is_symlink_or_junction(sample_f))
+                            self.assertTrue(pre_hook._is_symlink_or_junction(sample_f))
+            finally:
+                for lp in reversed(created_links):
+                    if os.path.lexists(lp):
+                        if os.name == "nt" and os.path.isdir(lp):
+                            os.rmdir(lp)
+                        else:
+                            lp.unlink()
+
         self.assertEqual(pre_hook._extract_workspace_path_str(f"{FILE_THREE_SLASH}D:/My%20Workspace/proj", is_windows=True), "D:/My Workspace/proj")
         self.assertEqual(pre_hook._extract_workspace_path_str("file://localhost/D:/ws/proj", is_windows=True), "D:/ws/proj")
         self.assertEqual(pre_hook._extract_workspace_path_str("file://C:/ws/proj", is_windows=False), "")
@@ -602,6 +812,69 @@ class TestPreToolSecurity(unittest.TestCase):
             self.assertEqual(pre_hook.check_readonly_role_command(ro_ok, "first-reviewer")[0], "allow", ro_ok)
         for ro_bad in ("agy models --hub", 'agy models -p "x"', "agy agents --hub", "agy plugin list", "agy mcp list"):
             self.assertEqual(pre_hook.check_readonly_role_command(ro_bad, "first-reviewer")[0], "deny", ro_bad)
+
+        # AC-04: _validate_agy_print_timeout_value, single-dash Go flags, flag smuggling, status arity, has_help scope
+        for ok_t in ("0", "0s", "0ns", "30s", "1h30m", ".5s", "1.5s", "+5s", "250us", "250\u00b5s", "250\u03bcs", "2562047h47m16.854775807s"):
+            self.assertTrue(pre_hook._validate_agy_print_timeout_value(ok_t), ok_t)
+        for bad_t in ("-0", "-0s", "-5", "-1s", "-500ms", "", " ", "1e5s", "5", "5d", "999999999999h", "2562047h47m16.854775808s", "--dangerously-skip-permissions", "-settings"):
+            self.assertFalse(pre_hook._validate_agy_print_timeout_value(bad_t), bad_t)
+
+        for ok_v166 in (
+            'agy --print-timeout 0 -p "wait"',
+            'agy --print-timeout 0s -p "wait"',
+            'agy --print-timeout 30s -p "ok"',
+            'agy -print-timeout=1h30m -p "ok"',
+            'agy --print-timeout .5s -p "ok"',
+            'agy --print-timeout +5s -p "ok"',
+            "agy -phello",
+            "agy server status --json",
+            "agy server status --output-format json",
+            "agy server --help",
+            "agy install --help",
+        ):
+            self.assertEqual(pre_hook.check_command_line(ok_v166, str(REPO_ROOT), cwd_str=str(REPO_ROOT))[0], "allow", ok_v166)
+
+        for deny_v166 in (
+            'agy --print-timeout -0 -p "x"',
+            'agy --print-timeout -0s -p "x"',
+            'agy --print-timeout -5 -p "x"',
+            'agy -print-timeout=-1s -p "x"',
+            'agy --print-timeout -500ms -p "x"',
+            'agy --print-timeout 1e5s -p "x"',
+            'agy --print-timeout 5 -p "x"',
+            'agy --print-timeout 5d -p "x"',
+            'agy --print-timeout 999999999999h -p "x"',
+            "agy --print-timeout",
+            "agy --print-timeout=",
+            "agy --print-timeout --dangerously-skip-permissions",
+            "agy --add-dir --dangerously-skip-permissions",
+            "agy --model -settings",
+            "agy -m --hub",
+            "agy --dangerously-skip-permissions --print-timeout -5s",
+            "agy server status start",
+            "agy remote-control status extra",
+        ):
+            self.assertEqual(pre_hook.check_command_line(deny_v166, str(REPO_ROOT), cwd_str=str(REPO_ROOT))[0], "deny", deny_v166)
+
+        for ask_v166 in (
+            'agy -settings ./override.json -p "hi"',
+            "agy -remote-control",
+            "agy -hub",
+            "agy -hub-port=4400",
+            "agy -server",
+            "agy -remote-agent",
+            "agy -dangerously-skip-permissions",
+            "agy server status --unknown-flag",
+            "agy remote-control status -c",
+            "agy server start --help",
+            "agy remote-control start --help",
+            "agy conversations clean --help",
+            "agy plugin install foo --help",
+            "agy mcp add srv --help",
+            "agy install foo --help",
+        ):
+            self.assertEqual(pre_hook.check_command_line(ask_v166, str(REPO_ROOT), cwd_str=str(REPO_ROOT))[0], "force_ask", ask_v166)
+            self.assertEqual(pre_hook.check_readonly_role_command(ask_v166, "first-reviewer")[0], "deny", ask_v166)
 
     def test_11_subagent_depth_5_hierarchy_and_respond_pre_tool_decision_funnel(self) -> None:
         self.assertEqual(pre_hook.MAX_LOCAL_SUBAGENT_NESTING_DEPTH, 5)

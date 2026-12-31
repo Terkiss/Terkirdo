@@ -2002,11 +2002,100 @@ def _check_readonly_codex_worker_args(
         f"Read-Only Role Shell Mutation Violation: Active subagent role '{active_role}' cannot execute 'codex_worker.py {subcmd}'.",
     )
 
+_GO_DURATION_UNITS_NS = {
+    "ns": 1,
+    "us": 1_000,
+    "\u00b5s": 1_000,
+    "\u03bcs": 1_000,
+    "ms": 1_000_000,
+    "s": 1_000_000_000,
+    "m": 60 * 1_000_000_000,
+    "h": 3600 * 1_000_000_000,
+}
+_GO_DURATION_MAX_NS = (1 << 63) - 1
+_GO_DURATION_PART_RE = re.compile(
+    r"(?:([0-9]+)(?:\.([0-9]*))?|\.([0-9]+))(ns|us|\u00b5s|\u03bcs|ms|s|m|h)"
+)
+_AGY_PROMPT_TWO_ARG_FLAGS = frozenset(
+    {"-p", "--print", "--prompt", "-i", "--prompt-interactive"}
+)
+_AGY_KNOWN_LONG_FLAGS = frozenset(
+    f
+    for f in (AGY_FORCE_ASK_FLAGS | AGY_TWO_ARG_FLAGS | AGY_RO_ALLOWED_FLAGS)
+    if f.startswith("--")
+)
+_AGY_STATUS_ALLOWED_FLAGS = frozenset(
+    AGY_RO_ALLOWED_FLAGS | {"--output-format"} | AGY_FORCE_ASK_FLAGS
+)
+
+
+def _normalize_agy_go_flag_head(raw_tok: str) -> str:
+    if not isinstance(raw_tok, str) or not raw_tok.startswith("-"):
+        return ""
+    low = raw_tok.lower()
+    head = low.split("=", 1)[0]
+    if head.startswith("--"):
+        return head
+    if len(head) > 2:
+        cand = "--" + head[1:]
+        if cand in _AGY_KNOWN_LONG_FLAGS:
+            return cand
+    return head
+
+
+def _validate_agy_print_timeout_value(raw_val: str) -> bool:
+    if not isinstance(raw_val, str) or not raw_val:
+        return False
+    if any(ch.isspace() for ch in raw_val):
+        return False
+    if raw_val.startswith("-"):
+        return False
+    s = raw_val[1:] if raw_val.startswith("+") else raw_val
+    if not s:
+        return False
+    if s == "0":
+        return True
+
+    total_ns = 0
+    pos = 0
+    n = len(s)
+    while pos < n:
+        m = _GO_DURATION_PART_RE.match(s, pos)
+        if m is None:
+            return False
+        int_str = m.group(1) or ""
+        frac_str = m.group(2) if m.group(1) is not None else (m.group(3) or "")
+        unit = m.group(4)
+        unit_ns = _GO_DURATION_UNITS_NS[unit]
+        if int_str:
+            int_trimmed = int_str.lstrip("0")
+            if len(int_trimmed) > 20:
+                return False
+            int_val = int(int_trimmed) if int_trimmed else 0
+            if int_val > _GO_DURATION_MAX_NS // unit_ns:
+                return False
+            part_ns = int_val * unit_ns
+        else:
+            part_ns = 0
+        if frac_str:
+            frac_cap = frac_str[:18]
+            frac_ns = (int(frac_cap) * unit_ns) // (10 ** len(frac_cap))
+            part_ns += frac_ns
+        if part_ns > _GO_DURATION_MAX_NS - total_ns:
+            return False
+        total_ns += part_ns
+        pos = m.end()
+
+    return pos == n
+
+
 def _check_write_role_agy_args(rest: list[str]) -> tuple[str, str]:
     if not rest:
         return "allow", ""
 
     pos: list[str] = []
+    seen_flags: list[tuple[str, str]] = []
+    pending_decisions: list[tuple[str, str]] = []
     has_help = False
     idx = 0
     while idx < len(rest):
@@ -2015,90 +2104,181 @@ def _check_write_role_agy_args(rest: list[str]) -> tuple[str, str]:
         if tok == "--":
             pos.extend(t.lower() for t in rest[idx + 1 :])
             break
-        flag_head = low.split("=", 1)[0]
-        if flag_head in AGY_FORCE_ASK_FLAGS:
-            return (
-                "force_ask",
-                f"Antigravity daemon/hub/remote-control/permission flag '{tok}' requires explicit user confirmation.",
-            )
-        if tok in {"-h", "--help"}:
-            has_help = True
-            idx += 1
-            continue
-        if low in AGY_TWO_ARG_FLAGS:
-            idx += 2
-            continue
-        if "=" in tok and flag_head in AGY_TWO_ARG_FLAGS:
-            idx += 1
-            continue
-        if (
-            tok.startswith(("-p", "-i", "-r", "-m"))
-            and not tok.startswith("--")
-            and len(tok) > 2
-        ):
-            idx += 1
-            continue
+
         if tok.startswith("-"):
+            has_eq = "=" in tok
+            norm_head = _normalize_agy_go_flag_head(tok)
+            seen_flags.append((norm_head, tok))
+
+            if norm_head in AGY_FORCE_ASK_FLAGS:
+                pending_decisions.append(
+                    (
+                        "force_ask",
+                        f"Antigravity daemon/hub/remote-control/permission flag '{tok}' requires explicit user confirmation.",
+                    )
+                )
+
+            if norm_head in {"-h", "--help"}:
+                has_help = True
+                idx += 1
+                continue
+
+            if norm_head == "--print-timeout":
+                if has_eq:
+                    pt_val = tok.split("=", 1)[1]
+                    idx += 1
+                else:
+                    if idx + 1 >= len(rest):
+                        return (
+                            "deny",
+                            f"Invalid Antigravity '--print-timeout': missing duration value after '{tok}'.",
+                        )
+                    pt_val = rest[idx + 1]
+                    idx += 2
+                if _normalize_agy_go_flag_head(pt_val) in AGY_FORCE_ASK_FLAGS:
+                    return (
+                        "deny",
+                        f"Flag smuggling via '{tok} {pt_val}' is strictly denied.",
+                    )
+                if not _validate_agy_print_timeout_value(pt_val):
+                    return (
+                        "deny",
+                        f"Invalid or negative Antigravity '--print-timeout' value '{pt_val}' is strictly denied.",
+                    )
+                continue
+
+            if norm_head in AGY_TWO_ARG_FLAGS:
+                is_prompt_flag = norm_head in _AGY_PROMPT_TWO_ARG_FLAGS
+                if has_eq:
+                    val_tok = tok.split("=", 1)[1]
+                    if (
+                        not is_prompt_flag
+                        and _normalize_agy_go_flag_head(val_tok) in AGY_FORCE_ASK_FLAGS
+                    ):
+                        return (
+                            "deny",
+                            f"Flag smuggling via '{tok}' is strictly denied.",
+                        )
+                    idx += 1
+                else:
+                    if idx + 1 < len(rest):
+                        val_tok = rest[idx + 1]
+                        if (
+                            not is_prompt_flag
+                            and _normalize_agy_go_flag_head(val_tok) in AGY_FORCE_ASK_FLAGS
+                        ):
+                            return (
+                                "deny",
+                                f"Flag smuggling via '{tok} {val_tok}' is strictly denied.",
+                            )
+                    idx += 2
+                continue
+
+            if (
+                tok.startswith(("-p", "-i", "-r", "-m"))
+                and not tok.startswith("--")
+                and len(tok) > 2
+            ):
+                if tok.startswith(("-r", "-m")):
+                    att_val = tok[2:].lstrip("=")
+                    if _normalize_agy_go_flag_head(att_val) in AGY_FORCE_ASK_FLAGS:
+                        return (
+                            "deny",
+                            f"Flag smuggling via '{tok}' is strictly denied.",
+                        )
+                idx += 1
+                continue
+
             idx += 1
             continue
+
         pos.append(low)
         idx += 1
 
     if not pos:
-        return "allow", ""
+        return _merge_hook_decisions(pending_decisions)
 
     sub = pos[0]
     sub_act = pos[1] if len(pos) >= 2 else ""
+    allow_help_bypass = has_help and len(pos) == 1
 
-    if sub == "conversations" and sub_act == "clean" and not has_help:
-        return (
-            "force_ask",
-            "Cleaning Antigravity conversation history ('agy conversations clean') requires explicit user confirmation.",
+    if sub == "conversations" and sub_act == "clean":
+        pending_decisions.append(
+            (
+                "force_ask",
+                "Cleaning Antigravity conversation history ('agy conversations clean') requires explicit user confirmation.",
+            )
         )
+        return _merge_hook_decisions(pending_decisions)
 
-    if sub == "server":
-        if has_help or sub_act in {"status", "help"}:
-            return "allow", ""
-        label = f"agy server {sub_act}".strip()
-        return (
-            "force_ask",
-            f"Antigravity server daemon lifecycle operation ('{label}') requires explicit user confirmation.",
+    if sub in {"server", "remote-control"}:
+        if allow_help_bypass:
+            return _merge_hook_decisions(pending_decisions)
+        if sub_act == "status":
+            if len(pos) > 2:
+                return (
+                    "deny",
+                    f"Unexpected extra positional argument(s) on 'agy {sub} status' are strictly denied.",
+                )
+            for f_head, f_raw in seen_flags:
+                if f_head not in _AGY_STATUS_ALLOWED_FLAGS:
+                    pending_decisions.append(
+                        (
+                            "force_ask",
+                            f"Unknown or non-status flag '{f_raw}' on 'agy {sub} status' requires explicit user confirmation.",
+                        )
+                    )
+            return _merge_hook_decisions(pending_decisions)
+        if sub_act == "help" and len(pos) == 2:
+            return _merge_hook_decisions(pending_decisions)
+        label = f"agy {sub} {sub_act}".strip()
+        kind = "server daemon" if sub == "server" else "remote-control"
+        pending_decisions.append(
+            (
+                "force_ask",
+                f"Antigravity {kind} lifecycle operation ('{label}') requires explicit user confirmation.",
+            )
         )
-
-    if sub == "remote-control":
-        if has_help or sub_act in {"status", "help"}:
-            return "allow", ""
-        label = f"agy remote-control {sub_act}".strip()
-        return (
-            "force_ask",
-            f"Antigravity remote-control lifecycle operation ('{label}') requires explicit user confirmation.",
-        )
+        return _merge_hook_decisions(pending_decisions)
 
     if sub in {"plugin", "plugins"}:
-        if not has_help and sub_act in {"install", "uninstall", "enable", "disable", "import"}:
+        if not allow_help_bypass and sub_act in {
+            "install",
+            "uninstall",
+            "enable",
+            "disable",
+            "import",
+        }:
             label = f"agy {sub} {sub_act}".strip()
-            return (
-                "force_ask",
-                f"Antigravity plugin mutation ('{label}') requires explicit user confirmation.",
+            pending_decisions.append(
+                (
+                    "force_ask",
+                    f"Antigravity plugin mutation ('{label}') requires explicit user confirmation.",
+                )
             )
-        return "allow", ""
+        return _merge_hook_decisions(pending_decisions)
 
     if sub == "mcp":
-        if not has_help and sub_act in {"add", "remove", "enable", "disable"}:
+        if not allow_help_bypass and sub_act in {"add", "remove", "enable", "disable"}:
             label = f"agy mcp {sub_act}".strip()
-            return (
-                "force_ask",
-                f"Antigravity MCP server configuration mutation ('{label}') requires explicit user confirmation.",
+            pending_decisions.append(
+                (
+                    "force_ask",
+                    f"Antigravity MCP server configuration mutation ('{label}') requires explicit user confirmation.",
+                )
             )
-        return "allow", ""
+        return _merge_hook_decisions(pending_decisions)
 
-    if sub in {"mic-serve", "install", "update", "logout"} and not has_help:
-        return (
-            "force_ask",
-            f"Antigravity host/account operation ('agy {sub}') requires explicit user confirmation.",
+    if sub in {"mic-serve", "install", "update", "logout"} and not allow_help_bypass:
+        pending_decisions.append(
+            (
+                "force_ask",
+                f"Antigravity host/account operation ('agy {sub}') requires explicit user confirmation.",
+            )
         )
+        return _merge_hook_decisions(pending_decisions)
 
-    return "allow", ""
+    return _merge_hook_decisions(pending_decisions)
 
 def _check_readonly_agy_args(rest: list[str], active_role: str) -> tuple[str, str]:
     if not rest:
@@ -2148,10 +2328,10 @@ def _check_readonly_agy_args(rest: list[str], active_role: str) -> tuple[str, st
                 continue
             if low.startswith("--output-format="):
                 fmt_val = tok.split("=", 1)[1].strip()
-                if not fmt_val:
+                if not fmt_val or fmt_val.startswith("-"):
                     return (
                         "deny",
-                        f"Read-Only Role Shell Mutation Violation: Empty format value in 'agy {tok}'.",
+                        f"Read-Only Role Shell Mutation Violation: Invalid or empty format value in 'agy {tok}'.",
                     )
                 seen_flags_low.add("--output-format")
                 idx += 1
@@ -5861,6 +6041,7 @@ def _check_command_segment(
     *,
     cwd_str: str | None = None,
     cwd_mutated: bool = False,
+    protected_roots: tuple[str, ...] | list[str] | None = None,
 ) -> tuple[str, str]:
     effective_cwd = cwd_str.strip() if isinstance(cwd_str, str) and cwd_str.strip() else repo_root_str
     clean_seg = _strip_unquoted_safe_redirects(seg, posix_quotes=posix_quotes)
@@ -5879,6 +6060,7 @@ def _check_command_segment(
             shell_mode=inherited_mode,
             cwd_str=effective_cwd,
             _cwd_mutated=cwd_mutated,
+            protected_roots=protected_roots,
         )
 
     sub_results: list[tuple[str, str]] = []
@@ -5890,6 +6072,7 @@ def _check_command_segment(
             shell_mode=inherited_mode,
             cwd_str=effective_cwd,
             _cwd_mutated=cwd_mutated,
+            protected_roots=protected_roots,
         )
         if sub_dec == "deny":
             return "deny", sub_rsn
@@ -5947,6 +6130,7 @@ def _check_command_segment(
             shell_mode=inherited_mode,
             cwd_str=effective_cwd,
             _cwd_mutated=local_cwd_mutated,
+            protected_roots=protected_roots,
         )
         if s_dec == "deny":
             return "deny", s_rsn
@@ -5967,6 +6151,7 @@ def _check_command_segment(
             shell_mode=inherited_mode,
             cwd_str=effective_cwd,
             _cwd_mutated=local_cwd_mutated,
+            protected_roots=protected_roots,
         )
         return _merge_hook_decisions([*sub_results, rhs_res])
 
@@ -5986,6 +6171,7 @@ def _check_command_segment(
                 shell_mode=inherited_mode,
                 cwd_str=effective_cwd,
                 _cwd_mutated=local_cwd_mutated,
+                protected_roots=protected_roots,
             )
             return _merge_hook_decisions([*sub_results, pu_res])
 
@@ -6034,6 +6220,7 @@ def _check_command_segment(
                         shell_mode="windows",
                         cwd_str=effective_cwd,
                         _cwd_mutated=ps_cwd_mutated,
+                        protected_roots=protected_roots,
                     )
                     return _merge_hook_decisions([*sub_results, nested_res])
                 break
@@ -6053,6 +6240,7 @@ def _check_command_segment(
                         shell_mode="windows",
                         cwd_str=effective_cwd,
                         _cwd_mutated=ps_cwd_mutated,
+                        protected_roots=protected_roots,
                     )
                     return _merge_hook_decisions([*sub_results, nested_res])
                 return "deny", "Missing payload after PowerShell -EncodedCommand flag."
@@ -6111,6 +6299,7 @@ def _check_command_segment(
                         shell_mode="windows",
                         cwd_str=effective_cwd,
                         _cwd_mutated=ps_cwd_mutated,
+                        protected_roots=protected_roots,
                     )
                     return _merge_hook_decisions([*sub_results, nested_res])
                 break
@@ -6124,6 +6313,7 @@ def _check_command_segment(
                         shell_mode="windows",
                         cwd_str=effective_cwd,
                         _cwd_mutated=ps_cwd_mutated,
+                        protected_roots=protected_roots,
                     )
                     return _merge_hook_decisions([*sub_results, nested_res])
                 break
@@ -6147,6 +6337,7 @@ def _check_command_segment(
                         shell_mode="windows",
                         cwd_str=effective_cwd,
                         _cwd_mutated=local_cwd_mutated,
+                        protected_roots=protected_roots,
                     )
                     return _merge_hook_decisions([*sub_results, nested_res])
                 break
@@ -6164,6 +6355,7 @@ def _check_command_segment(
                         shell_mode="posix",
                         cwd_str=effective_cwd,
                         _cwd_mutated=local_cwd_mutated,
+                        protected_roots=protected_roots,
                     )
                     return _merge_hook_decisions([*sub_results, nested_res])
                 break
@@ -6176,6 +6368,7 @@ def _check_command_segment(
                     shell_mode="posix",
                     cwd_str=effective_cwd,
                     _cwd_mutated=local_cwd_mutated,
+                    protected_roots=protected_roots,
                 )
                 return _merge_hook_decisions([*sub_results, nested_res])
             if tok in {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}:
@@ -6203,6 +6396,7 @@ def _check_command_segment(
                         shell_mode="posix",
                         cwd_str=effective_cwd,
                         _cwd_mutated=wsl_cwd_mutated,
+                        protected_roots=protected_roots,
                     )
                     return _merge_hook_decisions([*sub_results, nested_res])
                 break
@@ -6218,6 +6412,7 @@ def _check_command_segment(
                     shell_mode="posix",
                     cwd_str=effective_cwd,
                     _cwd_mutated=wsl_cwd_mutated,
+                    protected_roots=protected_roots,
                 )
                 return _merge_hook_decisions([*sub_results, nested_res])
             break
@@ -6231,6 +6426,7 @@ def _check_command_segment(
                     shell_mode="auto",
                     cwd_str=effective_cwd,
                     _cwd_mutated=local_cwd_mutated,
+                    protected_roots=protected_roots,
                 )
                 if nested_res[0] == "deny":
                     return nested_res
@@ -6247,6 +6443,7 @@ def _check_command_segment(
                 shell_mode=inherited_mode,
                 cwd_str=effective_cwd,
                 _cwd_mutated=local_cwd_mutated,
+                protected_roots=protected_roots,
             )
             if nested_res[0] == "deny":
                 return nested_res
@@ -6504,7 +6701,9 @@ def _check_command_segment(
                             cf_lex = normalize_path(os.path.abspath(str(cf_p)))
                             cf_res = _clean_resolved_path(cf_p)
                             if not (
-                                _is_within_prefix(cf_lex, repo_lex_c)
+                                cf_res
+                                and repo_res_c
+                                and _is_within_prefix(cf_lex, repo_lex_c)
                                 and _is_within_prefix(cf_res, repo_res_c)
                             ):
                                 return (
@@ -6734,7 +6933,11 @@ def _check_command_segment(
         del_results: list[tuple[str, str]] = []
         for cand_clean in expanded_candidates:
             d_dec, d_rsn = _evaluate_single_deletion_target(
-                cand_clean, repo_root_str, effective_cwd, local_cwd_mutated
+                cand_clean,
+                repo_root_str,
+                effective_cwd,
+                local_cwd_mutated,
+                protected_roots=protected_roots,
             )
             if d_dec == "deny":
                 return "deny", d_rsn
@@ -6797,7 +7000,11 @@ def _check_command_segment(
                                         cand_f = clause_toks[e_i + 1]
                                         if cand_f not in {"{}", "%"}:
                                             fd_dec, fd_rsn = _evaluate_single_deletion_target(
-                                                cand_f, repo_root_str, effective_cwd, exec_cwd_mutated
+                                                cand_f,
+                                                repo_root_str,
+                                                effective_cwd,
+                                                exec_cwd_mutated,
+                                                protected_roots=protected_roots,
                                             )
                                             if fd_dec == "deny":
                                                 return "deny", fd_rsn
@@ -6809,7 +7016,11 @@ def _check_command_segment(
                                     cand_f = et_arg.split(":", 1)[1]
                                     if cand_f and cand_f not in {"{}", "%"}:
                                         fd_dec, fd_rsn = _evaluate_single_deletion_target(
-                                            cand_f, repo_root_str, effective_cwd, exec_cwd_mutated
+                                            cand_f,
+                                            repo_root_str,
+                                            effective_cwd,
+                                            exec_cwd_mutated,
+                                            protected_roots=protected_roots,
                                         )
                                         if fd_dec == "deny":
                                             return "deny", fd_rsn
@@ -6827,7 +7038,11 @@ def _check_command_segment(
                                 for part_f in [p.strip().strip('"').strip("'") for p in et_arg.split(",")]:
                                     if part_f and part_f not in {"{}", "%"}:
                                         fd_dec, fd_rsn = _evaluate_single_deletion_target(
-                                            part_f, repo_root_str, effective_cwd, exec_cwd_mutated
+                                            part_f,
+                                            repo_root_str,
+                                            effective_cwd,
+                                            exec_cwd_mutated,
+                                            protected_roots=protected_roots,
                                         )
                                         if fd_dec == "deny":
                                             return "deny", fd_rsn
@@ -6846,6 +7061,7 @@ def _check_command_segment(
                             shell_mode=inherited_mode,
                             cwd_str=effective_cwd,
                             _cwd_mutated=exec_cwd_mutated,
+                            protected_roots=protected_roots,
                         )
                         if fe_dec == "deny":
                             return "deny", fe_rsn
@@ -6871,6 +7087,7 @@ def _check_command_segment(
                                 shell_mode=inherited_mode,
                                 cwd_str=effective_cwd,
                                 _cwd_mutated=exec_cwd_mutated,
+                                protected_roots=protected_roots,
                             )
                             if fe2_dec == "deny":
                                 return "deny", fe2_rsn
@@ -6900,7 +7117,11 @@ def _check_command_segment(
                 search_roots = ["."]
             for sroot in search_roots:
                 sr_dec, sr_rsn = _evaluate_single_deletion_target(
-                    sroot, repo_root_str, effective_cwd, local_cwd_mutated
+                    sroot,
+                    repo_root_str,
+                    effective_cwd,
+                    local_cwd_mutated,
+                    protected_roots=protected_roots,
                 )
                 if sr_dec == "deny":
                     return "deny", sr_rsn
@@ -6920,7 +7141,11 @@ def _check_command_segment(
                     if x_arg.startswith("-") or x_arg in {"{}", "%"}:
                         continue
                     xd_dec, xd_rsn = _evaluate_single_deletion_target(
-                        x_arg, repo_root_str, effective_cwd, local_cwd_mutated
+                        x_arg,
+                        repo_root_str,
+                        effective_cwd,
+                        local_cwd_mutated,
+                        protected_roots=protected_roots,
                     )
                     if xd_dec == "deny":
                         return "deny", xd_rsn
@@ -6933,6 +7158,7 @@ def _check_command_segment(
                 shell_mode=inherited_mode,
                 cwd_str=effective_cwd,
                 _cwd_mutated=local_cwd_mutated,
+                protected_roots=protected_roots,
             )
             if x_dec == "deny":
                 return "deny", x_rsn
@@ -6977,6 +7203,7 @@ def _check_command_line_mode(
     *,
     cwd_str: str | None = None,
     cwd_mutated: bool = False,
+    protected_roots: tuple[str, ...] | list[str] | None = None,
 ) -> tuple[str, str]:
     _, segments = _mask_quoted_and_split_segments(cmd, posix_quotes=posix_quotes)
     seg_results: list[tuple[str, str]] = []
@@ -6998,6 +7225,7 @@ def _check_command_line_mode(
             posix_quotes=posix_quotes,
             cwd_str=cwd_str,
             cwd_mutated=mutated_so_far,
+            protected_roots=protected_roots,
         )
         if seg_dec == "deny":
             return "deny", seg_reason
@@ -7014,6 +7242,7 @@ def check_command_line(
     *,
     cwd_str: str | None = None,
     _cwd_mutated: bool = False,
+    protected_roots: tuple[str, ...] | list[str] | None = None,
 ) -> tuple[str, str]:
     if not isinstance(cmd, str):
         return "allow", ""
@@ -7034,6 +7263,7 @@ def check_command_line(
             posix_quotes=False,
             cwd_str=effective_cwd,
             cwd_mutated=_cwd_mutated,
+            protected_roots=protected_roots,
         )
     if shell_mode == "posix":
         return _check_command_line_mode(
@@ -7043,6 +7273,7 @@ def check_command_line(
             posix_quotes=True,
             cwd_str=effective_cwd,
             cwd_mutated=_cwd_mutated,
+            protected_roots=protected_roots,
         )
 
     win_res = _check_command_line_mode(
@@ -7052,6 +7283,7 @@ def check_command_line(
         posix_quotes=False,
         cwd_str=effective_cwd,
         cwd_mutated=_cwd_mutated,
+        protected_roots=protected_roots,
     )
     if win_res[0] == "deny":
         return win_res
@@ -7062,5 +7294,6 @@ def check_command_line(
         posix_quotes=True,
         cwd_str=effective_cwd,
         cwd_mutated=_cwd_mutated,
+        protected_roots=protected_roots,
     )
     return _merge_hook_decisions([win_res, posix_res])

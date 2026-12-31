@@ -19,6 +19,22 @@ FORBIDDEN_MCP_HTTP_FRAMING_HEADERS = frozenset(
 MAX_MCP_HTTP_HEADER_BYTES = 8192
 _MCP_HTTP_HEADER_NAME_RE = re.compile(r"\A[!#$%&'*+\-.^_`|~0-9A-Za-z]+\Z")
 
+_FORBIDDEN_MCP_STDIO_ENV_KEYS = frozenset(
+    {
+        "ANTIGRAVITY_LS_ADDRESS",
+        "ANTIGRAVITY_CSRF_TOKEN",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "PYTHONINSPECT",
+        "NODE_OPTIONS",
+        "BASH_ENV",
+        "DOTNET_STARTUP_HOOKS",
+        "COR_PROFILER",
+        "CORECLR_PROFILER",
+    }
+)
+_FORBIDDEN_MCP_STDIO_ENV_PREFIXES = ("LD_", "DYLD_", "HERMES_")
+
 _SECRET_DIAG_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)(?<![A-Za-z0-9])Bearer\s+[A-Za-z0-9._~+/=-]+"),
     re.compile(r"(?i)(?<![A-Za-z0-9])sk-[A-Za-z0-9._-]+"),
@@ -221,6 +237,76 @@ def validate_mcp_server_http_security(
                     safe_framing = _format_safe_header_name_diag(h_name.lower())
                     errors.append(
                         f"{rel_label}: mcpServers['{safe_srv}'].headers forbids HTTP framing header '{safe_framing}'"
+                    )
+
+    if "command" in server_cfg and server_cfg["command"] is not None:
+        cmd_val = server_cfg["command"]
+        if not isinstance(cmd_val, str):
+            errors.append(
+                f"{rel_label}: mcpServers['{safe_srv}'].command must be a non-empty string (got {type(cmd_val).__name__})"
+            )
+        elif not cmd_val.strip():
+            errors.append(
+                f"{rel_label}: mcpServers['{safe_srv}'].command must not be empty or whitespace-only"
+            )
+        elif any(ord(ch) < 32 or ord(ch) == 127 for ch in cmd_val):
+            errors.append(
+                f"{rel_label}: mcpServers['{safe_srv}'].command contains prohibited NUL, CR, LF, or control characters"
+            )
+
+    if "args" in server_cfg and server_cfg["args"] is not None:
+        args_val = server_cfg["args"]
+        if not isinstance(args_val, list):
+            errors.append(
+                f"{rel_label}: mcpServers['{safe_srv}'].args must be a JSON array of strings (got {type(args_val).__name__})"
+            )
+        else:
+            for a_idx, arg_item in enumerate(args_val):
+                if not isinstance(arg_item, str):
+                    errors.append(
+                        f"{rel_label}: mcpServers['{safe_srv}'].args[{a_idx}] must be a string (got {type(arg_item).__name__})"
+                    )
+                    continue
+                if any(ord(ch) < 32 or ord(ch) == 127 for ch in arg_item):
+                    errors.append(
+                        f"{rel_label}: mcpServers['{safe_srv}'].args[{a_idx}] contains prohibited NUL or control characters"
+                    )
+
+    if "env" in server_cfg and server_cfg["env"] is not None:
+        env_val = server_cfg["env"]
+        if not isinstance(env_val, dict):
+            errors.append(
+                f"{rel_label}: mcpServers['{safe_srv}'].env must be a JSON object (got {type(env_val).__name__})"
+            )
+        else:
+            for e_key, e_val in env_val.items():
+                if not isinstance(e_key, str) or not isinstance(e_val, str):
+                    safe_ek = _format_safe_header_name_diag(str(e_key))
+                    errors.append(
+                        f"{rel_label}: mcpServers['{safe_srv}'].env['{safe_ek}'] must have string key and string value"
+                    )
+                    continue
+                safe_ek = _format_safe_header_name_diag(e_key)
+                if not e_key.strip():
+                    errors.append(
+                        f"{rel_label}: mcpServers['{safe_srv}'].env contains an empty environment variable name"
+                    )
+                    continue
+                if (
+                    any(ord(ch) < 32 or ord(ch) == 127 for ch in e_key)
+                    or "=" in e_key
+                    or any(ord(ch) < 32 or ord(ch) == 127 for ch in e_val)
+                ):
+                    errors.append(
+                        f"{rel_label}: mcpServers['{safe_srv}'].env['{safe_ek}'] contains prohibited control characters or '='"
+                    )
+                    continue
+                ek_upper = e_key.strip().upper()
+                if ek_upper in _FORBIDDEN_MCP_STDIO_ENV_KEYS or ek_upper.startswith(
+                    _FORBIDDEN_MCP_STDIO_ENV_PREFIXES
+                ):
+                    errors.append(
+                        f"{rel_label}: mcpServers['{safe_srv}'].env forbids control-plane or loader-hijack key '{safe_ek}'"
                     )
 
     return errors

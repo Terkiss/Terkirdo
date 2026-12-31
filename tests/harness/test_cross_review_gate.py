@@ -8,6 +8,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -92,6 +93,77 @@ class TestCrossReviewGate(unittest.TestCase):
                 ):
                     dec = self._run_pre_hook(cmd, tx_path=tx)
                     self.assertEqual(dec["decision"], "allow", f"Subprocess {role} denied {cmd!r}: {dec}")
+
+            # AC-03: Windows NTFS junction workspace anchoring vs external-junction / .. / internal-reparse / nonexistent deny
+            r_real = td_p / "real_root" / "Repo"
+            (r_real / "scripts" / "harness").mkdir(parents=True)
+            (r_real / "sub").mkdir()
+            for fn in ("codex_worker.py", "hermes_worker.py", "multi_engine_review.py"):
+                (r_real / "scripts" / "harness" / fn).write_text("# stub\n", encoding="utf-8")
+            r_link = td_p / "link_root" / "Repo"
+            r_link.parent.mkdir()
+            int_junc = r_real / "scripts_junc"
+            d_evil = td_p / "d_evil"
+            (d_evil / "scripts").mkdir(parents=True)
+            evil_junc = d_evil / "scripts" / "harness"
+
+            def _mk_junc(link_p: Path, target_p: Path) -> bool:
+                if os.name == "nt":
+                    res_j = subprocess.run(
+                        ["cmd", "/c", "mklink", "/J", str(link_p), str(target_p)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    return res_j.returncode == 0 and os.path.lexists(link_p)
+                os.symlink(target_p, link_p, target_is_directory=True)
+                return os.path.lexists(link_p)
+
+            made_links: list[Path] = []
+            try:
+                for lp, tp in ((r_link, r_real), (int_junc, r_real / "scripts"), (evil_junc, r_real / "scripts" / "harness")):
+                    self.assertTrue(_mk_junc(lp, tp), f"Failed to create junction {lp} -> {tp}")
+                    made_links.append(lp)
+
+                for role in ("first-reviewer", "tech-expert"):
+                    tx_j = self._write_role_tx(td_p, role, f"junc_{role}.jsonl")
+                    pl_j = {"transcriptPath": tx_j, "cwd": str(r_link), "workspacePaths": [str(r_link)]}
+                    for fname, sub_args in (
+                        ("codex_worker.py", f'review --uncommitted --cwd "{r_link / "sub"}"'),
+                        ("hermes_worker.py", f'review --preset coral --uncommitted --cwd "{r_link / "sub"}"'),
+                        ("multi_engine_review.py", f'review --staged --json --cwd "{r_link / "sub"}"'),
+                    ):
+                        ok_j_cmd = f'python -B -X utf8 "{r_link / "scripts" / "harness" / fname}" {sub_args}'
+                        self.assertEqual(pre_hook.check_codex_slash_command_gate(ok_j_cmd, pl_j, str(r_real))[0], "allow", ok_j_cmd)
+                        self.assertEqual(pre_hook.check_hermes_slash_command_gate(ok_j_cmd, pl_j, str(r_real))[0], "allow", ok_j_cmd)
+                        self.assertEqual(pre_hook.check_multi_engine_review_gate(ok_j_cmd, pl_j, str(r_real))[0], "allow", ok_j_cmd)
+                        self.assertEqual(pre_hook.check_readonly_role_command(ok_j_cmd, role)[0], "allow", ok_j_cmd)
+
+                        dotdot_script = str(r_link / "scripts" / "harness") + os.sep + ".." + os.sep + "harness" + os.sep + fname
+                        for bad_j_cmd in (
+                            f'python -B -X utf8 "{evil_junc / fname}" review --uncommitted',
+                            f'python -B -X utf8 "{dotdot_script}" review --uncommitted',
+                            f'python -B -X utf8 "{r_link / "scripts_junc" / "harness" / fname}" review --uncommitted',
+                        ):
+                            decs = (
+                                pre_hook.check_codex_slash_command_gate(bad_j_cmd, pl_j, str(r_real))[0],
+                                pre_hook.check_hermes_slash_command_gate(bad_j_cmd, pl_j, str(r_real))[0],
+                                pre_hook.check_multi_engine_review_gate(bad_j_cmd, pl_j, str(r_real))[0],
+                            )
+                            self.assertIn("deny", decs, f"Expected deny for {bad_j_cmd!r}, got {decs}")
+
+                # Nonexistent script path (not os.path.lexists) fails closed -> deny
+                (r_real / "scripts" / "harness" / "codex_worker.py").unlink()
+                tx_m = self._write_role_tx(td_p, "first-reviewer", "junc_missing.jsonl")
+                pl_m = {"transcriptPath": tx_m, "cwd": str(r_link), "workspacePaths": [str(r_link)]}
+                missing_cmd = f'python -B -X utf8 "{r_link / "scripts" / "harness" / "codex_worker.py"}" review --uncommitted'
+                self.assertEqual(pre_hook.check_codex_slash_command_gate(missing_cmd, pl_m, str(r_real))[0], "deny")
+            finally:
+                for lp in reversed(made_links):
+                    if os.path.lexists(lp):
+                        if os.name == "nt" and os.path.isdir(lp):
+                            os.rmdir(lp)
+                        else:
+                            lp.unlink()
 
     def test_02_negative_bypass_matrix_flags_pipes_env_and_python_exec(self) -> None:
         denied_cmds = (

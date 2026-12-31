@@ -1,5 +1,5 @@
 ---
-description: "Terukirdo v6.1 harness SSOT: Tier 0-3 routing, Mode x Skill map, 9-role Zero-Tax TypeName=self engine (inherit/pro/flash), Dual-Kernel 4-module facades (<50ms), CROSS_REVIEW_EXEMPT_ROLES + multi_engine_review.py, unified 9-seat hermes_guest.py, persistent .klock/telemetry/circuit-breaker, Rework handle reuse, 4-element defect contract, slash-only /agent-legion, /codex, /hermes and /swarm, Approval Binding, and Read-Only Final Control (aligned to agy v1.6.4 & Python SDK v0.1.24; see docs/harness/multi-engine-dispatch.md)."
+description: "Terukirdo v6.1 harness SSOT: Tier 0-3 routing, Mode x Skill map, 9-role Zero-Tax TypeName=self engine (inherit/pro/flash), Dual-Kernel 4-module facades (<50ms), CROSS_REVIEW_EXEMPT_ROLES + multi_engine_review.py, unified 9-seat hermes_guest.py, persistent .klock/telemetry/circuit-breaker, Rework handle reuse, 4-element defect contract, slash-only /agent-legion, /codex, /hermes and /swarm, Approval Binding, and Read-Only Final Control (aligned to agy v1.6.6 & Python SDK v0.1.24; see docs/harness/multi-engine-dispatch.md)."
 ---
 
 # Project Instructions
@@ -66,7 +66,7 @@ description: "Terukirdo v6.1 harness SSOT: Tier 0-3 routing, Mode x Skill map, 9
 
 ## Ralph Loop 에이전트 (Zero-Tax 9-Role Skill Engine — `TypeName="self"` × `.agents/skills/terukirdo-roles/`)
 
-Antigravity CLI `v1.6.4` (SDK `0.1.24`) 환경에서 Issue `#1890`(`86.8%` Turn-1 KV 캐시 적중 [`6.4x` 미캐시 입력 절감] 및 안티어뷰징 면역) 보존을 위해 `.agents/agents/*`는 영구 퇴역되며, 내장 `1.00x` `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`(`inherit` = **6-Mode Spine**: `Carbon / Neon / Helium / Orchestrator / Hydrogen / Claude 5.5`)와 Dual-Kernel `.agents/hooks/pre_tool_use_policy.py` 방패로 9대 역할을 조율한다.
+Antigravity CLI `v1.6.6` (SDK `0.1.24`) 환경에서 Issue `#1890`(`86.8%` Turn-1 KV 캐시 적중 [`6.4x` 미캐시 입력 절감] 및 안티어뷰징 면역) 보존을 위해 `.agents/agents/*`는 영구 퇴역되며, 내장 `1.00x` `invoke_subagent(TypeName="self", Model="inherit|pro|flash", Prompt="[TERUKIRDO_ROLE: <role>]\n...")`(`inherit` = **6-Mode Spine**: `Carbon / Neon / Helium / Orchestrator / Hydrogen / Claude 5.5`)와 Dual-Kernel `.agents/hooks/pre_tool_use_policy.py` 방패로 9대 역할을 조율한다.
 
 | 역할 | Role ID (`[TERUKIRDO_ROLE: ...]`) | 페르소나 실무 템플릿 | 내장 캐리어 & 엔진 (`TypeName="self"`, `Model`) | 권한 (`PreToolUse` 강제) |
 | --- | --- | --- | --- | --- |
@@ -137,12 +137,12 @@ git diff --cached --check
 
 상세 명세 및 CLI 역사 원장은 `docs/harness/multi-engine-dispatch.md`와 `.agents/rules/safety.md`에 수록되어 있으며 핵심 불변식은 다음과 같다:
 
-* **라이브 23슬러그 카탈로그 (`AGY_CLI_V164_CATALOG_MODELS`, `1-A` 4-Tier Lock & Depth 5)**:
+* **라이브 23슬러그 카탈로그 (`AGY_CLI_V166_CATALOG_MODELS`, `1-A` 4-Tier Lock, Depth 5 & Canonical File Tools)**:
   - **Gemini (17종)**: `Gemini 4 Carbon`, `Gemini 4 Neon`, `Gemini Helium`, `Orchestrator` (`gemini-pro-orchestrator`·`gemini-pro-orchestrator-neon`), `Gemini 4 Hydrogen` (`low|medium|high|xhigh`). **External Claude 5.5 (6종)**: `claude-opus-5-5-{low,medium,high}`, `claude-sonnet-5-5-{low,medium,high}`.
-  - 9대 정규 역할 `Model`은 `inherit | pro | flash | flash_lite` 4종 잠금(`pro`: `gemini-4-hydrogen-tiered-xhigh`, `flash`: `gemini-4-hydrogen-tiered-high`, `flash_lite`: `gemini-3.5-flash-lite`; `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`).
-* **Dual-Kernel 4-Module Facades (`< 50 ms` 콜드 스타트 & `0` `__pycache__`)**:
-  - `.agents/hooks/pre_tool_use_policy.py` -> `.agents/hooks/policies/*` 및 `scripts/harness/validate_harness.py` -> `scripts/harness/validators/*` PEP 562 지연 Facade(`sys.dont_write_bytecode = True`, 100% Python `stdlib`, `SystemExit` 센티넬, `sys.path[0]` 후순위 stdlib-shadowing 방어, `validate_kernel_hygiene`).
-  - 엄격 RFC 8259(`loads_strict_rfc8259_bytes`: `NaN`/`Infinity`/`1e999`/중복 키/단독 서로게이트/BOM/NUL 거부), `<= 64`자 마스킹 MCP HTTP 진단, `#1886`/`#2185` 방어(`edit_file(Path, Edits=[...])`, 단일 `run_command`, `overwriteResult`).
+  - 9대 정규 역할 `Model`은 `inherit | pro | flash | flash_lite` 4종 잠금(`pro`: `gemini-4-hydrogen-tiered-xhigh`, `flash`: `gemini-4-hydrogen-tiered-high`, `flash_lite`: `gemini-3.5-flash-lite`; `MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`); `AGY_CLI_V166_CANONICAL_FILE_TOOLS` (`read_file`/`write_file`/`edit_file`) 및 `v1.6.5`–`v1.6.6` `/swarm` 규칙(`swarm_wait` `since` 생략 기본·비인용 `@mention` 경고) 정합.
+* **Dual-Kernel 4-Module Facades (`< 50 ms`, `184`/`145` 지연 Export & `0` `__pycache__`)**:
+  - `.agents/hooks/pre_tool_use_policy.py` -> `.agents/hooks/policies/*` (`184` exports) 및 `scripts/harness/validate_harness.py` -> `scripts/harness/validators/*` (`145` exports) PEP 562 지연 Facade(`sys.dont_write_bytecode = True`, 100% `stdlib`, `SystemExit` 센티넬, stdlib-shadowing 방어, `validate_kernel_hygiene` `python*`/`agy-node*` 차단).
+  - 페어드 `(root_lex, root_res)` 심볼릭링크/NTFS 정션 워크스페이스 격리 + 핸들 삭제(`protected_roots`)·`scratch/` 천장, `agy` 비음수 `--print-timeout`·단일대시 Go 플래그·`status` 인자/`has_help` 가드, `_record_executes_spec_lock` 엄격 `run_command` 허용 목록, 엄격 RFC 8259(`auth.json`/`themes/*.json`/`import_manifest.json` Step F), `<= 64`자 마스킹 MCP HTTP/stdio 검증, `#1886`/`#2185` 방어(`edit_file(Path, Edits=[...])`, 단일 `run_command`, `overwriteResult`).
 * **Non-Slash Read-Only Cross-Review (`CROSS_REVIEW_EXEMPT_ROLES`) & `multi_engine_review.py`**:
   - 로컬 트랜스크립트 바인딩 `first-reviewer`·`tech-expert`는 `/codex`·`/hermes` 없이도 단일 청정 명령으로 `scripts/harness/multi_engine_review.py review|status`, `codex_worker.py review`, `hermes_worker.py review`를 읽기 전용 호출할 수 있다(권한 상승/파이프/환경변수/`--prompt-file`/스푸핑 전면 `deny`).
   - `multi_engine_review.py`는 인메모리 bounded diff(`<= 96 KiB`)를 임시 파일 `0`개(`stdin=PIPE`)로 `codex` + `coral` 병렬 팬아웃 후 클라우드 실패 시 `127.0.0.1:8899` (`12g -> iq4`) 자동 폴백, `exit 4` 보안 위반 즉시 중단, OASIS SARIF v2.1.0 §3.27.17 2-pass 중복 제거(`CONSENSUS_CONFIRMED`)를 수행한다.
@@ -150,5 +150,5 @@ git diff --cached --check
   - `scripts/hermes_guest.py`는 `hermes_worker.py` 코어를 공유하는 Read-Only(`-t ""`) 9-Seat 어댑터(`coral`, `deepseek`, `qwen`, `gpt` + 선택적 `local-12g`/`local-iq4`).
   - `provider_coralbricks_concurrency_1.klock` 비삭제 커널 바이트 잠금 + `win_safe_replace`(`WinError 5/32` 재시도), `2 MiB` `.1` 원자적 NDJSON 텔레메트리(하드링크/리파스 거부, fail-open), `900s`/`120s`/`HALF_OPEN` 단일 프로브 3-State 서킷 브레이커, RFC 9457 `401`/`429`/`503` 통일, `--prompt-file` 저장소/스크래치 격리(`403`).
 * **`< 60s` 병렬 테스트 러너, 차분 동기화 & 슬래시 워커 브리지**:
-  - `scripts/harness/run_harness_tests.py`는 12개 도메인 계약 테스트 스위트(`tests/harness/`)를 LPT 병렬(Phase 1) + 단독 레이턴시 레인(Phase 2)으로 `< 60s` 이내 검증하며, `scripts/harness/sync_harness.py`가 `.agents/state/harness_manifest.json` 차분 동기화로 커스텀 자산·`PROJECT-CUSTOM` 블록·`.agents/skills.json`을 보존한다.
+  - `scripts/harness/run_harness_tests.py`는 12개 도메인 계약 테스트 스위트(`tests/harness/`, `87` 테스트)를 LPT 메서드 힌트 병렬(Phase 1, `45s` 테스트 타임아웃) + 단독 레이턴시 레인(Phase 2)으로 `< 60s` 이내 검증하며, `scripts/harness/sync_harness.py`가 `.agents/state/harness_manifest.json` 차분 동기화로 커스텀 자산·`PROJECT-CUSTOM` 블록·`.agents/skills.json`을 보존한다.
   - **Helium Codex Operator (`/codex` | `/codex-worker` Only, `scripts/harness/codex_worker.py`)** 및 **Helium Hermes Operator (`/hermes` | `/hermes-worker` Only, `scripts/harness/hermes_worker.py`)**는 슬래시 전용 무태그 `TypeName="self"`(`inherit`/`flash`) 브리지로 운용한다.

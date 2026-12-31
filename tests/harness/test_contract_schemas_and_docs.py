@@ -367,6 +367,7 @@ class TestContractSchemasAndDocs(unittest.TestCase):
         agents_raw = (self.base_dir / "AGENTS.md").read_bytes()
         self.assertFalse(agents_raw.startswith(b"\xef\xbb\xbf"))
         self.assertLessEqual(len(agents_raw), 19200)
+        self.assertLessEqual(len(agents_raw), 16800)
         self.assertLessEqual(len(agents_raw), AGENTS_MD_TEMPLATE_BUDGET_BYTES)
         fc_off = agents_raw.find(b"## Final Control")
         ap_off = agents_raw.find(b"APPROVED FOR COMMIT ONLY")
@@ -378,6 +379,7 @@ class TestContractSchemasAndDocs(unittest.TestCase):
         safety_raw = (self.base_dir / ".agents" / "rules" / "safety.md").read_bytes()
         self.assertFalse(safety_raw.startswith(b"\xef\xbb\xbf"))
         self.assertLessEqual(len(safety_raw), 21500)
+        self.assertLessEqual(len(safety_raw), 16000)
         self.assertLessEqual(len(safety_raw), MAX_RULE_FILE_BYTES)
 
         skip_dirs = {".git", ".jj", "venv", ".venv", "node_modules", "__pycache__", ".pytest_cache"}
@@ -467,8 +469,37 @@ class TestContractSchemasAndDocs(unittest.TestCase):
             .countTestCases()
         )
         readme_text = (self.base_dir / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(discovered_total, 87)
+        self.assertIn("Harness_Tests-87_Passed", readme_text)
         self.assertIn(f"Harness_Tests-{discovered_total}_Passed", readme_text)
         self.assertNotIn("/codesearch", readme_text)
+
+        # AC-08: Unified v6.1 x v1.6.6 protocol, dispatch, /swarm skill docs & runtime diagnostic text
+        proto_txt = (self.base_dir / "Terukirdo_Protocol_v6.1.md").read_text(encoding="utf-8")
+        self.assertIn("23", proto_txt)
+        self.assertIn("v1.6.6", proto_txt)
+        dispatch_txt = (self.base_dir / "docs" / "harness" / "multi-engine-dispatch.md").read_text(encoding="utf-8")
+        self.assertIn("23", dispatch_txt)
+        self.assertIn("v1.6.6", dispatch_txt)
+
+        for swarm_skill_rel in (
+            ".agents/skills/ultimate-make/SKILL.md",
+            ".agents/skills/multi-agent-conference/SKILL.md",
+        ):
+            s_txt = (self.base_dir / swarm_skill_rel).read_text(encoding="utf-8")
+            self.assertIn("swarm_wait", s_txt, swarm_skill_rel)
+            self.assertIn("since", s_txt, swarm_skill_rel)
+
+        vh_src = (self.base_dir / "scripts" / "harness" / "validate_harness.py").read_text(encoding="utf-8")
+        self.assertIn("Terukirdo Protocol v6.1", vh_src)
+        self.assertIn("#1890", vh_src)
+        wi_src = (self.base_dir / "scripts" / "harness" / "validators" / "workspace_includes.py").read_text(encoding="utf-8")
+        self.assertIn("Terukirdo v6.1", wi_src)
+        sw_src = (self.base_dir / ".agents" / "hooks" / "policies" / "subagent_swarm.py").read_text(encoding="utf-8")
+        self.assertIn("Terukirdo Protocol v6.1", sw_src)
+        self.assertIn("#1890", sw_src)
+        self.assertIn("CLI v1.6.6", sw_src)
+        self.assertNotIn("CLI v1.6.4", sw_src)
 
 
 if __name__ == "__main__":

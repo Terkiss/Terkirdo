@@ -7,7 +7,7 @@
 ## 0. 개요 & 제로 토큰(Progressive Disclosure) 작동 원리
 
 ### 1) `20 + 2 = 22`종 이중 등록 구조와 제로 토큰 설계
-테르키르도 v6.1(Antigravity CLI `v1.6.4` 기준)은 사용자 커스터마이제이션 예산(`20,000` 토큰, 내장 스킬 제외; CLI `v1.6.4` 동일 스코프 내 스킬·워크플로·서브에이전트 우선 퇴출 및 MCP 도구 보존 정책 반영)을 단 1토큰도 낭비하지 않기 위해 **점진적 노출(Progressive Disclosure)** 아키텍처를 채택하고 있습니다.
+테르키르도 v6.1(Antigravity CLI `v1.6.6` 기준, `v1.6.5`–`v1.6.6` 누적 정렬)은 사용자 커스터마이제이션 예산(`20,000` 토큰, 내장 스킬 제외; CLI `v1.6.4`+ 동일 스코프 내 스킬·워크플로·서브에이전트 우선 퇴출 및 MCP 도구 보존 정책 반영)을 단 1토큰도 낭비하지 않기 위해 **점진적 노출(Progressive Disclosure)** 아키텍처를 채택하고 있습니다.
 
 1. **기본 20종 스킬 (`.agents/skills/<스킬명>/SKILL.md`)**:
    - 평소 대화 시작 시에는 각 스킬의 짧은 YAML 프론트매터(`name` + `description`)만 메모리에 색인됩니다.
@@ -28,11 +28,11 @@
 
 테르키르도 v6.1([`Terukirdo_Protocol_v6.1.md`](../../Terukirdo_Protocol_v6.1.md))은 다음 5대 실행 계약을 추가합니다.
 
-1. **Dual-Kernel 4-Module Facades (`< 50 ms` cold start, `0` `__pycache__`)**: `.agents/hooks/pre_tool_use_policy.py` -> `.agents/hooks/policies/*`(`_shared.py`, `shell_command.py`, `file_path_vcs.py`, `subagent_swarm.py`, `slash_worker_gates.py`) 및 `scripts/harness/validate_harness.py` -> `scripts/harness/validators/*`(`catalog_roles.py`, `plugin_jsonc_auth.py`, `mcp_http.py`, `workspace_includes.py`). `sys.dont_write_bytecode = True`, PEP 562 lazy `__getattr__`/`__dir__`, fail-closed bootstrap(`os.write(1, ...)` + `os._exit(0)`), `_DECISION_EMITTED` `SystemExit` sentinel, strict RFC 8259 `loads_strict_rfc8259_bytes`(`NaN`/`Infinity`/`1e999`/중복 키/단독 서로게이트/BOM/NUL 거부), `<= 64`-char redacted `header_name` & `server_name` MCP HTTP 진단.
+1. **Dual-Kernel 4-Module Facades (`< 50 ms` cold start, `184`/`145` lazy exports, `0` `__pycache__`)**: `.agents/hooks/pre_tool_use_policy.py` -> `.agents/hooks/policies/*`(`_shared.py`, `shell_command.py`, `file_path_vcs.py`, `subagent_swarm.py`, `slash_worker_gates.py`) 및 `scripts/harness/validate_harness.py` -> `scripts/harness/validators/*`(`catalog_roles.py`, `plugin_jsonc_auth.py`, `mcp_http.py`, `workspace_includes.py`). `sys.dont_write_bytecode = True`, PEP 562 lazy `__getattr__`/`__dir__`, fail-closed bootstrap(`os.write(1, ...)` + `os._exit(0)`), `_DECISION_EMITTED` `SystemExit` sentinel, 페어드 `(root_lex, root_res)` 심볼릭링크/NTFS 정션 워크스페이스 격리(`protected_roots` 핸들 삭제·`common.py` `scratch/` 천장 포함), `agy` 비음수 Go `--print-timeout`·단일대시 Go 플래그·`status` 인자/`has_help` 가드, `_record_executes_spec_lock` 엄격 `run_command` 허용 목록, strict RFC 8259 `loads_strict_rfc8259_bytes`(`auth.json`/`themes/*.json`/Step F `import_manifest.json`), 식재 `agy-node*` 위생, `<= 64`-char redacted MCP HTTP/stdio 진단.
 2. **Non-Slash Read-Only Cross-Review (`CROSS_REVIEW_EXEMPT_ROLES`) & `multi_engine_review.py`**: 로컬 트랜스크립트 바인딩 `first-reviewer`·`tech-expert`는 `/codex`·`/hermes` 없이도 `scripts/harness/multi_engine_review.py review|status`, `codex_worker.py review`, `hermes_worker.py review`를 읽기 전용 호출할 수 있습니다. `multi_engine_review.py`는 인메모리 bounded diff(`<= 96 KiB`)를 `stdin=PIPE`(임시 파일 `0`개)로 `codex` + `coral`에 병렬 팬아웃(Win32 비이탈 Job Objects `0x2000 | 0x0400`), `exit 4` 보안 위반 시 폴백 없이 fail-closed, 클라우드 불가용/서킷 오픈 시 `127.0.0.1:8899`(`12g -> iq4`) 폴백, OASIS SARIF v2.1.0 §3.27.17 2-pass 클러스터링(`CONSENSUS_CONFIRMED`/`SINGLE_ENGINE_PROVEN`), 전 엔진 불가용 시 `exit 2` 우아한 스킵을 수행합니다.
 3. **`scripts/harness/multi_engine_telemetry.py`**: 영구 `.klock` 바이트 범위 커널 잠금(`provider_coralbricks_concurrency_1.klock`, `.agents/state/multi_engine_telemetry.jsonl.klock`, `.agents/state/multi_engine_circuit.json.klock`), `win_safe_replace`, `2 MiB`(`2,097,152 B`) `.1` 원자적 NDJSON 회전(하드링크/리파스 방어, fail-open), 3-State 서킷 브레이커(`OPEN_QUOTA` `900s-3600s` / `OPEN_OFFLINE` `120s` / `HALF_OPEN` 단일 프로브 리스), RFC 9457 `401`/`429`/`503` 상태 패리티, `--prompt-file` 저장소/스크래치 격리(`403`).
 4. **통합 9-Seat `scripts/hermes_guest.py`**: `9 seats (5 native + 4 guest)` — `coral`, `deepseek`, `qwen`, `gpt` + 선택적 `local-12g`/`local-iq4` 대체 좌석, `hermes_worker.py` `v1.0+` 보안 코어 공유, `-t ""`, `--in <cwd>`, `--format stream-json`, `--query-file -`.
-5. **병렬 도메인 테스트 러너 `scripts/harness/run_harness_tests.py`**: `12`개 도메인 계약 스위트, `87`개 테스트, `< 60s` 하드 캡, LPT 메서드 샤딩 병렬 풀 + Phase 2 단독 레이턴시 레인.
+5. **병렬 도메인 테스트 러너 `scripts/harness/run_harness_tests.py`**: `12`개 도메인 계약 스위트, `87`개 테스트, `< 60s` 하드 캡(`45.0s` 기본 테스트 타임아웃), `METHOD_LPT_WEIGHT_HINTS` LPT 메서드 샤딩 병렬 풀 + Phase 2 단독 레이턴시 레인.
 
 ---
 
@@ -202,7 +202,7 @@
 - **6단계 진행 흐름 & 4가지 로스터 모드**:
   1. **Phase 1 (1:1 소크라테스 문답 & 로스터 선택, `0` 스웜 워커)**: 유저 여정, 제외 범위, RFC 에러 규격, 상태 전이, 보안 경계 5대 질문과 실행 로스터 모드(**Mode 1** 현재 세션 단일 모델 스웜 / **Mode 2** 라이브 23슬러그 페르소나별 다중 모델 핀닝 스웜 / **Mode 2B** 9-Seat Grand Council(`9 seats (5 native + 4 guest)` [5 네이티브 + 4 Hermes 게스트 브리지]) / **Mode 3** 저쿼터 `invoke_subagent(TypeName="self")` 폴백)를 `확정 결정:`으로 바인딩합니다.
   2. **Phase 2 (병렬 스웜 초심층 리서치, 최대 1시간)**: `rfc-scout`, `oss-scout`, `cve-scout`, `bench-scout` 최대 4인(`narrator`/`monitor` `0`명)이 검증된 1차 출처를 수집해 `docs/research/*.md`로 합성합니다.
-  3. **Phase 3 (5인/9인 적대적 원탁회의 & 의무 해체)**: `architect`, `implementer`, `red-team`, `ux-lead`, `qa-lead`(+ Mode 2B 게스트 4석)가 Round 1 `read_board` 금지 독립 입론 → Round 2~3 `#seq` 교차 심문을 거친 뒤, **Phase 4 진입 직전 전원 `swarm(action="kill")`로 활성 워커를 `0`명으로 해체**합니다.
+  3. **Phase 3 (5인/9인 적대적 원탁회의 & 의무 해체)**: `architect`, `implementer`, `red-team`, `ux-lead`, `qa-lead`(+ Mode 2B 게스트 4석)가 Round 1 `read_board` 금지 독립 입론 → Round 2~3 `#seq` 교차 심문(`v1.6.5` 비인용 `@mention`/`@name` 보드 수용 + 미등록 멤버 경고, `v1.6.6` `swarm_wait` `since` 생략 기본값 권장)을 거친 뒤, **Phase 4 진입 직전 전원 `swarm(action="kill")`로 활성 워커를 `0`명으로 해체**합니다.
   4. **Phase 4 (파이썬 스펙 락 코드 게이트)**: `python -B -X utf8 .agents/skills/ultimate-make/scripts/validate_spec_lock.py --spec docs/specs/<file>.spec.md`로 7대 필수 섹션, 모호 금지어 `0`건, 최소 3개 이상의 `Given-When-Then` AC, 상태 전이 마크다운 테이블을 물리 검증합니다(`exit_code == 0` 필수).
   5. **Phase 5 (메이드 결재 보고)**: 1페이지 요약서를 올리고 **주인님의 명시적 `"승인"` / `"진행해"` 하달 전까지 단 1줄의 프로덕션 코드도 작성하지 않습니다**.
   6. **Phase 6 (구현 이관)**: 승인 즉시 표준 Ralph Loop 또는 `/agent-legion`으로 실행 카드를 넘깁니다.
@@ -222,7 +222,7 @@
 - **언제 쓰나요?**
   - 전체 `UltimateMake` 스펙 문서 작성까지는 아니더라도, **2개 이상의 설계 대안 비교, 프론트-백엔드 인터페이스 합의, 보안 위협 모델링**을 위해 다중 페르소나 적대적 토론과 합의 ADR이 필요할 때 호출합니다.
 - **2가지 토폴로지 모드 & 운영 규율**:
-  - **Mode A (Native `swarm` 공용 보드)**: 명시적 `/swarm` 세션 또는 인가된 `UltimateMake` Phase 3에서 가동합니다. 9-Seat Grand Council(`9 seats (5 native + 4 guest)`) 확장 시 스폰 전 `python -B -X utf8 scripts/hermes_guest.py --preflight --seats coral deepseek qwen gpt`(선택적 `--include-local`/`--fallback-local`로 `local-12g`/`local-iq4` 대체 좌석 점검)로 가용 좌석만 착석(`quota_exceeded` 좌석 자동 퇴출)시키며, 쿼터 한계 시 `swarm(action="model", name="...|all", model="gemini-4-carbon-high")`로 컨텍스트 손실 없이 모델을 핫스왑하고 종료 즉시 전원 `kill` 해체합니다.
+  - **Mode A (Native `swarm` 공용 보드)**: 명시적 `/swarm` 세션 또는 인가된 `UltimateMake` Phase 3에서 가동합니다(`v1.6.5` 비인용 `@mention`/`@name` 보드 경고 및 `v1.6.6` `swarm_wait` `since` 생략 기본값 권장). 9-Seat Grand Council(`9 seats (5 native + 4 guest)`) 확장 시 스폰 전 `python -B -X utf8 scripts/hermes_guest.py --preflight --seats coral deepseek qwen gpt`(선택적 `--include-local`/`--fallback-local`로 `local-12g`/`local-iq4` 대체 좌석 점검)로 가용 좌석만 착석(`quota_exceeded` 좌석 자동 퇴출)시키며, 쿼터 한계 시 `swarm(action="model", name="...|all", model="gemini-4-carbon-high")`로 컨텍스트 손실 없이 모델을 핫스왑하고 종료 즉시 전원 `kill` 해체합니다.
   - **Mode B (Zero-Tax `invoke_subagent(TypeName="self")` + `send_message` 핸들 재사용)**: 일반 자연어 대화에서 원탁회의를 요청하셨을 때 `1.00x` 내장 서브에이전트(`inherit` / `pro` / `flash`)와 `send_message` 핸들 재사용으로 최대 3라운드 교차 반론을 수행합니다.
 - **복붙용 실전 프롬프트 예시**:
   ```text

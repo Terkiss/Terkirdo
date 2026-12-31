@@ -14,8 +14,8 @@
 ![Skills](https://img.shields.io/badge/Skills-20_Core_%2B_2_Slash-blueviolet.svg)
 ![Planning Gate](https://img.shields.io/badge/Planning_Gate-UltimateMake_Native_Swarm-gold.svg)
 ![Agents](https://img.shields.io/badge/Roles-9_Zero--Tax_Personas_(terukirdo--roles)-orange.svg)
-![Safety](https://img.shields.io/badge/Safety-v1.6.4_Dual--Kernel_%3C_50ms_%2B_Depth--5-green.svg)
-![Platform](https://img.shields.io/badge/Platform-Antigravity_CLI_v1.6.4_%2B_SDK_v0.1.24-black.svg)
+![Safety](https://img.shields.io/badge/Safety-v1.6.6_Dual--Kernel_%3C_50ms_%2B_Depth--5-green.svg)
+![Platform](https://img.shields.io/badge/Platform-Antigravity_CLI_v1.6.6_%2B_SDK_v0.1.24-black.svg)
 
 </div>
 
@@ -33,30 +33,36 @@ React, Next.js, Flutter, .NET, Python, Go, Rust 등 기술 스택에 구애받�
 
 ## 👑 Terukirdo Protocol v6.1 핵심 아키텍처
 
-[v6.1](Terukirdo_Protocol_v6.1.md)은 [v6.0 Final](docs/archive/Terukirdo_Protocol_v6.0.md)을 계승해 **Dual-Kernel 4-Module Facade · Zero-Egress 자동 교차 리뷰 · 통합 9-Seat 게스트 브리지 · 영구 `.klock`/텔레메트리/서킷 브레이커 · 12-Suite `< 60s` 병렬 검증**을 도입한 최신 헌법입니다. Antigravity CLI **`v1.6.4`** 및 `google-antigravity` Python SDK **`0.1.24`**와 100% 정렬되어 있으며, 심층 훅·디스패치 내부 명세는 **[docs/harness/multi-engine-dispatch.md](docs/harness/multi-engine-dispatch.md)**에 분리 수록되어 있습니다.
+**[Terukirdo_Protocol_v6.1.md](Terukirdo_Protocol_v6.1.md)**은 [v6.0 Final](docs/archive/Terukirdo_Protocol_v6.0.md)을 계승해 **Dual-Kernel 4-Module Facade · Zero-Egress 자동 교차 리뷰 · 통합 9-Seat 게스트 브리지 · 영구 `.klock`/텔레메트리/서킷 브레이커 · 12-Suite `< 60s` 병렬 검증**을 도입한 최신 헌법입니다. Antigravity CLI **`v1.6.6`** (`v1.6.5`–`v1.6.6` 누적 정렬) 및 `google-antigravity` Python SDK **`0.1.24`**와 100% 정렬되어 있습니다.
+
+> 🧭 **핵심 활성 문서 바로가기**: 최상위 헌법 **[Terukirdo_Protocol_v6.1.md](Terukirdo_Protocol_v6.1.md)** · 훅·디스패치 심층 명세 **[docs/harness/multi-engine-dispatch.md](docs/harness/multi-engine-dispatch.md)** · 22종 스킬 통합 한글 매뉴얼 **[docs/harness/skills-manual.md](docs/harness/skills-manual.md)** · CLI `v1.6.6` 정렬 스펙 **[docs/specs/20261231_cli_v166_alignment.spec.md](docs/specs/20261231_cli_v166_alignment.spec.md)** · 실시간 운영 스냅샷 **[docs/handoff/current-state.md](docs/handoff/current-state.md)**
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Terukirdo v6.1 (TypeName="self" × 23 Live Slugs: Gemini 4/Helium/Claude)│
-│                                                                         │
-│  👑 소크라테스 인터뷰  +  🌐 병렬 스웜 리서치  +  🤖 9-Seat 적대적 원탁회의 │
-│          └──────────────────────┬──────────────────────┘                │
-│                                 ▼ (Phase 4 전 전원 swarm kill 해체)      │
-│             🔒 UltimateMake SPEC-LOCKED ▶ validate_spec_lock.py         │
-│                                 ▼ (주인님 1페이지 보고 & "승인" 결재)     │
-│  ⚡ 실행: Ralph Loop │ /agent-legion (8분대) │ /codex (GPT) │ /hermes    │
-│  🔍 자문 교차 리뷰: multi_engine_review.py (Zero-Egress, Read-Only)      │
-└─────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ Terukirdo v6.1 (TypeName="self" × 23 Live Slugs: Gemini 4 / Helium / Claude)  │
+│                                                                               │
+│  [Phase 1] 👑 소크라테스 인터뷰  ▶  [Phase 2] 🌐 병렬 스웜 리서치              │
+│                                  ▶  [Phase 3] 🤖 5/9-Seat 적대적 스웜 원탁회의 │
+│    (/swarm v1.6.5–v1.6.6: swarm_wait since 생략 기본 · 비인용 @mention 경고   │
+│     · 다중 모델 핀닝 TypeName="self" 폴백 지원)                               │
+│                                  ▼ (Phase 4 전 전원 swarm kill 해체)          │
+│  [Phase 4] 🔒 UltimateMake SPEC-LOCKED ▶ validate_spec_lock.py (run_command)  │
+│                                  ▼                                            │
+│  [Phase 5] 📋 주인님 1페이지 동결 보고 & 명시적 "승인" 결재 (Spec-Freeze 완료) │
+│                                  ▼                                            │
+│  [Phase 6] ⚡ 실행 이관: Ralph Loop │ /agent-legion(8분대) │ /codex │ /hermes │
+│            🔍 자문 교차 리뷰: multi_engine_review.py (Zero-Egress, Read-Only) │
+└───────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 🌟 v6.1 5대 아키텍처 업그레이드
 
 | # | 업그레이드 | 핵심 요약 |
 |:-:|------|------|
-| 1 | **Dual-Kernel 4-Module Facades** | `.agents/hooks/pre_tool_use_policy.py` -> `.agents/hooks/policies/*`, `scripts/harness/validate_harness.py` -> `scripts/harness/validators/*` PEP 562 지연 Facade. `< 50 ms` 콜드 스타트, `0` `__pycache__`(`sys.dont_write_bytecode = True`), 엄격 RFC 8259 JSON(`NaN`/`Infinity`/`1e999`/중복 키/BOM/단독 서로게이트 거부) |
-| 2 | **Zero-Egress 교차 리뷰 (`multi_engine_review.py`)** | `CROSS_REVIEW_EXEMPT_ROLES = {first-reviewer, tech-expert}`가 슬래시 없이 Read-Only 자문 교차 리뷰 호출. 인메모리 bounded diff(`<= 96 KiB`)를 임시 파일 `0`개(`stdin=PIPE`)로 `codex` + `coral` 병렬 팬아웃, SARIF v2.1.0 중복 제거, `127.0.0.1:8899` `12g -> iq4` 자동 폴백 |
+| 1 | **Dual-Kernel 4-Module Facades** | `.agents/hooks/pre_tool_use_policy.py` -> `.agents/hooks/policies/*` (`184` `__all__` exports = `183` `_LAZY_EXPORTS` + `main`), `scripts/harness/validate_harness.py` -> `scripts/harness/validators/*` (`145` `__all__` exports = `143` `_LAZY_EXPORTS` + `validate_harness`·`main`) PEP 562 지연 Facade. Zero-Eager-Subimport 지연 fail-closed 부트스트랩(`_get_common()`, 실측 콜드 `exec_module` `~3.7 ms` / `~4.0 ms < 50 ms`), `0` `__pycache__`(`sys.dont_write_bytecode = True`), 페어드 `(root_lex, root_res)` 심볼릭링크/NTFS 정션(`mklink /J`) 워크스페이스 격리, 엄격 RFC 8259 JSON(`auth.json` · `themes/*.json` · Step F `import_manifest.json` — `NaN`/`Infinity`/`1e999`/중복 키/BOM/단독 서로게이트 거부) |
+| 2 | **Zero-Egress 교차 리뷰 (`multi_engine_review.py`)** | `CROSS_REVIEW_EXEMPT_ROLES = {first-reviewer, tech-expert}`가 슬래시 없이 Read-Only 자문 교차 리뷰 호출(`authorized_root_pairs` 심볼릭링크/NTFS 정션 스크립트·`--cwd` 앵커링 및 외부 정션 스푸핑 차단). 인메모리 bounded diff(`<= 96 KiB`)를 임시 파일 `0`개(`stdin=PIPE`)로 `codex` + `coral` 병렬 팬아웃, SARIF v2.1.0 중복 제거, `127.0.0.1:8899` `12g -> iq4` 자동 폴백 |
 | 3 | **통합 9-Seat `scripts/hermes_guest.py`** | `hermes_worker.py` `v1.0+` 보안 코어 공유, `9 seats (5 native + 4 guest)` (`coral`, `deepseek`, `qwen`, `gpt` + 선택적 `local-12g`/`local-iq4`). 비삭제 영구 `.klock`(`provider_coralbricks_concurrency_1.klock`, `Concurrency = 1`), `2 MiB` `.1` 원자적 NDJSON 텔레메트리 + 3-State 서킷 브레이커(`scripts/harness/multi_engine_telemetry.py`) |
-| 4 | **12-Suite `< 60s` 병렬 테스트 러너** | `scripts/harness/run_harness_tests.py`가 30개 레거시 스위트를 12개 도메인 계약 스위트로 통합하고 `TestCase.id()` 메서드 단위 샤딩 + LPT 스케줄링 + Phase 2 단독 레이턴시 레인으로 `< 60s` 내 검증(`87` 테스트 통과) |
+| 4 | **12-Suite `< 60s` 병렬 테스트 러너** | `scripts/harness/run_harness_tests.py`가 30개 레거시 스위트를 12개 도메인 계약 스위트로 통합하고 `TestCase.id()` 메서드 단위 샤딩 + `METHOD_LPT_WEIGHT_HINTS` (`11`개 장시간 테스트 선행 스케줄링, `timings_ms > METHOD_LPT_WEIGHT_HINTS > MODULE_LPT_WEIGHTS`, 기본 `--timeout-per-test 45.0s`) + Phase 2 단독 레이턴시 레인으로 단독 실측 `~46.5s < 60.0s` 내 검증(Windows `mklink /J` 실정션 E2E 포함 `87/87` 통과) |
 | 5 | **Lossless SSOT 슬리밍 & `v2_specs` 아카이빙** | `AGENTS.md`/`.agents/rules/safety.md` 히스토리 산문을 `docs/harness/multi-engine-dispatch.md`로 이관해 무절단 예산 확보, V2 초안 스펙 6종을 `docs/archive/v2_specs/`로 퇴역, `sync_harness.py` `KNOWN_LEGACY_PATHS` 자동 정리 |
 
 ### 🌟 계승된 v6.0 핵심 원칙
@@ -74,11 +80,11 @@ React, Next.js, Flutter, .NET, Python, Go, Rust 등 기술 스택에 구애받�
 | 9 | **4계층 가중치 메모리 (`MEMORY.md`)** | `Hot` / `Warm` / `Cold` / `Archived Decisions` 4계층 운영 및 단순 조회성 덮어쓰기 금지 |
 | 10 | **차분 동기화 & `< 20 KB` SSOT** | `AGENTS.md` 무절단 예산과 `sync_harness.py` 차분 동기화로 파생 프로젝트 고유 자산 100% 보존 |
 
-### ⚡ Zero-Tax 4-Tier 라우팅 & CLI v1.6.4 라이브 23슬러그 카탈로그
+### ⚡ Zero-Tax 4-Tier 라우팅 & CLI v1.6.6 라이브 23슬러그 카탈로그
 
-#### 1. 내장 `TypeName="self"` 서브에이전트 4-Tier 라우팅 (`1-A` 교차 프로바이더 물리 잠금 & `v1.6.4` 깊이 5 계층 잠금)
+#### 1. 내장 `TypeName="self"` 서브에이전트 4-Tier 라우팅 (`1-A` 교차 프로바이더 물리 잠금 & `v1.6.4`–`v1.6.6` 깊이 5 계층 잠금)
 
-| 구동 티어 (`Model`) | 서버 측 런타임 해석 (`v1.5.12`~`v1.6.4` Wire Baseline) | 담당 역할 (`[TERUKIRDO_ROLE: <role>]`) | 설계 목적 |
+| 구동 티어 (`Model`) | 서버 측 런타임 해석 (`v1.5.12`~`v1.6.6` Wire Baseline) | 담당 역할 (`[TERUKIRDO_ROLE: <role>]`) | 설계 목적 |
 |:---:|:---|:---|:---|
 | `inherit` | **6-Mode Adaptive Session Spine** (부모 세션 슬러그 직계 보존) | `Terukirdo`, `legion-commander`, `ralph-orchestrator`, `agy-worker`, `legion-worker` | 부모 세션 프론티어 엔진 계승 및 `86.8%` Turn-1 KV 프리픽스 캐시 공유 |
 | `pro` | **Gemini 4 Hydrogen Tiered XHigh** (`gemini-4-hydrogen-tiered-xhigh`) | `terukirdo-plan`, `first-reviewer`, `tech-expert` | Read-Only 세부 설계·1차 계약 리뷰·2차 이종 모델 적대적 아키텍처 심판 |
@@ -86,9 +92,9 @@ React, Next.js, Flutter, .NET, Python, Go, Rust 등 기술 스택에 구애받�
 | `flash_lite` | **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`) | *(예비 초경량 보조 슬롯)* | 단순 고빈도 보조 작업용 4번째 허용 Wire 티어 |
 
 > [!NOTE]
-> CLI `v1.6.2`–`v1.6.4`에서 개인 Google 계정 Gemini 세션의 `invoke_subagent.Model` 스키마에 17종 표시명(`AGY_CLI_V164_SUBAGENT_PICKER_DISPLAY_MODELS` / `AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS`)이 노출되지만, `Claude 5.5`·Enterprise·Vertex AI 교차 프로바이더 결정성을 위해 9대 정규 역할은 `VALID_MODELS = {"inherit", "pro", "flash", "flash_lite"}` 4-Tier 물리 잠금(`1-A`)과 `v1.6.4` `5`-단계 로컬 서브에이전트 중첩 상한(`MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`)을 유지합니다.
+> CLI `v1.6.2`–`v1.6.6`에서 개인 Google 계정 Gemini 세션의 `invoke_subagent.Model` 스키마에 17종 표시명(`AGY_CLI_V166_SUBAGENT_PICKER_DISPLAY_MODELS` / `AGY_CLI_V162_SUBAGENT_PICKER_DISPLAY_MODELS`)이 노출되지만, `Claude 5.5`·Enterprise·Vertex AI 교차 프로바이더 결정성을 위해 9대 정규 역할은 `VALID_MODELS = {"inherit", "pro", "flash", "flash_lite"}` 4-Tier 물리 잠금(`1-A`)과 `5`-단계 로컬 서브에이전트 중첩 상한(`MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`, `AGY_CLI_V166_CANONICAL_FILE_TOOLS = {"read_file", "write_file", "edit_file"}`)을 유지합니다.
 
-#### 2. Antigravity CLI `v1.6.4` 라이브 23슬러그 카탈로그 (`AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS`)
+#### 2. Antigravity CLI `v1.6.6` 라이브 23슬러그 카탈로그 (`AGY_CLI_V166_CATALOG_MODELS == AGY_CLI_V165_CATALOG_MODELS == AGY_CLI_V164_CATALOG_MODELS == AGY_CLI_V163_CATALOG_MODELS == AGY_CLI_V162_CATALOG_MODELS == AGY_CLI_V161_CATALOG_MODELS`)
 
 | 엔진 계열 | 공식 CLI 슬러그 (Gemini 17종 + External 6종 = 활성 23종) | 전략 세션 모드 및 핵심 용도 |
 |:---|:---|:---|
@@ -106,7 +112,7 @@ React, Next.js, Flutter, .NET, Python, Go, Rust 등 기술 스택에 구애받�
 
 ```
 1. 템플릿 적용    →  새 프로젝트에 복사하거나 기존 프로젝트에서 update_harness.bat 실행 (고유 스킬·소스 100% 보존)
-2. agy 실행       →  터미널에서 Antigravity CLI v1.6.4 실행 (--agent 플래그 없이 Default Agent로 기동)
+2. agy 실행       →  터미널에서 Antigravity CLI v1.6.6 실행 (--agent 플래그 없이 Default Agent로 기동)
 3. 자동 로드      →  AGENTS.md (제로 절단 예산) 및 .agents/rules/*.md 자동 적재
 4. 마스터 기획    →  "/ultimate-make [아이디어]" (Phase 2+3 Native swarm 리서치·원탁회의 → 스펙 동결)
 5. 병렬 군단      →  "/agent-legion [대규모 병렬 구현 과제]" (슬래시 전용 — 최대 8분대 Octa-Ralph)
@@ -117,29 +123,35 @@ React, Next.js, Flutter, .NET, Python, Go, Rust 등 기술 스택에 구애받�
 **하네스 계약 검증 명령 (`-B`로 `__pycache__`/`.pyc` 생성 차단):**
 ```powershell
 python -B -X utf8 scripts/harness/validate_harness.py --strict
+python -B -X utf8 .agents/skills/self-evolution/scripts/skill_indexer.py --check
 python -B -X utf8 scripts/harness/run_harness_tests.py --json
 python -B -X utf8 scripts/harness/multi_engine_review.py review --uncommitted --json
 python -B -X utf8 scripts/harness/multi_engine_review.py status --json
 python -B -X utf8 scripts/hermes_guest.py --preflight --json
 ```
 
-**주요 CLI `v1.6.4` 실행 및 운영 명령어 (`--agent` 미지정):**
+**주요 CLI `v1.6.6` 실행 및 운영 명령어 (`--agent` 미지정):**
 ```powershell
 agy --model gemini-4-neon-high                          # 밸런스드 프론티어 주력 세션
 agy --model gemini-helium-xhigh                         # 고밀도 에이전틱 추론 & /codex·/hermes 기본 컨트롤러
 agy --model gemini-pro-orchestrator-neon --effort xhigh # 동적 하이브리드 (--effort none|low|medium|high|xhigh|max)
 agy --model claude-opus-5-5-high                        # Claude 5.5 척추 × Gemini pro 이종 모델 교차 검증
 agy agentview --needs-you                               # 로컬 Web UI로 승인 대기·진행 세션 관제
-agy server status                                       # 로컬 CLI 데몬 상태 확인
+agy server status                                       # 로컬 CLI 데몬 상태 확인 (정확히 2토큰 status 인자 검증; 초과 위치 인자 deny)
+agy remote-control status                               # 원격 제어 데몬 상태 확인 (정확히 2토큰 status 인자 검증; 초과 위치 인자 deny)
 agy login --status                                      # 인증 상태 확인 (--no-browser 및 AGY_ADC_AUTH/PAYG 지원)
 agy changelog                                           # 설치된 CLI 릴리스 노트 확인
 agy usage --json                                        # 세션 개설 없이 Gemini / 3P 쿼터 즉시 조회
 agy -r <conversation-id>                                # 기존 대화 세션 복원 (--resume; --remote-agent /diff·/rewind 지원)
+agy -p --print-timeout 5m "단위 테스트 요약"             # v1.6.6 비음수 Go duration 또는 0/0s 완료 대기 (음수·오버플로·플래그 스머글링 PreToolUse 즉시 deny)
 agy -p --conversation <conversation-id> "상태 보고"      # 헤드리스 세션 복원 (미존재 ID 시 즉시 fail-fast 종료)
 agy conversations list                                  # 저장된 대화 및 백업 용량 조회
 agy conversations compact --dry-run                     # 유휴 대화 무손실 압축 (원자적 -shm/-wal 롤백)
 agy conversations clean --older-than 30d --dry-run      # 오래된 대화·서브에이전트 정리 (Write 역할은 force_ask)
 ```
+
+> [!TIP]
+> Antigravity CLI `v1.6.6`은 심볼릭 링크 및 Windows NTFS 디렉토리 정션(`mklink /J`)으로 연 로컬 워크스페이스 실행을 `-p` · 대화형 · `agy acp` · 서브에이전트 전반에서 완벽 지원합니다. Terukirdo `PreToolUse` 커널 역시 페어드 `(root_lex, root_res)` 격리로 이를 안전하게 허용하면서 내부 리파스 탈출 및 워크스페이스 핸들 삭제를 물리 차단합니다.
 
 ### 1) ⚠️ `--agent` 옵션 미사용 원칙
 - 커스텀 `--agent` 실행은 시스템 프롬프트 프리픽스를 분리시켜 Turn-1 미캐시 입력 토큰을 `6.4x` 증가시킵니다(`13,223` vs `TypeName="self"` `2,062`).
@@ -150,12 +162,12 @@ agy conversations clean --older-than 30d --dry-run      # 오래된 대화·서�
 | 작업 유형 | 입력 예시 | 내부 동작 |
 |:---|:---|:---|
 | **일반 구현 · 버그 수정 · 리팩터링** | `"프로필 수정 화면과 단위 테스트 추가해줘"` | Single-Hop Zero-Tax `self` Ralph Loop (`agy-worker` → `first-reviewer`/`tech-expert` → `UFC`/`FAC`) |
-| **신규 기능 · 아키텍처 마스터 기획** | `"/ultimate-make 멀티테넌트 인증 아키텍처 기획해줘"` | Phase 1 인터뷰 → Phase 2+3 Native `swarm` 리서치·9-Seat 회의 → Phase 4 `kill` & `validate_spec_lock.py` → 승인 대기 |
+| **신규 기능 · 아키텍처 마스터 기획** | `"/ultimate-make 멀티테넌트 인증 아키텍처 기획해줘"` | 6-Phase 파이프라인: Phase 1 인터뷰 → Phase 2+3 Native `swarm`(또는 다중 모델 `TypeName="self"` 폴백) 리서치·5/9-Seat 회의 → Phase 4 전원 `kill` & 엄격 `run_command` 전용 `validate_spec_lock.py` 폐쇄 → Phase 5 주인님 승인(스펙 동결) → Phase 6 실행 이관 |
 | **대규모 무인 8분대 병렬 군단** *(슬래시 필수)* | `"/agent-legion 6개 마이크로서비스 모듈 병렬 구현해줘"` | `Legion Commander` × 최대 8기 `Ralph #1~#8` × `legion_radio.py` 전술 무전망 무인 구동 |
 | **이종 OpenAI Codex GPT 위임** *(슬래시 필수)* | `"/codex src/auth.py 구현"` · `"/codex review --uncommitted"` | `Helium Codex Operator` × `scripts/harness/codex_worker.py` 비대화형 실행·리뷰 |
 | **다중 클라우드 · 로컬 GPU Hermes 위임** *(슬래시 필수)* | `"/hermes --preset coral 테스트 작성"` · `"/hermes --preset 12g 분석"` | `Helium Hermes Operator` × `scripts/harness/hermes_worker.py` (`coral` `Concurrency = 1` 영구 `.klock` `--reasoning max`, `deepseek`/`qwen`/`gpt`/`luna`, 로컬 `iq4`/`12g`/`8g`) |
 | **자문 교차 리뷰 (비슬래시 허용)** | `python -B -X utf8 scripts/harness/multi_engine_review.py review --uncommitted --json` | `first-reviewer`/`tech-expert` 전용 Read-Only Zero-Egress 팬아웃(`codex` + `coral` → `12g -> iq4` 폴백) |
-| **전문가 적대적 원탁회의** | `"이 설계안으로 원탁회의 열어줘"` 또는 `"/swarm <주제>"` | 일반 대화는 `TypeName="self"` Mode B 핸들 재사용, `/swarm`은 Mode A 네이티브 보드 가동 |
+| **전문가 적대적 원탁회의** | `"이 설계안으로 원탁회의 열어줘"` 또는 `"/swarm <주제>"` | 일반 대화는 `TypeName="self"` Mode B 핸들 재사용, `/swarm`은 Mode A 네이티브 보드 가동(`v1.6.5` 비인용 `@mention` 보드 경고 & `v1.6.6` `swarm_wait` `since` 생략 기본값) |
 
 ### 3) 🔄 타 프로젝트 원클릭 차분 보급 (`update_harness.bat`)
 ```powershell
@@ -172,7 +184,7 @@ agy conversations clean --older-than 30d --dry-run      # 오래된 대화·서�
 
 ## 🎯 UltimateMake & 4대 운영 모드
 
-`UltimateMake`는 **소크라테스 인터뷰(Phase 1) → 병렬 스웜 웹 리서치(Phase 2) → 5인/9인 적대적 스웜 원탁회의(Phase 3) → 스웜 전원 `kill` 해체 및 `validate_spec_lock.py` 물리 검증(Phase 4) → 주인님 승인(Phase 5)**의 5단계를 거쳐 모호성 0%의 `docs/specs/*.spec.md`를 생성합니다. 평시에는 상황에 맞춰 4대 모드로 동작합니다:
+`UltimateMake`는 **소크라테스 인터뷰(Phase 1) → 병렬 스웜 웹 리서치(Phase 2) → 5인/9인 적대적 스웜 원탁회의(Phase 3) → 스웜 전원 `kill` 해체 및 엄격 `run_command` 전용 `validate_spec_lock.py` 물리 검증(Phase 4) → 주인님 승인(Phase 5 스펙 동결) → 승인 후 Ralph Loop / Agent Legion 실행 이관(Phase 6)**의 **6-Phase** (`Phase 1~5 스펙 동결 + 주인님 승인 후 Phase 6 실행 이관`)를 거쳐 모호성 0%의 `docs/specs/*.spec.md`를 생성·이관합니다. Phase 2+3은 `v1.6.5`–`v1.6.6` `/swarm` 규약(`swarm_wait` `since` 생략 기본값, 비인용 `@mention` 보드 경고, 다중 모델 핀닝 `TypeName="self"` 폴백)과 다중 턴 재기획 시 `saw_spec_lock` 자동 리셋을 지원합니다. 평시에는 상황에 맞춰 4대 모드로 동작합니다:
 
 | 모드 | 역할 및 동작 기준 |
 |:---|:---|
@@ -207,7 +219,7 @@ agy conversations clean --older-than 30d --dry-run      # 오래된 대화·서�
 
 | 카테고리 | 수량 | 구성 스킬 |
 |:---|:---:|:---|
-| **🏛️ 마스터 기획 & 리서치** | 3 | `ultimate-make` (5단계 스펙 동결 하네스) · `universal-crawler` (공식 API·RFC·문서 수집) · `multi-agent-conference` (5인/9인 적대적 원탁회의) |
+| **🏛️ 마스터 기획 & 리서치** | 3 | `ultimate-make` (`6-Phase` 스펙 동결·이관 하네스: Phase 1~5 스펙 동결 + 주인님 승인 후 Phase 6 실행 이관, `v1.6.5`–`v1.6.6` `/swarm` 규약 & 다중 턴 `saw_spec_lock` 리셋) · `universal-crawler` (공식 API·RFC·문서 수집) · `multi-agent-conference` (5인/9인 적대적 원탁회의, `v1.6.5` 비인용 `@mention` 경고 & `v1.6.6` `swarm_wait` `since` 생략 기본) |
 | **🔧 역할 엔진 · 군단 & SDLC** | 9 | `terukirdo-roles` (Zero-Tax 9인 페르소나 & `/codex`·`/hermes` 브리지 매뉴얼) · `agent-legion` (`/agent-legion` 전용 8분대 군단) · `plan-product` · `design-ui` · `plan-architecture` · `implement-feature` · `verify-change` · `prepare-release` · `operate-app` |
 | **🧠 코드 품질 & 시각 검증** | 4 | `clean-code` · `code-reviewer` · `ui-visual-validator` · `prompt-engineering-patterns` |
 | **⚡ 도구 확장 · 문서화 & 진화** | 4 | `agent-tool-builder` · `mcp-builder` · `self-evolution` (수동 승인 전용 SkillOpt) · `cluedoc` (`auto_sync: false` 시각 논문 트리) |
@@ -218,12 +230,12 @@ agy conversations clean --older-than 30d --dry-run      # 오래된 대화·서�
 ## 🛡️ Dual-Kernel 물리 방패, 외부 브리지 & 검증 스위트 (87 Tests)
 
 ### 1) 3중 런타임 훅 & Dual-Kernel 정적 물리 검증기
-- **`pre_tool_use_policy.py` Facade → `.agents/hooks/policies/*` (호출 전 Fail-Closed 방패)**: PEP 562 지연 로딩(`_shared` · `file_path_vcs` · `subagent_swarm` · `shell_command` · `slash_worker_gates`)으로 `< 50 ms` 콜드 스타트와 `0` `__pycache__`를 달성하며, `sys.path[0]` 후순위화로 stdlib 섀도잉을 방어합니다. `respond_pre_tool_decision` 단일 출구, `define_subagent`·`run_workflow` 영구 차단, 비내장 `TypeName` 차단, `1-A` 4-Tier `Model` 잠금, `v1.6.4` `5`-단계 중첩 깊이(`MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`) 및 로컬 트랜스크립트 `_resolve_active_role` 기반 역할 계층 스폰 잠금, `/agent-legion`·`/codex`·`/hermes` 슬래시 잠금, `CROSS_REVIEW_EXEMPT_ROLES`(`first-reviewer`·`tech-expert`) 비슬래시 Read-Only 교차 리뷰 게이트, `rootConversationId` 읽기 전용 폴백 격리, `15+4` 하이재킹 환경변수 가드, `agy` `-c` 불리언 분리·23개 2인자 플래그·Write `--settings`/`plugin(s)`/`mcp` `force_ask`, `.git`/`.jj`/`.hg`/`.svn` VCS 보호, 원자적 `edit_file(Path, Edits=[...])` & 단일 명령 규율을 강제합니다.
+- **`pre_tool_use_policy.py` Facade → `.agents/hooks/policies/*` (호출 전 Fail-Closed 방패, `184` `__all__` exports = `183` lazy + `main`)**: PEP 562 지연 로딩(`_shared` · `file_path_vcs` · `subagent_swarm` · `shell_command` · `slash_worker_gates`)과 Zero-Eager-Subimport 지연 fail-closed `_get_common()` 부트스트랩으로 콜드 `exec_module` 실측 **`~3.7 ms` (`< 50 ms`)**와 `0` `__pycache__`를 달성하며, `sys.path[0]` 후순위화로 stdlib 섀도잉을 방어합니다. `respond_pre_tool_decision` 단일 출구, `define_subagent`·`run_workflow` 영구 차단, 비내장 `TypeName` 차단, `1-A` 4-Tier `Model` 잠금, `5`-단계 중첩 깊이(`MAX_LOCAL_SUBAGENT_NESTING_DEPTH = 5`) 및 로컬 트랜스크립트 `_resolve_active_role` 기반 역할 계층 스폰 잠금, `/agent-legion`·`/codex`·`/hermes` 슬래시 잠금, `CROSS_REVIEW_EXEMPT_ROLES`(`first-reviewer`·`tech-expert`) `authorized_root_pairs` 앵커링 비슬래시 Read-Only 교차 리뷰 게이트, 페어드 `(root_lex, root_res)` 심볼릭링크/NTFS 정션 워크스페이스 격리 + `protected_roots` 핸들 삭제·`common.py` `scratch/` 리파스 천장, `_record_executes_spec_lock` 엄격 `run_command` 허용 목록, `rootConversationId` 읽기 전용 폴백 격리, `15+4` 하이재킹 환경변수 가드, `agy` `-c` 불리언 분리·23개 2인자 플래그·비음수 Go `--print-timeout`·단일대시 Go 플래그·`status` 인자/`has_help`·Write `--settings`/`plugin(s)`/`mcp` `force_ask`, `.git`/`.jj`/`.hg`/`.svn` VCS 보호, 원자적 `edit_file(Path, Edits=[...])` & 단일 명령 규율을 강제합니다.
 - **`post_tool_use_review.py` (호출 후 검수)**: Python AST 구문 자동 점검 및 `run_command` 원시 어셈블리 유출 시 `overwriteResult` 즉시 살균(`#2185` `HTTP 400 content_filter` 방지).
 - **`stop_quality_gate.py` (종료 게이트)**: `StopHookResult` protojson(`{"decision", "reason"}`), `git diff --check` 및 `MEMORY.md`·`docs/Terukirdo_Trajectory.txt` 동기화 검증.
-- **`scripts/harness/validate_harness.py` Facade → `scripts/harness/validators/*`**: `sys.dont_write_bytecode = True`, 9종 페르소나 계약, `v1.6.4` 23슬러그(`AGY_CLI_V164_CATALOG_MODELS` · `AGY_CLI_V164_MAX_LOCAL_SUBAGENT_DEPTH = 5`) 및 호환 상수, `AGENTS.md`·`safety.md` 예산, 100% stdlib `parse_jsonc_bytes`(UTF-8 BOM·주석·후행 쉼표), 선행 `.antigravity-plugin`/`.gemini-plugin` 디렉터리 및 심볼릭링크/NTFS 정션(`os.path.isjunction`) `@[label](path)` 탈출 차단, **엄격 RFC 8259**(`NaN`/`Infinity`/`1e999`/중복 키/단독 서로게이트/BOM/NUL 거부) 플러그인 `auth.json`·`themes/*.json` 검증, `<= 64`자 마스킹 MCP HTTP `header_name`·`server_name` 진단, `validate_kernel_hygiene`(stdlib-stem 섀도잉·`__pycache__`/`.pyc`·`python*.exe` 거부)을 수행합니다.
+- **`scripts/harness/validate_harness.py` Facade → `scripts/harness/validators/*` (`145` `__all__` exports = `143` lazy + `validate_harness`·`main`)**: `sys.dont_write_bytecode = True`와 지연 `importlib`/`Path` 로딩으로 콜드 `exec_module` 실측 **`~4.0 ms` (`< 50 ms`)**를 달성합니다. 9종 페르소나 계약, `v1.6.5`–`v1.6.6` 23슬러그(`AGY_CLI_V166_CATALOG_MODELS` · `AGY_CLI_V166_MAX_LOCAL_SUBAGENT_DEPTH = 5`) 및 `v1.6.6` `stream-json` `init.tools` 정규 파일 도구명(`AGY_CLI_V166_CANONICAL_FILE_TOOLS = {"read_file", "write_file", "edit_file"}` vs 퇴역 `view_file`·`write_to_file`·`replace_file_content`), `AGENTS.md`·`safety.md` 예산, 100% stdlib `parse_jsonc_bytes`(UTF-8 BOM·주석·후행 쉼표), `\\?\` 정규화 & `st_reparse_tag`-게이팅 `< 3.12` `0x400` 폴백, 선행 `.antigravity-plugin`/`.gemini-plugin` 디렉터리 및 심볼릭링크/NTFS 정션(`os.path.isjunction`) `@[label](path)` 탈출 차단, `v1.6.5` `--json-schema` 단일 UTF-8 BOM 허용과 구분되는 보안 설정(`auth.json`·`themes/*.json`·Step F `import_manifest.json`, `source`/`sourceUrl`/`repository` 한정 `https://` 예외) 무-BOM **엄격 RFC 8259**(`NaN`/`Infinity`/`1e999`/중복 키/단독 서로게이트/BOM/NUL 거부) 이원화 검증, `<= 64`자 마스킹 MCP HTTP & 최소 stdio `command`/`args`/`env` 진단, `validate_kernel_hygiene`(stdlib-stem 섀도잉·`__pycache__`/`.pyc`·`python*.exe`·식재 `agy-node*` 거부)을 수행합니다.
 
-### 2) 4대 외부 실행·역공학 브리지 (`100%` Python `stdlib`)
+### 2) 6대 외부 실행·교차 리뷰·역공학 브리지 (`100%` Python `stdlib`)
 - **`scripts/hermes_disasm.py`**: 인메모리 Capstone + 로컬 `Offrail-27B-12G`(Mode A `-t "" --max-turns 1` ~25x 가속 / Mode B `--use-rea`) 정규식 살균 C 의사코드 추출(미구동 시 `exit(2)` `[FORCE_ASK: HERMES_UNAVAILABLE]`).
 - **`scripts/hermes_guest.py`**: 통합 9-Seat Grand Council 게스트 브리지 — `9 seats (5 native + 4 guest)` (`coral`, `deepseek`, `qwen`, `gpt` + 선택적 `local-12g`/`local-iq4`), `hermes_worker.py` `v1.0+` 보안 코어 공유, `-t ""` · `--in <cwd>` · `--format stream-json` · `--query-file -`, `--preflight --json` 및 RFC 9457 출력.
 - **`scripts/harness/codex_worker.py` (`/codex` | `/codex-worker`)**: `Helium Codex Operator` 전용 비대화형 OpenAI Codex GPT 브리지(`preflight`/`exec`/`resume`/`review`, Windows Appx `.exe` 탐색, Win32 Job Object, 전후 SHA-256 감사, `--prompt-file` 저장소 격리 `403`).
@@ -234,10 +246,11 @@ agy conversations clean --older-than 30d --dry-run      # 오래된 대화·서�
 ### 3) `tests/harness/` 회귀 검증 스위트 (`12`개 도메인 계약 스위트 · `87 / 87` 단위 테스트 통과)
 ```powershell
 python -B -X utf8 scripts/harness/validate_harness.py --strict
+python -B -X utf8 .agents/skills/self-evolution/scripts/skill_indexer.py --check
 python -B -X utf8 scripts/harness/run_harness_tests.py --json
 ```
-- `12`개 도메인 계약 스위트(`test_contract_schemas_and_docs.py`, `test_facade_and_latency.py`, `test_pre_tool_security.py`, `test_cross_review_gate.py`, `test_post_and_stop_hooks.py`, `test_catalog_and_plugin_security.py`, `test_codex_worker.py`, `test_hermes_worker_and_coral.py`, `test_multi_engine_review_and_guest.py`, `test_sync_harness.py`, `test_legion_orchestration.py`, `test_test_runner.py`)에서 총 **`87`개 단위 테스트 100% 통과** 및 코어 스크립트 `100%` Python `stdlib` AST 순수성을 상시 검증합니다.
-- `scripts/harness/run_harness_tests.py`는 메서드 단위 샤딩 + LPT 스케줄링 + Phase 2 단독 레이턴시 레인으로 `< 60s` 하드 캡을 보장합니다.
+- `12`개 도메인 계약 스위트(`test_contract_schemas_and_docs.py`, `test_facade_and_latency.py`, `test_pre_tool_security.py`, `test_cross_review_gate.py`, `test_post_and_stop_hooks.py`, `test_catalog_and_plugin_security.py`, `test_codex_worker.py`, `test_hermes_worker_and_coral.py`, `test_multi_engine_review_and_guest.py`, `test_sync_harness.py`, `test_legion_orchestration.py`, `test_test_runner.py`)에서 Windows `mklink /J` 실정션 E2E 회귀 검증을 포함해 총 **`87`개 단위 테스트 100% 통과** 및 코어 스크립트 `100%` Python `stdlib` AST 순수성을 상시 검증합니다.
+- `scripts/harness/run_harness_tests.py`는 메서드 단위 샤딩 + `METHOD_LPT_WEIGHT_HINTS` (`11`개 장시간 테스트 선행 스케줄링, `--timeout-per-test 45.0s`, `--hard-cap 60.0s`) + Phase 2 단독 레이턴시 레인으로 단독 실측 `~46.5s` 내 `< 60s` 하드 캡을 보장합니다.
 
 ---
 
@@ -261,7 +274,7 @@ python -B -X utf8 scripts/harness/run_harness_tests.py --json
 │                                        · run_harness_tests · sync_harness · validate_harness(→ validators/*)
 ├── 📁 tests/harness/             ← 12개 도메인 계약 스위트 · 87개 결정론적 하네스 단위 테스트
 ├── 📁 reference/                 ← AI 성능 평가 카드 · 교차 AI 협업 가이드 · 실패 카탈로그
-└── 📁 docs/                      ← harness/ · specs/ · research/ · handoff/ · archive/ (v2_specs·v6.0 헌법 보존)
+└── 📁 docs/                      ← harness/ · specs/ (20261231_cli_v166_alignment.spec.md) · research/ · handoff/current-state.md · archive/ (v2_specs·v6.0 헌법 보존)
 ```
 
 ---
@@ -272,6 +285,7 @@ python -B -X utf8 scripts/harness/run_harness_tests.py --json
 
 | 날짜 | 스펙 / 마일스톤 | 핵심 요약 | 테스트 |
 |:---:|:---|:---|:---:|
+| **2026-12-31** | `SPEC-20261231-CLI-V166-ALIGNMENT` | Antigravity CLI `v1.6.5`–`v1.6.6` 전체 정렬(`AGY_CLI_V165_*`/`AGY_CLI_V166_*` 23슬러그·`AGY_CLI_V166_CANONICAL_FILE_TOOLS`, `184`/`145` `__all__` Facade exports), Stage 4 Rework Round 1 Zero-Eager-Subimport `_get_common()` 파사드 콜드 스타트 하드닝(`3.743 ms` / `4.009 ms < 50 ms`), 페어드 `(root_lex, root_res)` 심볼릭링크/NTFS 정션 워크스페이스 격리 + `protected_roots` 핸들 삭제·`common.py` `scratch/` 천장, `agy` 비음수 Go `--print-timeout`·단일대시 Go 플래그·`status` 인자/`has_help` 가드, `_record_executes_spec_lock` 엄격 `run_command` 허용 목록, Step F `import_manifest.json`·식재 `agy-node*` 위생·최소 stdio MCP 검사, `/swarm` `v1.6.5`–`v1.6.6` 규약 동기화 및 `METHOD_LPT_WEIGHT_HINTS` `< 60s` 러너 튜닝(단독 실측 `46.47s` `87/87` 통과) | **87** (`12` suites) |
 | **2026-12-28** | `SPEC-20261228-TERUKIRDO-V61-UPGRADE` | Dual-Kernel 4-Module Facade(`< 50 ms`, `0` `__pycache__`, 엄격 RFC 8259), Zero-Egress `multi_engine_review.py` + `CROSS_REVIEW_EXEMPT_ROLES`, 통합 9-Seat `hermes_guest.py`, 영구 `.klock`/NDJSON 텔레메트리/3-State 서킷 브레이커, 12-Suite `< 60s` 병렬 러너, `v6.1` 헌법 승격 & `v2_specs` 아카이빙 | **87** (`12` suites) |
 | **2026-12-27** | `SPEC-20261227-CLI-V164-ALIGNMENT` | Antigravity CLI `v1.6.4` 23슬러그 정렬(`AGY_CLI_V164_CATALOG_MODELS`), `5`-단계 로컬 서브에이전트 중첩 상한 & 로컬 트랜스크립트 역할 계층 스폰 잠금, Write `agy --settings` `force_ask`, 선행 `.antigravity-plugin`/`.gemini-plugin` 디렉터리 및 심볼릭링크 `@[label](path)` 격리, 엄격 RFC 8259 플러그인 `auth.json`/`themes/*.json` 및 비에코 MCP HTTP URL/프레이밍 헤더 보안 검증 | **196** (`30` suites) |
 | **2026-12-24** | `SPEC-20261224-HERMES-TELEMETRY-TUNING` | 실측 CoralBricks 텔레메트리 기반 `hermes_worker.py` 고추론(`xhigh`/`max`/`ultra`) `600s/300s/48t` 자동 스케일링, `stderr` 세션 ID 폴백 및 무위반(`408`/`504`/`502`/`422`) 복구 세션 영속화, `--ignore-cr-at-eol` + 미추적 파일 diff 리뷰 도그푸딩 완주 | **188** (`29` suites) |
